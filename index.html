@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Grille tarifaire</title>
+<script>
+/* Nom affiché de l'outil : renommable par un administrateur du portail (Administration > Outils).
+   Lu sans connexion par la fonction publique portail_nom_outil() (elle ne renvoie que ce nom).
+   Le dernier nom connu est gardé dans le navigateur pour l'afficher dès l'ouverture, sans clignement.
+   Usage : <span data-nom-outil>…</span> dans la page, window.HYM_NOM_OUTIL() dans le code. */
+(function () {
+  var SLUG = 'grille_tarifaire', DEFAUT = 'Grille tarifaire', SUFFIXE = '';
+  var SB_URL = 'https://cmvkijtlkzfwnzipgstc.supabase.co', SB_KEY = 'sb_publishable_Q8HVlAGCLlpF5P3Gqsa_9g_fKDDD0bZ'; // clé publique par conception
+  var CLE = 'hym.nom-outil.' + SLUG, nom = DEFAUT;
+  try { nom = localStorage.getItem(CLE) || DEFAUT; } catch (e) {}
+  function appliquer() {
+    document.title = nom + SUFFIXE;
+    var l = document.querySelectorAll('[data-nom-outil]');
+    for (var i = 0; i < l.length; i++) l[i].textContent = nom;
+  }
+  window.HYM_NOM_OUTIL = function () { return nom; };
+  document.title = nom + SUFFIXE;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', appliquer); else appliquer();
+  if (!window.fetch) return;
+  fetch(SB_URL + '/rest/v1/rpc/portail_nom_outil', {
+    method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_slug: SLUG })
+  }).then(function (r) { return r.ok ? r.json() : null; }).then(function (n) {
+    if (typeof n !== 'string' || !n.trim() || n === nom) return;
+    nom = n.trim();
+    try { localStorage.setItem(CLE, nom); } catch (e) {}
+    if (document.readyState !== 'loading') appliquer();
+  }).catch(function () { /* hors ligne ou script SQL pas encore exécuté : on garde le nom connu */ });
+})();
+</script>
+<meta name="theme-color" content="#073D27">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=1">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+  (function(){try{var t=JSON.parse(localStorage.getItem('hy-theme'));if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.dataset.theme=t}catch(e){}})();
+</script>
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <div class="scene on" data-scene="grille">
+    <span class="sh circle" style="background:var(--accent);width:46vmax;height:46vmax;left:-12vmax;top:-14vmax;--dx:60px;--dy:40px"></span>
+    <span class="sh square" style="background:var(--action);width:30vmax;height:30vmax;right:-6vmax;top:18vh;--dx:-50px;--dy:50px;--rot:30deg"></span>
+    <span class="sh circle" style="background:var(--soft);width:36vmax;height:36vmax;left:30vw;bottom:-22vmax;--dx:40px;--dy:-60px"></span>
+  </div>
+  <div class="scene" data-scene="donnees">
+    <span class="sh ring" style="--c:var(--accent);width:44vmax;height:44vmax;right:-14vmax;top:-12vmax;--dx:-40px;--dy:40px"></span>
+    <span class="sh circle" style="background:var(--action);width:28vmax;height:28vmax;left:-6vmax;bottom:-6vmax;--dx:60px;--dy:-30px"></span>
+    <span class="sh pill" style="background:var(--soft);width:42vmax;height:16vmax;left:24vw;top:32vh;--dx:-60px;--dy:20px;--rot:-14deg"></span>
+  </div>
+  <div class="scene" data-scene="archives">
+    <span class="sh square" style="background:var(--accent);width:34vmax;height:34vmax;left:-8vmax;top:10vh;--dx:50px;--dy:-40px;--rot:45deg"></span>
+    <span class="sh square" style="background:var(--action);width:26vmax;height:26vmax;right:4vw;bottom:-8vmax;--dx:-40px;--dy:-50px;--rot:-30deg"></span>
+    <span class="sh circle" style="background:var(--soft);width:30vmax;height:30vmax;right:-10vmax;top:-12vmax;--dx:-30px;--dy:50px"></span>
+  </div>
+  <div class="scene" data-scene="calcul">
+    <span class="sh pill" style="background:var(--action);width:46vmax;height:18vmax;left:-10vmax;top:8vh;--dx:70px;--dy:30px;--rot:12deg"></span>
+    <span class="sh circle" style="background:var(--accent);width:30vmax;height:30vmax;right:-8vmax;bottom:-10vmax;--dx:-50px;--dy:-40px"></span>
+    <span class="sh square" style="background:var(--soft);width:26vmax;height:26vmax;right:20vw;top:-10vmax;--dx:30px;--dy:60px;--rot:-24deg"></span>
+  </div>
+  <div class="scene" data-scene="historique">
+    <span class="sh circle" style="background:var(--soft);width:44vmax;height:44vmax;right:-12vmax;top:-10vmax;--dx:-40px;--dy:50px"></span>
+    <span class="sh ring" style="--c:var(--action);width:36vmax;height:36vmax;left:-10vmax;bottom:-12vmax;--dx:50px;--dy:-30px"></span>
+    <span class="sh pill" style="background:var(--accent);width:34vmax;height:12vmax;left:34vw;top:46vh;--dx:-40px;--dy:-20px;--rot:20deg"></span>
+  </div>
+</div>
+
+<!-- Écran d'attente : vérification de la session du portail et des droits -->
+<section class="gate" id="gate">
+  <div class="card glass">
+    <img class="logo-img" src="assets/hympyr-energies-fonce.svg" alt="Hympyr Energies" width="230" height="36" id="gateLogo">
+    <div class="spin" id="gateSpin" style="width:28px;height:28px"></div>
+    <h2 id="gateTitle"><span data-nom-outil>Grille tarifaire</span></h2>
+    <p id="gateMsg">Vérification de vos accès</p>
+    <a class="btn" id="gateBtn" href="https://hympyr-energies.github.io/portail/" hidden>Se connecter au portail Hympyr</a>
+  </div>
+</section>
+
+<div id="app" hidden>
+<header class="topbar glass">
+  <a class="logo" href="#grille" data-tab-link="grille" aria-label="Grille en vigueur">
+    <img class="logo-img on-light" src="assets/hympyr-energies-fonce.svg" alt="Hympyr Energies" width="230" height="36">
+    <img class="logo-img on-dark" src="assets/hympyr-energies-clair.svg" alt="Hympyr Energies" width="230" height="36">
+  </a>
+  <nav class="tabs glide" id="tabs" aria-label="Sections"></nav>
+  <div class="right">
+    <div class="who"><b id="whoName"></b><span id="whoRole"></span></div>
+    <a class="icon-btn mag" href="https://hympyr-energies.github.io/portail/" aria-label="Retour aux outils Hympyr" title="Retour aux outils">
+      <svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
+    </a>
+    <button class="icon-btn mag theme-btn" id="themeBtn" aria-label="Passer en mode sombre">
+      <svg class="i sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <svg class="i moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <!-- ===== GRILLE ===== -->
+  <section class="view" id="v-grille" data-view="grille">
+    <div id="grilleCourante" class="view"></div>
+    <div id="nouvelle" class="view" hidden></div>
+  </section>
+
+  <!-- ===== DONNÉES ===== -->
+  <section class="view" id="v-donnees" data-view="donnees" hidden>
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">Données</span><h1 style="margin-top:8px">Évolution des prix</h1>
+        <p>Chaque point est une grille enregistrée, placée au début de sa période d'effectivité. Sélectionnez les produits à comparer.</p></div>
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h">
+        <div class="legend-chips" id="chartProduits"></div>
+        <div class="btn-row">
+          <div class="seg glass glide" id="chartPalier" aria-label="Palier"></div>
+          <div class="seg glass glide" id="chartMesure" aria-label="Prix HT ou TTC"></div>
+        </div>
+      </div>
+      <div class="chart-box"><canvas id="chart" aria-label="Courbe d'évolution des prix par produit"></canvas></div>
+      <div class="empty" id="chartVide" hidden><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-4 3 3 5-6"/></svg></span><h3>Pas encore de courbe</h3><p>La courbe apparaît dès deux grilles enregistrées.</p></div>
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div><h2>Dernière évolution</h2><p id="evoSous">Grille en vigueur comparée à la précédente, palier de 1 à 2 m³, prix TTC.</p></div></div>
+      <div class="evo" id="evo"></div>
+    </div>
+  </section>
+
+  <!-- ===== ARCHIVES ===== -->
+  <section class="view" id="v-archives" data-view="archives" hidden>
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">Archives</span><h1 style="margin-top:8px">Toutes les grilles enregistrées</h1>
+        <p>Chaque enregistrement est conservé tel quel, avec son mode de calcul. Le PDF se retélécharge à l'identique.</p></div>
+      <div class="progress"><div class="ring-p"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="42"/><circle class="val" id="archRing" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg>
+        <div class="c"><div><b id="archCount">0</b><span>grilles</span></div></div></div></div>
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div class="seg glass glide" id="archAnnee" aria-label="Année"></div></div>
+      <div class="list" id="archList"></div>
+    </div>
+  </section>
+
+  <!-- ===== MODE DE CALCUL ===== -->
+  <section class="view" id="v-calcul" data-view="calcul" hidden>
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">Mode de calcul</span><h1 style="margin-top:8px">Comment chaque prix est calculé</h1>
+        <p id="calcIntro">Toute la grille découle des deux prix de référence PRFOD et PRGNR. Chaque ligne part d'une autre ligne et ajoute un montant en euros, et le montant TICPE pour le GNR TP.</p></div>
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div><h2>Taux et exemple</h2><p>Les résultats affichés utilisent les prix de la grille en vigueur.</p></div></div>
+      <div class="fields" id="calcParams"></div>
+    </div>
+    <div class="calc-list" id="calcList"></div>
+    <div class="calc-bar glass" id="calcBar" hidden>
+      <span id="calcBarTxt">Modifications non enregistrées</span>
+      <div class="btn-row"><button class="btn ghost sm mag" id="calcAnnuler">Annuler les modifications</button><button class="btn sm mag" id="calcEnregistrer">Enregistrer le mode de calcul</button></div>
+    </div>
+    <div class="ref-legend" data-st id="referentiel"></div>
+  </section>
+
+  <!-- ===== HISTORIQUE ===== -->
+  <section class="view" id="v-historique" data-view="historique" hidden>
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">Historique</span><h1 style="margin-top:8px">Qui a fait quoi, et quand</h1>
+        <p>Chaque enregistrement de grille, modification du mode de calcul et changement d'accès, horodaté. Rien ne peut y être effacé.</p></div>
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div class="seg glass glide" id="histFiltre" aria-label="Type d'action"></div></div>
+      <div class="list" id="histList"></div>
+    </div>
+  </section>
+</main>
+
+<nav class="bottombar glass" id="bottombar" aria-label="Sections"></nav>
+
+<button class="ticket-fab glass mag" id="ticketBtn"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg><span>Envoyer un ticket</span></button>
+</div>
+
+<div class="toast glass" id="toast" role="status" aria-live="polite"></div>
+
+<div class="overlay" id="ticketOverlay" hidden>
+  <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="tTitle">
+    <div class="mhead"><div><span class="label">Support</span><h2 id="tTitle" style="margin-top:6px">Envoyer un ticket</h2>
+      <p>Un prix qui semble faux, un e-mail non reçu ou une idée d'amélioration : le ticket arrive dans l'administration du portail Hympyr.</p></div>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <form class="form" id="ticketForm" novalidate>
+      <label>Type de demande<select class="in" id="tType"><option value="question">Question</option><option value="erreur">Erreur</option><option value="suggestion">Suggestion</option><option value="acces">Accès</option></select></label>
+      <label>Sujet<input class="in" id="tSubject" maxlength="120" placeholder="Résumez la demande en une phrase"></label>
+      <label>Message<textarea class="in" id="tBody" maxlength="3000" placeholder="Grille ou ligne concernée, ce que vous attendiez, ce qui s'est passé."></textarea></label>
+      <button class="btn mag" type="submit" id="tSend">Envoyer le ticket</button>
+    </form>
+  </div>
+</div>
+
+<div class="overlay" id="voirOverlay" hidden>
+  <div class="modal wide glass" role="dialog" aria-modal="true" aria-labelledby="vTitle">
+    <div class="mhead"><div><span class="label" id="vLabel">Archive</span><h2 id="vTitle" style="margin-top:6px"></h2><p id="vSous"></p></div>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="vCorps" style="margin-top:20px" class="view"></div>
+  </div>
+</div>
+
+<script src="js/calcul.js?v=1"></script>
+<script src="js/pdf.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>

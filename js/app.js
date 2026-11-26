@@ -1,0 +1,659 @@
+/* =====================================================================
+   Grille tarifaire Hympyr Energies · application
+   - Connexion unique : la session supabase-js du portail Hympyr (même origine) ; sans session -> portail.
+   - Droits : rôle « lecteur » ou « admin » sur l'outil grille_tarifaire (portail_acces), lu par gt_role().
+     Masquer un bouton n'est pas une protection : la base refuse toute écriture à un non-admin (RLS + fonctions).
+   - Les prix enregistrés sont calculés par la base (gt_enregistrer_grille). js/calcul.js ne sert qu'à l'aperçu.
+   ===================================================================== */
+'use strict';
+const C = window.GT_CALCUL;
+const SB_URL = 'https://cmvkijtlkzfwnzipgstc.supabase.co', SB_KEY = 'sb_publishable_Q8HVlAGCLlpF5P3Gqsa_9g_fKDDD0bZ'; // clé publique par conception
+const PORTAIL_URL = 'https://hympyr-energies.github.io/portail/', OUTIL = 'grille_tarifaire';
+let sb = null;
+try { if (window.supabase) sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }); } catch (e) { sb = null; }
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement, EASE = 'cubic-bezier(.22,1,.36,1)';
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches, FINE = matchMedia('(hover:hover) and (pointer:fine)').matches;
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const clone = o => JSON.parse(JSON.stringify(o));
+Object.defineProperty(Animation.prototype, 'done', { get() { const t = this.effect && this.effect.getTiming ? this.effect.getTiming() : {}; return Promise.race([this.finished.catch(() => {}), new Promise(r => setTimeout(r, (+t.duration || 300) + (+t.delay || 0) + 150))]); } });
+
+const I = {
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>',
+  chart: '<path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/>',
+  archive: '<rect x="3.5" y="4" width="17" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  down: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  send: '<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'
+};
+const ic = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
+
+/* ---------- état ---------- */
+const S = {
+  user: null, email: '', nom: '', role: null, admin: false,
+  grilles: [], params: null, journal: [],
+  tab: 'grille', segment: 'tous', nouvelle: false, draft: null, enregistrement: null,
+  edit: null, editTva: null, editRaw: {},
+  chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc') },
+  archAnnee: 'tout', histFiltre: 'tout'
+};
+const TABS = [['grille', 'Grille', 'table'], ['donnees', 'Données', 'chart'], ['archives', 'Archives', 'archive'], ['calcul', 'Mode de calcul', 'sliders'], ['historique', 'Historique', 'clock']];
+const TABS_MOBILE = ['donnees', 'archives', 'grille', 'calcul', 'historique']; // fonction principale au centre
+const courante = () => S.grilles[0] || null;
+const precedente = () => S.grilles[1] || null;
+const PRODUIT = Object.fromEntries(C.PRODUITS.map(p => [p.k, p]));
+
+/* ---------- mouvement ---------- */
+function animOut(el, y = -6, d = 180) { if (!el || el.hidden) return Promise.resolve(); el.getAnimations().forEach(a => a.cancel()); return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${RM ? 0 : y}px)` }], { duration: RM ? 140 : d, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).done; }
+function stagger(scope) { $$('[data-st]', scope).filter(k => !k.hidden && k.offsetParent !== null).slice(0, 10).forEach((k, i) => k.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 16}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 200 : 560, delay: RM ? 0 : 60 + i * 60, easing: EASE, fill: 'backwards' })); }
+function place(p, b, instant) { if (!p) return; if (!b) { p.style.opacity = 0; return; } if (instant) p.classList.add('no-tr'); p.style.width = b.offsetWidth + 'px'; p.style.height = b.offsetHeight + 'px'; p.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; p.style.opacity = 1; if (instant) { void p.offsetWidth; p.classList.remove('no-tr'); } }
+function setupGlide(box) { if (box._g) return; box._g = 1; const g = document.createElement('span'); g.className = 'glider'; box.prepend(g); let shown = false;
+  box.addEventListener('pointerover', e => { const b = e.target.closest('button'); if (!b || !box.contains(b) || !FINE) return; if (b.classList.contains('on')) { g.style.opacity = 0; shown = false; return; } place(g, b, !shown); shown = true; });
+  box.addEventListener('pointerleave', () => { g.style.opacity = 0; shown = false; }); }
+function setupInd(box) { if (!box._ind) { const p = document.createElement('span'); p.className = 'ind'; box.prepend(p); box._ind = p; } return box._ind; }
+addEventListener('resize', () => $$('.seg,.tabs').forEach(b => { if (b._ind) place(b._ind, $('button.on', b), true); }));
+
+/* Segment animé générique : items [[clé, libellé, couleur?]] */
+function seg(box, items, actif, surChoix) {
+  box.innerHTML = items.map(([k, l, c]) => `<button type="button" data-k="${esc(k)}" class="${String(k) === String(actif) ? 'on' : ''}" role="tab" aria-selected="${String(k) === String(actif)}">${c ? `<span class="dot" style="background:${c}"></span>` : ''}${esc(l)}</button>`).join('');
+  setupInd(box); setupGlide(box);
+  requestAnimationFrame(() => place(box._ind, $('button.on', box), true));
+  box.onclick = e => { const b = e.target.closest('button[data-k]'); if (!b || b.classList.contains('on')) return;
+    $$('button', box).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); }); place(box._ind, b, false); surChoix(b.dataset.k); };
+}
+
+let magEl = null;
+if (FINE) document.addEventListener('pointermove', e => { const el = e.target.closest('.btn,.icon-btn,.mag'); if (el !== magEl) { if (magEl) magEl.style.transform = ''; magEl = el; } if (!el) return; const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; el.style.setProperty('--mx', x + 'px'); el.style.setProperty('--my', y + 'px'); if (el.classList.contains('mag') && !RM) el.style.transform = `translate(${((x / r.width - .5) * 8).toFixed(2)}px,${((y / r.height - .5) * 6).toFixed(2)}px)`; }, { passive: true });
+document.addEventListener('pointerdown', e => { const b = e.target.closest('.btn,.icon-btn'); if (!b) return; b.classList.add('pressed'); const up = () => { b.classList.remove('pressed'); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); }; addEventListener('pointerup', up); addEventListener('pointercancel', up); });
+
+let toastT; function toast(m, i = 'check') { const t = $('#toast'); t.innerHTML = ic(i) + `<span>${esc(m)}</span>`; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3200); }
+
+/* thème : onde circulaire depuis l'angle supérieur droit */
+function syncTheme() { $('#themeBtn').setAttribute('aria-label', root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'); }
+function setTheme(next) { const apply = () => { root.dataset.theme = next; store.set('hy-theme', next); syncTheme(); if (S.tab === 'donnees') renderChart(); };
+  if (!document.startViewTransition || RM) { root.classList.add('soft-swap'); apply(); setTimeout(() => root.classList.remove('soft-swap'), 760); return; }
+  const vt = document.startViewTransition(apply);
+  vt.ready.then(() => { const r = Math.hypot(innerWidth, innerHeight); root.animate({ clipPath: ['circle(0px at 100% 0%)', `circle(${r}px at 100% 0%)`] }, { duration: 950, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' }); }).catch(() => {});
+  vt.finished.catch(() => {}); }
+$('#themeBtn').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+
+/* ---------- formats ---------- */
+const eur = n => n === null || n === undefined ? '' : C.format(n) + ' €';
+const dateHeure = iso => { const d = new Date(iso); return { j: d.toLocaleDateString('fr-FR'), h: d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') }; };
+const periode = g => `du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)}`;
+const isoJour = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const ajouterJours = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoJour(d); };
+const ROLE_L = { admin: 'Administrateur', lecteur: 'Lecture seule' };
+function msgErreur(e, defaut) { const m = (e && (e.message || e.error_description)) || ''; if (/JWT|session/i.test(m)) return 'Session expirée : rechargez la page pour vous reconnecter.'; return m && !/fetch|network/i.test(m) ? m : defaut; }
+
+/* =====================================================================
+   NAVIGATION
+   ===================================================================== */
+function renderNav() {
+  const t = $('#tabs');
+  t.innerHTML = TABS.map(([k, l, i]) => `<button type="button" data-tab="${k}" class="${k === S.tab ? 'on' : ''}">${ic(i)}<span>${l}</span></button>`).join('');
+  setupInd(t); setupGlide(t); requestAnimationFrame(() => place(t._ind, $('button.on', t), true));
+  t.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+  const bb = $('#bottombar');
+  bb.innerHTML = TABS_MOBILE.map((k, n) => { const [, l, i] = TABS.find(x => x[0] === k); return `<button type="button" class="bb ${n === 2 ? 'main' : ''} ${k === S.tab ? 'on' : ''}" data-tab="${k}">${ic(i)}<span>${k === 'calcul' ? 'Calcul' : l}</span></button>`; }).join('');
+  bb.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
+}
+function syncNav() {
+  const t = $('#tabs');
+  $$('button[data-tab]', t).forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  place(t._ind, $('button.on', t), false);
+  $$('#bottombar .bb').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  $$('.scene').forEach(s => s.classList.toggle('on', s.dataset.scene === S.tab));
+}
+let viewTok = 0;
+async function go(tab, { instant } = {}) {
+  if (!TABS.some(t => t[0] === tab)) tab = 'grille';
+  if (tab === S.tab && !instant) { if (tab === 'grille' && S.nouvelle) fermerNouvelle(); return; }
+  const prev = S.tab; S.tab = tab; const tok = ++viewTok; syncNav();
+  history.replaceState(null, '', '#' + tab);
+  const from = $('#v-' + prev); if (!instant && prev !== tab) await animOut(from);
+  if (tok !== viewTok) return;
+  renderTab(tab);
+  $$('main > .view').forEach(v => v.hidden = v.dataset.view !== tab);
+  scrollTo({ top: 0, behavior: 'instant' });
+  const to = $('#v-' + tab); to.getAnimations().forEach(a => a.cancel());
+  requestAnimationFrame(() => $$('.seg', to).forEach(b => { if (b._ind) place(b._ind, $('button.on', b), true); }));
+  stagger(to);
+}
+$$('[data-tab-link]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tabLink); });
+function renderTab(tab) {
+  if (tab === 'grille') renderGrille();
+  else if (tab === 'donnees') renderDonnees();
+  else if (tab === 'archives') renderArchives();
+  else if (tab === 'calcul') renderCalcul();
+  else if (tab === 'historique') renderHistorique();
+}
+
+/* =====================================================================
+   TABLEAU DE GRILLE (onglet Grille, aperçu, archives)
+   ===================================================================== */
+function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true } = {}) {
+  const prev = avant ? Object.fromEntries(avant.map(l => [l.id, l])) : null;
+  return `<div class="produits">${C.PRODUITS.map(p => {
+    const ls = lignes.filter(l => l.produit === p.k).sort((a, b) => a.palier - b.palier);
+    const seg = C.SEGMENTS.find(s => s.k === p.segment);
+    const out = segment !== 'tous' && segment !== p.segment;
+    return `<article class="prod glass ${out ? 'out' : ''}" data-seg="${p.segment}" ${idSt ? 'data-st' : ''}>
+      <div class="prod-h"><span class="pastille" style="background:${p.couleur}" title="${esc(p.nomCouleur)}"></span>
+        <div class="t"><b>${esc(p.court)}</b><span>${esc(p.nom)}</span></div>
+        <div class="code">Code ${p.code}<br>${esc(seg.nom)}</div></div>
+      <table class="g"><thead><tr><th>ID</th><th>Palier (m³)</th><th class="r">Prix HT</th><th class="r">Prix TTC</th></tr></thead><tbody>
+      ${ls.map(l => {
+        if (l.mode === 'decideur') return `<tr class="dec"><td class="id">${esc(l.id)}</td><td>${esc(C.PALIERS[l.palier])}</td><td class="dec r" colspan="2">Demande à décideur</td></tr>`;
+        let d = '';
+        if (prev && prev[l.id] && prev[l.id].ttc !== null && l.ttc !== null) {
+          const x = C.arrondi(l.ttc - prev[l.id].ttc);
+          d = `<span class="delta ${x > 0 ? 'up' : x < 0 ? 'down' : 'eq'}">${x === 0 ? '=' : (x > 0 ? '+' : '−') + C.format(Math.abs(x))}</span>`;
+        }
+        return `<tr class="${l.mode === 'ref' ? 'ref' : ''}"><td class="id">${esc(l.id)}</td><td>${esc(C.PALIERS[l.palier])}</td><td class="r">${eur(l.ht)}</td><td class="r ttc">${eur(l.ttc)}${d}</td></tr>`;
+      }).join('')}</tbody></table></article>`;
+  }).join('')}</div>`;
+}
+/* =====================================================================
+   ONGLET GRILLE
+   ===================================================================== */
+function renderGrille() {
+  const box = $('#grilleCourante'), g = courante();
+  $('#nouvelle').hidden = !S.nouvelle; box.hidden = S.nouvelle;
+  if (S.nouvelle) { renderNouvelle(); return; }
+  if (!g) {
+    box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Grille tarifaire</span><h1 style="margin-top:8px">Aucune grille enregistrée</h1>
+      <p>${S.admin ? 'Saisissez les deux prix de référence : toute la grille se calcule à partir d\'eux.' : 'La première grille apparaîtra ici dès qu\'un administrateur l\'aura enregistrée.'}</p></div>
+      ${S.admin ? `<div class="btn-row"><button class="btn lg mag" data-act="nouvelle">${ic('plus')}Créer la première grille</button></div>` : ''}</div>
+      ${referentielHTML()}`;
+    return;
+  }
+  const { j, h } = dateHeure(g.cree_le);
+  box.innerHTML = `
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">Grille en vigueur</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
+        <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}. Prix en € par m³, TVA ${C.format(g.tva, 0)}\u00a0%.</p></div>
+      <div class="btn-row"><button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
+        ${S.admin ? `<button class="btn mag" data-act="nouvelle">${ic('plus')}Nouvelle grille</button>` : ''}</div>
+    </div>
+    <div class="stats" data-st>
+      <div class="tile stat periode"><span>Période d'effectivité</span><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><small>${esc(etatPeriode(g))}</small></div>
+      <div class="tile stat"><span>PRFOD TTC · fioul</span><b>${eur(g.prfod_ttc)}</b><small>${deltaTexte(g.prfod_ttc, precedente() && precedente().prfod_ttc)}</small></div>
+      <div class="tile stat"><span>PRGNR TTC · GNR agricole</span><b>${eur(g.prgnr_ttc)}</b><small>${deltaTexte(g.prgnr_ttc, precedente() && precedente().prgnr_ttc)}</small></div>
+      <div class="tile stat"><span>Montant TICPE GNR ${g.ticpe_annee} · TTC</span><b>${eur(g.ticpe_gnr)}</b><small>Soit ${eur(C.arrondi(g.ticpe_gnr / (1 + g.tva / 100)))} HT · ajouté aux GNR TP</small></div>
+    </div>
+    <div data-st><div class="seg glass glide" id="segClient" aria-label="Clientèle"></div></div>
+    <div id="tableCourante">${tableauProduits(g.lignes, { avant: precedente() && precedente().lignes, segment: S.segment })}</div>
+    ${referentielHTML()}`;
+  seg($('#segClient'), [['tous', 'Toute la grille'], ...C.SEGMENTS.map(s => [s.k, s.nom])], S.segment, k => {
+    S.segment = k;
+    $$('#tableCourante .prod').forEach(p => {
+      const show = k === 'tous' || p.dataset.seg === k;
+      if (show && p.classList.contains('out')) { p.classList.remove('out'); p.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 420, easing: EASE }); }
+      else if (!show) p.classList.add('out');
+    });
+  });
+}
+function etatPeriode(g) {
+  const auj = isoJour(new Date());
+  if (auj < g.debut) return 'Commence dans ' + Math.round((new Date(g.debut) - new Date(auj)) / 864e5) + ' j';
+  if (auj > g.fin) return 'Période terminée : pensez à enregistrer la suivante';
+  const r = Math.round((new Date(g.fin) - new Date(auj)) / 864e5);
+  return r === 0 ? 'Dernier jour de validité' : `Encore ${r} jour${r > 1 ? 's' : ''}`;
+}
+function deltaTexte(v, p) {
+  if (p === null || p === undefined) return 'Première grille';
+  const x = C.arrondi(v - p);
+  return x === 0 ? 'Inchangé' : `${x > 0 ? '+' : '−'}${C.format(Math.abs(x))} € depuis la précédente`;
+}
+function referentielHTML() {
+  return `<div class="ref-legend" data-st>
+    ${C.SEGMENTS.map(s => `<div class="tile"><b>${esc(s.nom)}</b><ul>${s.produits.map(k => { const p = PRODUIT[k]; return `<li><span class="dot" style="background:${p.couleur}"></span><span><b style="display:inline;margin:0">${esc(p.court)}</b> · ${esc(p.nom)} · code ${p.code}</span></li>`; }).join('')}</ul></div>`).join('')}
+    <div class="tile" style="grid-column:1 / -1"><b>Codes dépôt</b><ul style="flex-direction:row;flex-wrap:wrap;gap:8px 24px">${C.DEPOTS.map(d => `<li><span class="chip wait">${d.code}</span>${esc(d.nom)}</li>`).join('')}</ul></div>
+  </div>`;
+}
+
+/* ---------- nouvelle grille ---------- */
+function ouvrirNouvelle() {
+  if (!S.admin) return;
+  const g = courante(), auj = isoJour(new Date());
+  const debut = g && g.fin >= auj ? ajouterJours(g.fin, 1) : auj;
+  S.draft = { prfod: '', prgnr: '', ticpe: g ? C.format(g.ticpe_gnr).replace(/\s/g, '') : C.format(C.TICPE_DEFAUT).replace(/\s/g, ''), annee: String(Number(debut.slice(0, 4))), debut, fin: ajouterJours(debut, 6) };
+  S.enregistrement = null; S.nouvelle = true;
+  if (S.tab !== 'grille') go('grille'); else transitionGrille();
+}
+function fermerNouvelle() { S.nouvelle = false; S.enregistrement = null; transitionGrille(); }
+async function transitionGrille() {
+  const v = $('#v-grille'); await animOut(v); v.getAnimations().forEach(a => a.cancel());
+  renderGrille(); scrollTo({ top: 0, behavior: 'instant' }); stagger(v);
+}
+function lireDraft() {
+  const d = S.draft, e = {};
+  const prfod = C.lireMontant(d.prfod), prgnr = C.lireMontant(d.prgnr), ticpe = C.lireMontant(d.ticpe), annee = Number(d.annee);
+  if (d.prfod && (prfod === null || prfod <= 0)) e.prfod = 'Montant en euros, deux décimales au maximum (ex. 1150,50).';
+  if (d.prgnr && (prgnr === null || prgnr <= 0)) e.prgnr = 'Montant en euros, deux décimales au maximum (ex. 980,25).';
+  if (ticpe === null) e.ticpe = 'Montant en euros, positif ou nul.';
+  if (!Number.isInteger(annee) || annee < 2020 || annee > 2100) e.annee = 'Année sur quatre chiffres.';
+  if (!d.debut || !d.fin) e.periode = 'Choisissez les deux dates.';
+  else if (d.fin < d.debut) e.periode = 'La fin doit suivre le début.';
+  const ok = { prfod: prfod > 0 && !e.prfod, prgnr: prgnr > 0 && !e.prgnr, ticpe: !e.ticpe && !e.annee, periode: !e.periode };
+  return { prfod, prgnr, ticpe, annee, e, ok, complet: Object.values(ok).every(Boolean) };
+}
+function renderNouvelle() {
+  const box = $('#nouvelle');
+  if (S.enregistrement) { renderEnregistrement(box); return; }
+  const d = S.draft;
+  box.innerHTML = `
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">Nouvelle grille</span><h1 style="margin-top:8px">Deux prix, et la grille se calcule</h1>
+        <p>Saisissez PRFOD et PRGNR TTC. Virgule ou point pour les centimes : 1150,50 et 1150.50 donnent le même prix.</p></div>
+      <div class="progress"><div class="ring-p"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="42"/><circle class="val" id="nRing" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg>
+        <div class="c"><div><b id="nPct">0</b><span>sur 4</span></div></div></div></div>
+    </div>
+    <div class="editor">
+      <div class="step-c glass" data-st><span class="label">Étape 1 · Prix de référence</span><h3>Prix TTC du palier 1 à 2 m³</h3><p>Toutes les autres lignes en découlent.</p>
+        <div class="fields">
+          <label class="field">PRFOD TTC · fioul ordinaire<div class="money"><input class="in big" id="nPrfod" inputmode="decimal" autocomplete="off" value="${esc(d.prfod)}" placeholder="0,00"><em>€ / m³</em></div><span class="err" id="ePrfod"></span></label>
+          <label class="field">PRGNR TTC · GNR agricole ordinaire<div class="money"><input class="in big" id="nPrgnr" inputmode="decimal" autocomplete="off" value="${esc(d.prgnr)}" placeholder="0,00"><em>€ / m³</em></div><span class="err" id="ePrgnr"></span></label>
+        </div></div>
+      <div class="step-c glass" data-st><span class="label">Étape 2 · TICPE et période</span><h3>Ce qui change moins souvent</h3><p>Pré-rempli depuis la grille précédente.</p>
+        <div class="fields">
+          <label class="field">Montant TICPE sur le GNR, TTC<div class="money"><input class="in" id="nTicpe" inputmode="decimal" autocomplete="off" value="${esc(d.ticpe)}"><em>€ / m³</em></div><span class="hint" id="hTicpe"></span><span class="err" id="eTicpe"></span></label>
+          <label class="field">Année N de la TICPE<input class="in" id="nAnnee" inputmode="numeric" maxlength="4" value="${esc(d.annee)}"><span class="err" id="eAnnee"></span></label>
+          <label class="field">Prix valables du<input class="in" type="date" id="nDebut" value="${esc(d.debut)}"></label>
+          <label class="field">au<input class="in" type="date" id="nFin" value="${esc(d.fin)}"><span class="err" id="ePeriode"></span></label>
+        </div></div>
+    </div>
+    <div class="head glass" data-st style="padding:24px 32px">
+      <div class="txt"><span class="label">Étape 3 · Vérifier et enregistrer</span><h2 style="margin-top:6px">Aperçu de la grille</h2>
+        <p>L'enregistrement archive la grille, qui devient la grille en vigueur pour tous les utilisateurs de l'outil.</p></div>
+      <div class="btn-row"><button class="btn ghost mag" data-act="annuler-nouvelle">Annuler</button><button class="btn lg mag" id="nSave" disabled>${ic('check')}Enregistrer la grille tarifaire</button></div>
+    </div>
+    <div id="nApercu"></div>`;
+  const bind = (id, k) => { const el = $('#' + id); el.addEventListener('input', () => { S.draft[k] = el.value; majApercu(); }); el.addEventListener('blur', () => majApercu(true)); };
+  bind('nPrfod', 'prfod'); bind('nPrgnr', 'prgnr'); bind('nTicpe', 'ticpe'); bind('nAnnee', 'annee'); bind('nDebut', 'debut'); bind('nFin', 'fin');
+  $('#nDebut').addEventListener('change', () => { if (S.draft.fin < S.draft.debut) { S.draft.fin = ajouterJours(S.draft.debut, 6); $('#nFin').value = S.draft.fin; } S.draft.annee = S.draft.debut.slice(0, 4); $('#nAnnee').value = S.draft.annee; majApercu(); });
+  $('#nSave').onclick = enregistrerGrille;
+  majApercu();
+  setTimeout(() => $('#nPrfod') && $('#nPrfod').focus({ preventScroll: true }), RM ? 0 : 500);
+}
+function majApercu(surSortie) {
+  const r = lireDraft(), d = S.draft;
+  const err = (id, champ, msg) => { const el = $('#' + id); if (!el) return; const montrer = msg && (surSortie || el.textContent); el.textContent = montrer ? msg : ''; const inp = champ && $('#' + champ); if (inp) inp.classList.toggle('bad', !!montrer); };
+  err('ePrfod', 'nPrfod', r.e.prfod); err('ePrgnr', 'nPrgnr', r.e.prgnr); err('eTicpe', 'nTicpe', r.e.ticpe); err('eAnnee', 'nAnnee', r.e.annee); err('ePeriode', 'nFin', r.e.periode);
+  $('#hTicpe').textContent = r.ticpe !== null ? `Soit ${eur(C.arrondi(r.ticpe / (1 + +((S.params && S.params.tva) || C.TVA_DEFAUT) / 100)))} HT, ajouté aux 6 lignes GNR TP.` : '';
+  const n = Object.values(r.ok).filter(Boolean).length;
+  $('#nPct').textContent = n; $('#nRing').style.strokeDashoffset = 263.9 * (1 - n / 4);
+  $('#nSave').disabled = !r.complet;
+  const ap = $('#nApercu');
+  if (!(r.ok.prfod && r.ok.prgnr) || !S.params) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('table')}</span><h3>L'aperçu apparaît après la saisie des deux prix</h3><p>Chaque ligne se calcule selon le mode de calcul en vigueur, visible dans l'onglet « Mode de calcul ».</p></div>`; return; }
+  try {
+    const lignes = C.calculer(S.params.formules, { prfod: r.prfod, prgnr: r.prgnr, ticpe: r.ticpe || 0, tva: +S.params.tva });
+    ap.innerHTML = tableauProduits(lignes, { avant: courante() && courante().lignes, idSt: false });
+  } catch (e) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('alert')}</span><h3>Mode de calcul incohérent</h3><p>${esc(e.message)}</p></div>`; }
+}
+async function enregistrerGrille() {
+  const r = lireDraft(); if (!r.complet) { majApercu(true); return; }
+  const btn = $('#nSave'); btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-top-color:#fff"></span>Enregistrement';
+  const { data, error } = await sb.rpc('gt_enregistrer_grille', { p_prfod: r.prfod, p_prgnr: r.prgnr, p_ticpe: r.ticpe, p_annee: r.annee, p_debut: S.draft.debut, p_fin: S.draft.fin });
+  if (error || !data) { btn.disabled = false; btn.innerHTML = ic('check') + 'Enregistrer la grille tarifaire'; toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
+  const g = Array.isArray(data) ? data[0] : data;
+  S.grilles.unshift(g);
+  S.enregistrement = { g };
+  await transitionGrille();
+  chargerJournal();
+}
+/* Envoi automatique par e-mail : reporté à la demande de Quentin (26/11/2026). La fonction Edge
+   supabase/functions/gt-envoi est prête mais non déployée ; voir le README pour l'activer. */
+function renderEnregistrement(box) {
+  const { g } = S.enregistrement;
+  box.innerHTML = `<div class="done-card glass" data-st><div class="ok-c draw">${ic('check')}</div><span class="label">Grille enregistrée</span>
+    <h1>Applicable ${esc(periode(g))}</h1><p>PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${eur(g.ticpe_gnr)}. La grille est archivée, consignée dans l'historique et visible par tous les utilisateurs de l'outil.</p>
+    <div class="btn-row" style="justify-content:center;margin-top:8px">
+      <button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
+      <button class="btn mag" data-act="voir-courante">Voir la grille en vigueur</button></div></div>`;
+}
+
+/* =====================================================================
+   ONGLET DONNÉES
+   ===================================================================== */
+let chart = null;
+function renderDonnees() {
+  const box = $('#chartProduits');
+  box.innerHTML = C.PRODUITS.map(p => `<button type="button" class="lchip ${S.chart.produits.has(p.k) ? 'on' : ''}" data-k="${p.k}" style="--c:${p.couleur}" aria-pressed="${S.chart.produits.has(p.k)}"><span class="dot" style="background:${p.couleur}"></span>${esc(p.court)}</button>`).join('');
+  box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+    if (S.chart.produits.has(k)) { if (S.chart.produits.size === 1) { toast('Gardez au moins un produit affiché', 'alert'); return; } S.chart.produits.delete(k); } else S.chart.produits.add(k);
+    b.classList.toggle('on'); b.setAttribute('aria-pressed', S.chart.produits.has(k)); store.set('gt-chart-produits', [...S.chart.produits]); renderChart(); };
+  seg($('#chartPalier'), [[0, '0,5 à 1 m³'], [1, '1 à 2 m³'], [2, '2 à 3 m³']], S.chart.palier, k => { S.chart.palier = +k; store.set('gt-chart-palier', +k); renderChart(); renderEvo(); });
+  seg($('#chartMesure'), [['ttc', 'TTC'], ['ht', 'HT']], S.chart.mesure, k => { S.chart.mesure = k; store.set('gt-chart-mesure', k); renderChart(); renderEvo(); });
+  renderChart(); renderEvo();
+}
+function serie() { return [...S.grilles].sort((a, b) => a.debut < b.debut ? -1 : a.debut > b.debut ? 1 : new Date(a.cree_le) - new Date(b.cree_le)); }
+function renderChart() {
+  const gs = serie(), vide = gs.length < 2;
+  $('#chartVide').hidden = !vide; $('#chart').parentElement.hidden = vide;
+  if (vide || !window.Chart) { if (chart) { chart.destroy(); chart = null; } if (!window.Chart && !vide) toast('Graphique indisponible : vérifiez votre connexion internet', 'alert'); return; }
+  const dark = root.dataset.theme === 'dark', txt = dark ? 'rgba(245,244,240,.72)' : '#5B636A', grid = dark ? 'rgba(255,255,255,.08)' : 'rgba(29,34,38,.08)';
+  const datasets = C.PRODUITS.filter(p => S.chart.produits.has(p.k)).map(p => ({
+    label: p.court, borderColor: p.couleur, backgroundColor: p.couleur, tension: .3, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6,
+    data: gs.map(g => { const l = g.lignes.find(x => x.produit === p.k && x.palier === S.chart.palier); return l ? l[S.chart.mesure] : null; }), spanGaps: true
+  }));
+  const cfg = {
+    type: 'line', data: { labels: gs.map(g => C.dateFr(g.debut)), datasets },
+    options: { responsive: true, maintainAspectRatio: false, animation: { duration: RM ? 0 : 700, easing: 'easeOutQuart' }, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: dark ? '#0d1f17' : '#073D27', titleFont: { family: 'Poppins', weight: '600' }, bodyFont: { family: 'Poppins' }, padding: 12, cornerRadius: 12,
+        callbacks: { title: it => { const g = gs[it[0].dataIndex]; return `Grille ${periode(g)}`; }, label: c => ` ${c.dataset.label} : ${eur(c.parsed.y)}` } } },
+      scales: { x: { grid: { display: false }, ticks: { color: txt, font: { family: 'Poppins', size: 12 } } },
+        y: { grid: { color: grid }, border: { display: false }, ticks: { color: txt, font: { family: 'Poppins', size: 12 }, callback: v => C.format(v, 0) + ' €' } } } }
+  };
+  if (chart) { chart.data = cfg.data; chart.options = cfg.options; chart.update(); } else chart = new Chart($('#chart'), cfg);
+}
+function renderEvo() {
+  const g = courante(), p = precedente(), box = $('#evo');
+  $('#evoSous').textContent = `Grille en vigueur comparée à la précédente, palier ${C.PALIERS[S.chart.palier]} m³, prix ${S.chart.mesure.toUpperCase()}.`;
+  if (!g) { box.innerHTML = '<p class="muted">Aucune grille enregistrée.</p>'; return; }
+  box.innerHTML = C.PRODUITS.map(pr => {
+    const v = (x) => { const l = x && x.lignes.find(y => y.produit === pr.k && y.palier === S.chart.palier); return l ? l[S.chart.mesure] : null; };
+    const a = v(g), b = v(p);
+    let d = '<span>Première grille</span>';
+    if (a !== null && b !== null) { const x = C.arrondi(a - b), pc = b ? (x / b * 100) : 0; d = `<span class="delta ${x > 0 ? 'up' : x < 0 ? 'down' : 'eq'}" style="font-size:12.5px">${x === 0 ? 'Inchangé' : `${x > 0 ? '+' : '−'}${C.format(Math.abs(x))} € · ${x > 0 ? '+' : '−'}${C.format(Math.abs(pc), 1)} %`}</span>`; }
+    return `<div class="tile"><span class="dot" style="background:${pr.couleur}"></span><div><b>${esc(pr.court)}</b><span>${esc(pr.nom)}</span></div><div class="v"><b>${a === null ? 'Décideur' : eur(a)}</b>${d}</div></div>`;
+  }).join('');
+}
+
+/* =====================================================================
+   ONGLET ARCHIVES
+   ===================================================================== */
+function renderArchives() {
+  const n = S.grilles.length;
+  $('#archCount').textContent = n; $('#archRing').style.strokeDashoffset = 263.9 * (1 - Math.min(1, n / 52)); // objectif : une grille par semaine sur un an
+  const annees = [...new Set(S.grilles.map(g => g.debut.slice(0, 4)))].sort().reverse();
+  if (S.archAnnee !== 'tout' && !annees.includes(S.archAnnee)) S.archAnnee = 'tout';
+  seg($('#archAnnee'), [['tout', 'Toutes'], ...annees.map(a => [a, a])], S.archAnnee, k => { S.archAnnee = k; listeArchives(true); });
+  listeArchives(false);
+}
+function listeArchives(anim) {
+  const l = S.grilles.filter(g => S.archAnnee === 'tout' || g.debut.startsWith(S.archAnnee)), box = $('#archList');
+  if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune grille archivée</h3><p>Chaque grille enregistrée apparaîtra ici, avec son PDF.</p></div>`; return; }
+  box.innerHTML = l.map(g => { const { j, h } = dateHeure(g.cree_le); return `<div class="tile row ${g === courante() ? 'current' : ''}">
+    <div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${g === courante() ? 'Grille en vigueur · ' : ''}enregistrée le ${j} à ${h}</span></div>
+    <div class="c2"><b class="num">PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}</b><span class="s">TICPE ${g.ticpe_annee} : ${eur(g.ticpe_gnr)} · par ${esc(g.cree_par_email)}</span></div>
+    <div class="c3"><span class="s">TVA ${C.format(g.tva, 0)} %</span></div>
+    <div class="act"><button class="icon-btn sm mag" data-act="voir" data-id="${g.id}" aria-label="Voir la grille" title="Voir la grille">${ic('eye')}</button>
+      <button class="icon-btn sm mag" data-act="pdf" data-id="${g.id}" aria-label="Télécharger le PDF" title="Télécharger le PDF">${ic('down')}</button>
+</div></div>`; }).join('');
+  if (anim) $$('.row', box).slice(0, 12).forEach((r, i) => r.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, delay: RM ? 0 : i * 30, easing: EASE, fill: 'backwards' }));
+}
+function voirGrille(g) {
+  const i = S.grilles.indexOf(g), avant = S.grilles[i + 1];
+  const { j, h } = dateHeure(g.cree_le);
+  $('#vLabel').textContent = g === courante() ? 'Grille en vigueur' : 'Archive';
+  $('#vTitle').textContent = 'Grille ' + periode(g);
+  $('#vSous').textContent = `Enregistrée le ${j} à ${h} par ${g.cree_par_email} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${g.ticpe_annee} ${eur(g.ticpe_gnr)} · TVA ${C.format(g.tva, 0)} %`;
+  $('#vCorps').innerHTML = `<div class="btn-row"><button class="btn ghost sm mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button></div>${tableauProduits(g.lignes, { avant: avant && avant.lignes, idSt: false })}`;
+  ouvrir($('#voirOverlay'));
+}
+
+/* =====================================================================
+   ONGLET MODE DE CALCUL
+   ===================================================================== */
+function exemple() { const g = courante(); return g ? { prfod: +g.prfod_ttc, prgnr: +g.prgnr_ttc, ticpe: +g.ticpe_gnr } : { prfod: 1000, prgnr: 1000, ticpe: C.TICPE_DEFAUT }; }
+function renderCalcul() {
+  if (!S.params) { $('#calcList').innerHTML = `<div class="panel glass empty"><span class="ic">${ic('alert')}</span><h3>Mode de calcul introuvable</h3><p>Le script d'installation de l'outil n'a pas encore été exécuté dans Supabase.</p></div>`; return; }
+  if (!S.edit) { S.edit = clone(S.params.formules); S.editTva = String(S.params.tva).replace('.', ','); S.editRaw = {}; }
+  $('#calcIntro').textContent = S.admin
+    ? 'Toute la grille découle des deux prix de référence. Pour chaque ligne, choisissez la ligne de départ, le montant à ajouter (négatif pour retirer) et cochez TICPE pour ajouter le montant TICPE. Les grilles déjà enregistrées ne changent pas.'
+    : 'Toute la grille découle des deux prix de référence PRFOD et PRGNR. Chaque ligne part d\'une autre ligne et ajoute un montant en euros, et le montant TICPE pour le GNR TP.';
+  const ex = exemple();
+  $('#calcParams').innerHTML = `
+    <label class="field">Taux de TVA<div class="money"><input class="in" id="cTva" inputmode="decimal" value="${esc(S.editTva)}" ${S.admin ? '' : 'disabled'}><em>%</em></div><span class="hint">Prix HT = prix TTC ÷ (1 + TVA).</span></label>
+    <div class="field">Exemple de calcul<div class="tile" style="padding:12px 16px;font-size:13.5px">PRFOD ${eur(ex.prfod)} · PRGNR ${eur(ex.prgnr)} · TICPE ${eur(ex.ticpe)}</div><span class="hint">${courante() ? 'Prix de la grille en vigueur.' : 'Valeurs d\'exemple : aucune grille enregistrée.'}</span></div>`;
+  if (S.admin) $('#cTva').addEventListener('input', e => { S.editTva = e.target.value; majCalcul(); });
+  $('#calcList').innerHTML = C.PRODUITS.map(p => `<article class="calc-prod glass" data-st>
+      <div class="prod-h"><span class="pastille" style="background:${p.couleur}"></span><div class="t"><b>${esc(p.court)}</b><span>${esc(p.nom)}</span></div><div class="code">Code ${p.code}</div></div>
+      ${S.edit.filter(f => f.produit === p.k).sort((a, b) => a.palier - b.palier).map(f => `<div class="calc-row" data-id="${f.id}">${ligneCalcul(f)}</div>`).join('')}
+    </article>`).join('');
+  $('#referentiel').innerHTML = referentielHTML().replace(/^<div class="ref-legend" data-st>|<\/div>\s*$/g, '');
+  majCalcul();
+}
+function ligneCalcul(f) {
+  const base = `<span class="id">${esc(f.id)}</span><span class="pal">${esc(C.PALIERS[f.palier])} m³</span>`;
+  const res = '<span class="res"></span>';
+  if (f.mode === 'ref') return base + `<div class="formule"><span class="chip">Prix de référence saisi</span></div>` + res;
+  if (!S.admin) return base + `<div class="formule">${esc(C.decrire(f))}</div>` + res;
+  const modes = `<span class="mini-seg"><button type="button" data-mode="calc" class="${f.mode === 'calc' ? 'on' : ''}">Calcul</button><button type="button" data-mode="decideur" class="${f.mode === 'decideur' ? 'on' : ''}">Décideur</button></span>`;
+  if (f.mode === 'decideur') return base + `<div class="formule">${modes}<span class="eg">Demande à décideur</span></div>` + res;
+  const opts = S.edit.filter(x => x.id !== f.id).map(x => `<option value="${x.id}" ${x.id === f.base ? 'selected' : ''} ${x.mode === 'decideur' ? 'disabled' : ''}>${x.id}</option>`).join('');
+  const raw = S.editRaw[f.id] !== undefined ? S.editRaw[f.id] : (f.ajout ? C.format(f.ajout).replace(/\s/g, '') : '0');
+  return base + `<div class="formule">${modes}<span class="eg">=</span><select class="in" data-base aria-label="Ligne de départ de ${f.id}">${opts}</select><span class="eg">+</span>
+    <div class="money"><input class="in aj" data-ajout inputmode="decimal" value="${esc(raw)}" aria-label="Montant ajouté à ${f.id}"><em>€</em></div>
+    <button type="button" class="tog ${f.ticpe ? 'on' : ''}" data-ticpe aria-pressed="${f.ticpe}"><span class="bx">${ic('check')}</span>TICPE</button></div>` + res;
+}
+$('#calcList').addEventListener('click', e => {
+  if (!S.admin) return;
+  const row = e.target.closest('.calc-row'); if (!row) return;
+  const f = S.edit.find(x => x.id === row.dataset.id);
+  const m = e.target.closest('[data-mode]');
+  if (m && m.dataset.mode !== f.mode) {
+    f.mode = m.dataset.mode;
+    if (f.mode === 'calc' && !f.base) { f.base = f.produit.startsWith('FOD') ? 'PRFOD' : 'PRGNR'; f.ajout = 0; f.ticpe = false; }
+    $$('.calc-row').forEach(r => { const x = S.edit.find(y => y.id === r.dataset.id); r.innerHTML = ligneCalcul(x); }); // les listes de bases changent
+    majCalcul(); return;
+  }
+  const t = e.target.closest('[data-ticpe]');
+  if (t) { f.ticpe = !f.ticpe; t.classList.toggle('on', f.ticpe); t.setAttribute('aria-pressed', f.ticpe); majCalcul(); }
+});
+$('#calcList').addEventListener('input', e => {
+  const row = e.target.closest('.calc-row'); if (!row || !S.admin) return;
+  const f = S.edit.find(x => x.id === row.dataset.id);
+  if (e.target.matches('[data-ajout]')) { S.editRaw[f.id] = e.target.value; const v = C.lireMontant(e.target.value || '0', { negatif: true }); f.ajout = v === null ? NaN : v; e.target.classList.toggle('bad', v === null); }
+  majCalcul();
+});
+$('#calcList').addEventListener('change', e => {
+  const row = e.target.closest('.calc-row'); if (!row || !S.admin || !e.target.matches('[data-base]')) return;
+  S.edit.find(x => x.id === row.dataset.id).base = e.target.value; majCalcul();
+});
+function majCalcul() {
+  const tva = C.lireMontant(S.editTva);
+  const pbs = C.verifierFormules(S.edit);
+  if (tva === null || tva >= 100) pbs.unshift('Taux de TVA invalide.');
+  let lignes = null;
+  if (!pbs.length) { try { lignes = C.calculer(S.edit, { ...exemple(), tva }); } catch (e) { pbs.push(e.message); } }
+  const parId = lignes ? Object.fromEntries(lignes.map(l => [l.id, l])) : {};
+  const orig = Object.fromEntries(S.params.formules.map(f => [f.id, f]));
+  const same = (a, b) => a.mode === b.mode && (a.mode !== 'calc' || (a.base === b.base && +a.ajout === +b.ajout && !!a.ticpe === !!b.ticpe));
+  let n = 0;
+  $$('.calc-row').forEach(r => {
+    const f = S.edit.find(x => x.id === r.dataset.id), l = parId[f.id], chg = !same(f, orig[f.id]);
+    if (chg) n++;
+    r.classList.toggle('changed', chg);
+    r.classList.toggle('bad', pbs.some(p => p.startsWith(f.id + ' ')));
+    $('.res', r).innerHTML = f.mode === 'decideur' ? '<small>Décideur</small>' : l ? `${eur(l.ttc)}<small>${eur(l.ht)} HT</small>` : '<small>—</small>';
+  });
+  const tvaChg = tva !== +S.params.tva;
+  const bar = $('#calcBar');
+  const montrer = S.admin && (n > 0 || tvaChg);
+  if (montrer && bar.hidden) { bar.hidden = false; bar.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 420, easing: EASE }); }
+  else if (!montrer) bar.hidden = true;
+  $('#calcBarTxt').innerHTML = pbs.length ? `<span style="color:var(--err)">${esc(pbs[0])}</span>` : `${n + (tvaChg ? 1 : 0)} modification${n + (tvaChg ? 1 : 0) > 1 ? 's' : ''} non enregistrée${n + (tvaChg ? 1 : 0) > 1 ? 's' : ''}`;
+  $('#calcEnregistrer').disabled = pbs.length > 0;
+}
+$('#calcAnnuler').onclick = () => { S.edit = null; renderCalcul(); toast('Modifications annulées', 'undo'); };
+$('#calcEnregistrer').onclick = async () => {
+  const btn = $('#calcEnregistrer'); btn.disabled = true; btn.textContent = 'Enregistrement';
+  const { data, error } = await sb.rpc('gt_enregistrer_formules', { p_formules: S.edit, p_tva: C.lireMontant(S.editTva) });
+  btn.disabled = false; btn.textContent = 'Enregistrer le mode de calcul';
+  if (error) { toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
+  S.params = Array.isArray(data) ? data[0] : data; S.edit = null; renderCalcul(); toast('Mode de calcul enregistré : il s\'applique à la prochaine grille'); chargerJournal();
+};
+
+/* =====================================================================
+   ONGLET HISTORIQUE
+   ===================================================================== */
+const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['formules', 'Mode de calcul'], ['acces', 'Accès']];
+function renderHistorique() {
+  seg($('#histFiltre'), HIST_F, S.histFiltre, k => { S.histFiltre = k; listeHistorique(true); });
+  listeHistorique(false);
+}
+function decrireJournal(e) {
+  const d = e.detail || {}, f = a => a === null || a === undefined ? '' : eur(a);
+  const roleL = r => ROLE_L[r] || r || '';
+  const jusque = x => x ? 'jusqu\'au ' + dateHeure(x).j + ' à ' + dateHeure(x).h : 'sans limite de durée';
+  switch (e.action) {
+    case 'grille_enregistree': {
+      const p = d.precedent, chg = (k, l) => `${l} ${f(d[k])}${p && +p[k] !== +d[k] ? ` (avant ${f(p[k])})` : ''}`;
+      return { t: 'Grille enregistrée', i: 'table', c: '', p: `Applicable du ${C.dateFr(d.debut)} au ${C.dateFr(d.fin)}`, l: [chg('prfod_ttc', 'PRFOD TTC'), chg('prgnr_ttc', 'PRGNR TTC'), chg('ticpe_gnr', `TICPE ${d.ticpe_annee}`)] };
+    }
+    case 'formules_modifiees': {
+      const l = (d.lignes || []).map(x => `${x.id} : ${C.decrire(x.avant)} → ${C.decrire(x.apres)}`);
+      if (d.tva !== undefined) l.push(`TVA : ${C.format(d.tva_avant, 2)} % → ${C.format(d.tva, 2)} %`);
+      return { t: 'Mode de calcul modifié', i: 'sliders', c: '', p: `${l.length} changement${l.length > 1 ? 's' : ''}`, l };
+    }
+    case 'acces_ajoute':
+      return { t: d.role === 'admin' && d.temporaire ? 'Administrateur temporaire ajouté' : 'Accès ajouté', i: 'key', c: 'acces', p: `${d.email || 'Compte supprimé'} · ${roleL(d.role)} · ${jusque(d.expire_le)}`, l: [] };
+    case 'acces_modifie': {
+      const l = [];
+      if (d.role_avant !== d.role) l.push(`Rôle : ${roleL(d.role_avant)} → ${roleL(d.role)}`);
+      if ((d.expire_le || null) !== (d.expire_le_avant || null)) l.push(`Fin d'accès : ${d.expire_le_avant ? jusque(d.expire_le_avant) : 'sans limite'} → ${d.expire_le ? jusque(d.expire_le) : 'sans limite'}`);
+      return { t: d.role === 'admin' && d.temporaire ? 'Administrateur temporaire modifié' : 'Accès modifié', i: 'key', c: 'acces', p: d.email || '', l };
+    }
+    case 'acces_retire':
+      return { t: 'Accès retiré', i: 'key', c: 'acces', p: `${d.email || 'Compte supprimé'} · était ${roleL(d.role_avant)}`, l: [] };
+    case 'envoi_email':
+      return d.statut === 'envoye'
+        ? { t: 'Grille envoyée par e-mail', i: 'mail', c: '', p: `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`, l: [] }
+        : { t: 'Échec de l\'envoi de l\'e-mail', i: 'alert', c: 'err', p: d.erreur || '', l: [] };
+    default: return { t: e.action, i: 'clock', c: '', p: '', l: [] };
+  }
+}
+function listeHistorique(anim) {
+  const box = $('#histList');
+  const fl = { tout: () => true, grille: e => e.action === 'grille_enregistree', formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
+  const l = S.journal.filter(fl);
+  if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
+  box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);
+    return `<div class="tile ev"><span class="ico ${x.c}">${ic(x.i)}</span><div><b>${esc(x.t)}</b><p>${esc(x.p)}</p>${x.l.length ? `<ul>${x.l.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+      <p style="margin-top:6px">par ${esc(e.par_email || 'la base de données (SQL Editor)')}</p></div><time datetime="${esc(e.le)}"><b>${j}</b><br>${h}</time></div>`; }).join('');
+  if (anim) $$('.ev', box).slice(0, 12).forEach((r, i) => r.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, delay: RM ? 0 : i * 30, easing: EASE, fill: 'backwards' }));
+}
+
+/* =====================================================================
+   ACTIONS COMMUNES (délégation)
+   ===================================================================== */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const g = b.dataset.id ? S.grilles.find(x => String(x.id) === b.dataset.id) : null;
+  switch (b.dataset.act) {
+    case 'nouvelle': ouvrirNouvelle(); break;
+    case 'annuler-nouvelle': fermerNouvelle(); break;
+    case 'voir-courante': fermerNouvelle(); break;
+    case 'voir': if (g) voirGrille(g); break;
+    case 'pdf': if (!g) break;
+      b.disabled = true;
+      try { GT_PDF.telecharger(await GT_PDF.generer(g)); }
+      catch (err) { toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
+      b.disabled = false; break;
+  }
+});
+
+/* ---------- fenêtres ---------- */
+let lastFocus = null;
+function ouvrir(ov) { lastFocus = document.activeElement; ov.hidden = false; ov.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: EASE }); $('.modal', ov).animate([{ opacity: 0, transform: 'translateY(16px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 150 : 480, easing: EASE }); setTimeout(() => { const f = $('input,select,textarea,[data-close]', ov); if (f) f.focus(); }, 60); }
+async function fermer(ov) { if (ov.hidden) return; await Promise.all([ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: EASE, fill: 'forwards' }).done, $('.modal', ov).animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(.98)' }], { duration: 200, easing: EASE, fill: 'forwards' }).done]); ov.hidden = true; ov.getAnimations().forEach(a => a.cancel()); $('.modal', ov).getAnimations().forEach(a => a.cancel()); if (lastFocus) lastFocus.focus(); }
+$$('.overlay').forEach(ov => { ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) fermer(ov); }); });
+addEventListener('keydown', e => { if (e.key === 'Escape') $$('.overlay').filter(o => !o.hidden).forEach(fermer); });
+
+/* ---------- ticket -> portail_tickets (Administration > Tickets du portail) ---------- */
+$('#ticketBtn').onclick = () => ouvrir($('#ticketOverlay'));
+$('#ticketForm').onsubmit = async e => {
+  e.preventDefault();
+  const s = $('#tSubject'), b = $('#tBody'), btn = $('#tSend');
+  s.classList.toggle('bad', s.value.trim().length < 3); b.classList.toggle('bad', b.value.trim().length < 5);
+  if (s.value.trim().length < 3 || b.value.trim().length < 5) { toast('Indiquez un sujet et un message', 'alert'); return; }
+  const g = courante();
+  const message = `${b.value.trim()}\n\nOnglet : ${S.tab}${g ? ` · grille en vigueur n° ${g.id} (${periode(g)})` : ''}`;
+  btn.disabled = true; btn.textContent = 'Envoi en cours';
+  const { error } = await sb.from('portail_tickets').insert({ type: $('#tType').value, sujet: s.value.trim().slice(0, 140), message: message.slice(0, 4000), outil_slug: OUTIL, user_id: S.user.id, auteur_email: S.user.email });
+  btn.disabled = false; btn.textContent = 'Envoyer le ticket';
+  if (error) { toast('Envoi impossible pour le moment. Vérifiez votre connexion puis réessayez.', 'alert'); return; }
+  s.value = ''; b.value = ''; fermer($('#ticketOverlay')); toast('Ticket envoyé à l\'administration Hympyr');
+};
+
+/* =====================================================================
+   DONNÉES ET CONNEXION
+   ===================================================================== */
+async function chargerTout() {
+  const [p, g, j] = await Promise.all([
+    sb.from('gt_parametres').select('*').eq('id', 1).maybeSingle(),
+    sb.from('gt_grilles').select('*').order('cree_le', { ascending: false }).order('id', { ascending: false }).limit(1000),
+    sb.from('gt_journal').select('*').order('le', { ascending: false }).limit(500)
+  ]);
+  if (p.error || g.error) throw p.error || g.error;
+  S.params = p.data; S.grilles = g.data || []; S.journal = j.data || [];
+}
+async function chargerJournal() {
+  const j = await sb.from('gt_journal').select('*').order('le', { ascending: false }).limit(500);
+  if (!j.error) S.journal = j.data || [];
+  if (S.tab === 'historique') listeHistorique(false);
+  if (S.tab === 'archives') listeArchives(false);
+}
+const versPortail = (params = {}) => { const u = new URL(PORTAIL_URL); Object.entries(params).forEach(([k, v]) => { if (v) u.searchParams.set(k, v); }); return u.href; };
+/* Sans session : direction le portail, qui ramène ici une fois connecté. Anti-boucle de 20 s. */
+function allerAuPortail() {
+  const k = 'hym.redirection.' + OUTIL; let d = 0;
+  try { d = +sessionStorage.getItem(k) || 0; sessionStorage.setItem(k, String(Date.now())); } catch (e) {}
+  if (Date.now() - d < 20000) return false;
+  location.replace(versPortail({ retour: location.href, outil: OUTIL })); return true;
+}
+function porte(titre, msg, lien) {
+  $('#gate').hidden = false; $('#app').hidden = true; $('#gateSpin').hidden = true;
+  $('#gateTitle').textContent = titre; $('#gateMsg').textContent = msg;
+  const a = $('#gateBtn'); a.hidden = !lien; if (lien) a.href = lien;
+}
+async function entrer(session) {
+  S.user = session.user; S.email = (session.user.email || '').toLowerCase();
+  const { data: role, error } = await sb.rpc('gt_role');
+  if (error) { porte('Outil pas encore installé', 'La base de données de la grille tarifaire n\'est pas encore prête. Exécutez le script 12_grille_tarifaire.sql dans Supabase.', PORTAIL_URL); return; }
+  if (!role) { location.replace(versPortail({ outil: OUTIL, refus: '1' })); return; }
+  S.role = role; S.admin = role === 'admin';
+  try { await chargerTout(); }
+  catch (e) { porte('Chargement impossible', 'Les données de la grille n\'ont pas pu être lues. Vérifiez votre connexion puis rechargez la page.', location.href); return; }
+  const { data: moi } = await sb.rpc('portail_moi').then(r => r, () => ({ data: null }));
+  const m = Array.isArray(moi) ? moi[0] : moi;
+  $('#whoName').textContent = (m && m.nom) || S.email; $('#whoRole').textContent = ROLE_L[S.role] || S.role;
+  const gate = $('#gate');
+  await gate.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.98)' }], { duration: RM ? 100 : 320, easing: EASE, fill: 'forwards' }).done;
+  gate.hidden = true; $('#app').hidden = false;
+  const h = location.hash.replace('#', '');
+  S.tab = TABS.some(t => t[0] === h) ? h : 'grille';
+  renderNav(); syncNav(); renderTab(S.tab);
+  $$('main > .view').forEach(v => v.hidden = v.dataset.view !== S.tab);
+  $('.topbar').animate([{ opacity: 0, transform: 'translate(-50%,-14px)' }, { opacity: 1, transform: 'translate(-50%,0)' }], { duration: 620, easing: EASE });
+  $('#ticketBtn').animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 300, easing: EASE, fill: 'backwards' });
+  stagger($('#v-' + S.tab));
+  if (window.HYM_NOM_OUTIL) $$('[data-nom-outil]').forEach(x => x.textContent = HYM_NOM_OUTIL());
+}
+(async function boot() {
+  syncTheme();
+  $('#gateLogo').src = root.dataset.theme === 'dark' ? 'assets/hympyr-energies-clair.svg' : 'assets/hympyr-energies-fonce.svg';
+  // Ancien lien « mot de passe oublié » arrivé ici : le nouveau mot de passe se choisit au portail.
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.get('type') === 'recovery' && hp.get('access_token')) { location.replace(PORTAIL_URL + location.hash); return; }
+  if (!sb) { porte('Service indisponible', 'Le service de connexion ne répond pas. Vérifiez votre connexion internet puis rechargez la page.', location.href); return; }
+  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && S.user) { S.user = null; if (!allerAuPortail()) porte('Session fermée', 'Vous êtes déconnecté. Reconnectez-vous au portail Hympyr.', versPortail({ retour: location.href, outil: OUTIL })); } });
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { if (!allerAuPortail()) porte('Connexion requise', 'Connectez-vous au portail Hympyr : vous reviendrez ici automatiquement.', versPortail({ retour: location.href, outil: OUTIL })); return; }
+  await entrer(data.session);
+})();
