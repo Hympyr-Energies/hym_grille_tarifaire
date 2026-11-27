@@ -210,18 +210,11 @@
       font('normal', 6.4, K.gris); doc.text(pal === 1 ? 'Palier de référence' : 'Livraison', M + 4, y + h / 2 + 4.4);
       ordre.forEach((k, i) => {
         const p = P[k], x = colX(i), c = cell(k, pal);
-        const ref = c && c.mode === 'ref';
-        box(x, y, cw6, h, 2.6, teinte(p.couleur, ref ? .20 : .09), ref ? [p.couleur, .5] : null);
+        box(x, y, cw6, h, 2.6, teinte(p.couleur, .09));   // pas d'encadré « prix de référence » (demande de Quentin, 27/11)
         fill(p.couleur); doc.roundedRect(x + 1.3, y + 2.2, 1.1, h - 4.4, .55, .55, 'F');   // filet de couleur produit
         if (!c || c.mode === 'decideur') { font('semibold', 7, K.gris); doc.text('DÉCIDEUR', x + cw6 / 2 + .8, y + h / 2 + 1, { align: 'center', charSpace: .3 }); return; }
         font('bold', 12.6, K.deep); doc.text(euro(c.ttc), x + cw6 / 2 + .8, y + h / 2 + .6, { align: 'center' });
         font('bold', 7.8, K.graphite); doc.text(txt(`HT ${euro(c.ht)}`), x + cw6 / 2 + .8, y + h / 2 + 5, { align: 'center' });   // HT lisible, le TTC reste le prix mis en valeur
-        if (ref) {
-          font('bold', 5.4, K.blanc);
-          const t = 'PRIX DE RÉFÉRENCE', tw = doc.getTextWidth(t) + t.length * .2 + 3.4;
-          box(x + cw6 / 2 + .8 - tw / 2, y - 1.8, tw, 3.6, 1.8, K.deep);   // étiquette à cheval sur le bord, sans toucher le prix
-          doc.text(t, x + cw6 / 2 + .8, y + .7, { align: 'center', charSpace: .2 });
-        }
       });
       y += h + gap;
     });
