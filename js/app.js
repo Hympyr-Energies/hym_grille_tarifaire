@@ -36,7 +36,8 @@ const I = {
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
   edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5h6V7"/>'
 };
 const ic = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
 
@@ -59,10 +60,17 @@ const PRODUIT = Object.fromEntries(C.PRODUITS.map(p => [p.k, p]));
 function animOut(el, y = -6, d = 180) { if (!el || el.hidden) return Promise.resolve(); el.getAnimations().forEach(a => a.cancel()); return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${RM ? 0 : y}px)` }], { duration: RM ? 140 : d, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).done; }
 function stagger(scope) { $$('[data-st]', scope).filter(k => !k.hidden && k.offsetParent !== null).slice(0, 10).forEach((k, i) => k.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 16}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 200 : 560, delay: RM ? 0 : 60 + i * 60, easing: EASE, fill: 'backwards' })); }
 function place(p, b, instant) { if (!p) return; if (!b) { p.style.opacity = 0; return; } if (instant) p.classList.add('no-tr'); p.style.width = b.offsetWidth + 'px'; p.style.height = b.offsetHeight + 'px'; p.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; p.style.opacity = 1; if (instant) { void p.offsetWidth; p.classList.remove('no-tr'); } }
-function setupGlide(box) { if (box._g) return; box._g = 1; const g = document.createElement('span'); g.className = 'glider'; box.prepend(g); let shown = false;
+function setupGlide(box) { if (box._g) { if (!box.contains(box._g)) box.prepend(box._g); return; } const g = document.createElement('span'); g.className = 'glider'; box.prepend(g); box._g = g; let shown = false;
   box.addEventListener('pointerover', e => { const b = e.target.closest('button'); if (!b || !box.contains(b) || !FINE) return; if (b.classList.contains('on')) { g.style.opacity = 0; shown = false; return; } place(g, b, !shown); shown = true; });
   box.addEventListener('pointerleave', () => { g.style.opacity = 0; shown = false; }); }
-function setupInd(box) { if (!box._ind) { const p = document.createElement('span'); p.className = 'ind'; box.prepend(p); box._ind = p; } return box._ind; }
+/* L'indicateur doit survivre à un innerHTML (sinon le bouton actif, texte blanc, devient invisible) et se replacer
+   quand le segment change de taille ou devient visible (onglet masqué au premier rendu). */
+const roInd = typeof ResizeObserver === 'function' ? new ResizeObserver(es => es.forEach(e => { const b = e.target; if (b._ind) place(b._ind, $('button.on', b), true); })) : null;
+function setupInd(box) {
+  if (!box._ind) { const p = document.createElement('span'); p.className = 'ind'; box._ind = p; if (roInd) roInd.observe(box); }
+  if (!box.contains(box._ind)) box.prepend(box._ind);
+  return box._ind;
+}
 addEventListener('resize', () => $$('.seg,.tabs').forEach(b => { if (b._ind) place(b._ind, $('button.on', b), true); }));
 
 /* Segment animé générique : items [[clé, libellé, couleur?]] */
@@ -134,7 +142,7 @@ async function go(tab, { instant } = {}) {
 }
 $$('[data-tab-link]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tabLink); });
 function renderTab(tab) {
-  if (tab === 'grille') renderGrille();
+  if (tab === 'grille') { if (S.enregistrement) { S.nouvelle = false; S.enregistrement = null; } renderGrille(); } // revenir sur l'onglet après un enregistrement montre la grille en vigueur
   else if (tab === 'donnees') renderDonnees();
   else if (tab === 'archives') renderArchives();
   else if (tab === 'calcul') renderCalcul();
@@ -152,20 +160,33 @@ function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true }
     const out = segment !== 'tous' && segment !== p.segment;
     return `<article class="prod glass ${out ? 'out' : ''}" data-seg="${p.segment}" ${idSt ? 'data-st' : ''}>
       <div class="prod-h"><span class="pastille" style="background:${p.couleur}" title="${esc(p.nomCouleur)}"></span>
-        <div class="t"><b>${esc(p.court)}</b><span>${esc(p.nom)}</span></div>
-        <div class="code">Code ${p.code}<br>${esc(seg.nom)}</div></div>
-      <table class="g"><thead><tr><th>ID</th><th>Palier (m³)</th><th class="r">Prix HT</th><th class="r">Prix TTC</th></tr></thead><tbody>
+        <div class="t"><b>${esc(p.nom)}</b><span>Code ${p.code} · ${esc(seg.nom)}</span></div></div>
+      <table class="g"><thead><tr><th>Quantité (m³)</th><th class="r">Prix HT</th><th class="r">Prix TTC</th></tr></thead><tbody>
       ${ls.map(l => {
-        if (l.mode === 'decideur') return `<tr class="dec"><td class="id">${esc(l.id)}</td><td>${esc(C.PALIERS[l.palier])}</td><td class="dec r" colspan="2">Demande à décideur</td></tr>`;
+        if (l.mode === 'decideur') return `<tr class="dec"><td>${esc(C.PALIERS[l.palier])}</td><td class="dec r" colspan="2">Demande à décideur</td></tr>`;
         let d = '';
-        if (prev && prev[l.id] && prev[l.id].ttc !== null && l.ttc !== null) {
-          const x = C.arrondi(l.ttc - prev[l.id].ttc);
-          d = `<span class="delta ${x > 0 ? 'up' : x < 0 ? 'down' : 'eq'}">${x === 0 ? '=' : (x > 0 ? '+' : '−') + C.format(Math.abs(x))}</span>`;
-        }
-        return `<tr class="${l.mode === 'ref' ? 'ref' : ''}"><td class="id">${esc(l.id)}</td><td>${esc(C.PALIERS[l.palier])}</td><td class="r">${eur(l.ht)}</td><td class="r ttc">${eur(l.ttc)}${d}</td></tr>`;
+        if (prev && prev[l.id] && prev[l.id].ttc !== null && l.ttc !== null) d = deltaHTML(C.arrondi(l.ttc - prev[l.id].ttc));
+        return `<tr class="${l.mode === 'ref' ? 'ref' : ''}"><td class="pal">${esc(C.PALIERS[l.palier])}</td><td class="r">${eur(l.ht)}</td><td class="r ttc">${eur(l.ttc)}${d}</td></tr>`;
       }).join('')}</tbody></table></article>`;
-  }).join('')}</div>`;
+  }).join('')}
+  <article class="prod glass autres ${segment !== 'tous' && segment !== 'pro_tp' ? 'out' : ''}" data-seg="pro_tp" ${idSt ? 'data-st' : ''}>
+    ${C.AUTRES.map(a => `<div class="prod-h"><span class="pastille" style="background:${a.couleur}"></span><div class="t"><b>${esc(a.nom)}</b><span>Code ${esc(a.code)}</span></div><span class="chip wait">Demande à décideur</span></div>`).join('')}
+  </article></div>`;
 }
+/* Variation : flèche verte en hausse, rouge en baisse (même code couleur que le PDF) */
+function deltaHTML(x, long) {
+  const cls = x > 0 ? 'up' : x < 0 ? 'down' : 'eq';
+  const fl = x > 0 ? '▲' : x < 0 ? '▼' : '=';
+  return `<span class="delta ${cls}">${fl} ${x === 0 ? (long ? 'Inchangé' : '') : (x > 0 ? '+' : '−') + C.format(Math.abs(x)) + (long ? ' €' : '')}</span>`;
+}
+const indexDe = g => S.grilles.indexOf(g);
+const precedenteDe = g => { const i = indexDe(g); return i >= 0 ? S.grilles[i + 1] || null : courante(); };
+const actionsGrille = (g, petit) => !S.admin ? '' : petit
+  ? `<button class="icon-btn sm mag" data-act="modifier" data-id="${g.id}" aria-label="Modifier la grille" title="Modifier la grille">${ic('edit')}</button>
+     <button class="icon-btn sm mag danger" data-act="supprimer" data-id="${g.id}" aria-label="Supprimer la grille" title="Supprimer la grille">${ic('trash')}</button>`
+  : `<button class="btn ghost sm mag" data-act="modifier" data-id="${g.id}">${ic('edit')}Modifier</button>
+     <button class="btn ghost sm mag danger" data-act="supprimer" data-id="${g.id}">${ic('trash')}Supprimer</button>`;
+
 /* =====================================================================
    ONGLET GRILLE
    ===================================================================== */
@@ -180,22 +201,24 @@ function renderGrille() {
       ${referentielHTML()}`;
     return;
   }
-  const { j, h } = dateHeure(g.cree_le);
+  const { j, h } = dateHeure(g.cree_le), p = precedente();
+  const modif = g.modifie_le ? ` Modifiée le ${dateHeure(g.modifie_le).j} à ${dateHeure(g.modifie_le).h} par ${esc(g.modifie_par_email || '')}.` : '';
   box.innerHTML = `
     <div class="head glass" data-st>
       <div class="txt"><span class="label">Grille en vigueur</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
-        <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}. Prix en € par m³, TVA ${C.format(g.tva, 0)}\u00a0%.</p></div>
+        <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}.${modif} Prix en € par m³, TVA ${C.format(g.tva, 0)} %.</p>
+        ${S.admin ? `<div class="btn-row" style="margin-top:14px">${actionsGrille(g)}</div>` : ''}</div>
       <div class="btn-row"><button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
         ${S.admin ? `<button class="btn mag" data-act="nouvelle">${ic('plus')}Nouvelle grille</button>` : ''}</div>
     </div>
     <div class="stats" data-st>
       <div class="tile stat periode"><span>Période d'effectivité</span><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><small>${esc(etatPeriode(g))}</small></div>
-      <div class="tile stat"><span>PRFOD TTC · fioul</span><b>${eur(g.prfod_ttc)}</b><small>${deltaTexte(g.prfod_ttc, precedente() && precedente().prfod_ttc)}</small></div>
-      <div class="tile stat"><span>PRGNR TTC · GNR agricole</span><b>${eur(g.prgnr_ttc)}</b><small>${deltaTexte(g.prgnr_ttc, precedente() && precedente().prgnr_ttc)}</small></div>
+      <div class="tile stat"><span>Prix de référence fioul · PRFOD TTC</span><b>${eur(g.prfod_ttc)}</b><small>${deltaTexte(g.prfod_ttc, p && p.prfod_ttc)}</small></div>
+      <div class="tile stat"><span>Prix de référence GNR · PRGNR TTC</span><b>${eur(g.prgnr_ttc)}</b><small>${deltaTexte(g.prgnr_ttc, p && p.prgnr_ttc)}</small></div>
       <div class="tile stat"><span>Montant TICPE GNR ${g.ticpe_annee} · TTC</span><b>${eur(g.ticpe_gnr)}</b><small>Soit ${eur(C.arrondi(g.ticpe_gnr / (1 + g.tva / 100)))} HT · ajouté aux GNR TP</small></div>
     </div>
     <div data-st><div class="seg glass glide" id="segClient" aria-label="Clientèle"></div></div>
-    <div id="tableCourante">${tableauProduits(g.lignes, { avant: precedente() && precedente().lignes, segment: S.segment })}</div>
+    <div id="tableCourante">${tableauProduits(g.lignes, { avant: p && p.lignes, segment: S.segment })}</div>
     ${referentielHTML()}`;
   seg($('#segClient'), [['tous', 'Toute la grille'], ...C.SEGMENTS.map(s => [s.k, s.nom])], S.segment, k => {
     S.segment = k;
@@ -216,21 +239,30 @@ function etatPeriode(g) {
 function deltaTexte(v, p) {
   if (p === null || p === undefined) return 'Première grille';
   const x = C.arrondi(v - p);
-  return x === 0 ? 'Inchangé' : `${x > 0 ? '+' : '−'}${C.format(Math.abs(x))} € depuis la précédente`;
+  return x === 0 ? deltaHTML(0, true) + ' depuis la précédente' : deltaHTML(x, true) + ' depuis la précédente';
 }
 function referentielHTML() {
   return `<div class="ref-legend" data-st>
-    ${C.SEGMENTS.map(s => `<div class="tile"><b>${esc(s.nom)}</b><ul>${s.produits.map(k => { const p = PRODUIT[k]; return `<li><span class="dot" style="background:${p.couleur}"></span><span><b style="display:inline;margin:0">${esc(p.court)}</b> · ${esc(p.nom)} · code ${p.code}</span></li>`; }).join('')}</ul></div>`).join('')}
+    ${C.SEGMENTS.map(s => `<div class="tile"><b>${esc(s.nom)}</b><ul>${s.produits.map(k => { const p = PRODUIT[k]; return `<li><span class="dot" style="background:${p.couleur}"></span><span>${esc(p.nom)} · code ${p.code}</span></li>`; }).join('')}
+      ${s.k === 'pro_tp' ? C.AUTRES.map(a => `<li><span class="dot" style="background:${a.couleur}"></span><span>${esc(a.nom)} · code ${esc(a.code)} · sur demande</span></li>`).join('') : ''}</ul></div>`).join('')}
     <div class="tile" style="grid-column:1 / -1"><b>Codes dépôt</b><ul style="flex-direction:row;flex-wrap:wrap;gap:8px 24px">${C.DEPOTS.map(d => `<li><span class="chip wait">${d.code}</span>${esc(d.nom)}</li>`).join('')}</ul></div>
   </div>`;
 }
 
-/* ---------- nouvelle grille ---------- */
+/* ---------- nouvelle grille, ou modification d'une grille existante ---------- */
+const montantSaisie = n => C.format(n).replace(/\s/g, '');
 function ouvrirNouvelle() {
   if (!S.admin) return;
   const g = courante(), auj = isoJour(new Date());
   const debut = g && g.fin >= auj ? ajouterJours(g.fin, 1) : auj;
-  S.draft = { prfod: '', prgnr: '', ticpe: g ? C.format(g.ticpe_gnr).replace(/\s/g, '') : C.format(C.TICPE_DEFAUT).replace(/\s/g, ''), annee: String(Number(debut.slice(0, 4))), debut, fin: ajouterJours(debut, 6) };
+  S.draft = { id: null, prfod: '', prgnr: '', ticpe: montantSaisie(g ? g.ticpe_gnr : C.TICPE_DEFAUT), annee: String(Number(debut.slice(0, 4))), debut, fin: ajouterJours(debut, 6) };
+  S.enregistrement = null; S.nouvelle = true;
+  if (S.tab !== 'grille') go('grille'); else transitionGrille();
+}
+function ouvrirModification(g) {
+  if (!S.admin || !g) return;
+  fermerToutes();
+  S.draft = { id: g.id, prfod: montantSaisie(g.prfod_ttc), prgnr: montantSaisie(g.prgnr_ttc), ticpe: montantSaisie(g.ticpe_gnr), annee: String(g.ticpe_annee), debut: g.debut, fin: g.fin };
   S.enregistrement = null; S.nouvelle = true;
   if (S.tab !== 'grille') go('grille'); else transitionGrille();
 }
@@ -251,24 +283,33 @@ function lireDraft() {
   const ok = { prfod: prfod > 0 && !e.prfod, prgnr: prgnr > 0 && !e.prgnr, ticpe: !e.ticpe && !e.annee, periode: !e.periode };
   return { prfod, prgnr, ticpe, annee, e, ok, complet: Object.values(ok).every(Boolean) };
 }
+/* Contexte de la saisie : grille modifiée (son mode de calcul et sa TVA) et grille de comparaison */
+function contexteDraft() {
+  const g = S.draft.id ? S.grilles.find(x => x.id === S.draft.id) : null;
+  return g
+    ? { g, formules: g.formules, tva: +g.tva, compare: precedenteDe(g), libCompare: 'grille précédente' }
+    : { g: null, formules: S.params && S.params.formules, tva: S.params ? +S.params.tva : C.TVA_DEFAUT, compare: courante(), libCompare: 'grille en vigueur' };
+}
 function renderNouvelle() {
   const box = $('#nouvelle');
   if (S.enregistrement) { renderEnregistrement(box); return; }
-  const d = S.draft;
+  const d = S.draft, ctx = contexteDraft(), cmp = ctx.compare;
+  const rappel = k => cmp ? `<span class="rappel">${ctx.g ? 'Grille précédente' : 'Grille en vigueur'} : <b>${eur(cmp[k])}</b>${ctx.g ? '' : ` <button type="button" class="lien" data-reprendre="${k}">Reprendre</button>`}</span>` : '<span class="rappel">Aucune grille précédente</span>';
   box.innerHTML = `
     <div class="head glass" data-st>
-      <div class="txt"><span class="label">Nouvelle grille</span><h1 style="margin-top:8px">Deux prix, et la grille se calcule</h1>
-        <p>Saisissez PRFOD et PRGNR TTC. Virgule ou point pour les centimes : 1150,50 et 1150.50 donnent le même prix.</p></div>
+      <div class="txt"><span class="label">${ctx.g ? 'Modifier une grille' : 'Nouvelle grille'}</span>
+        <h1 style="margin-top:8px">${ctx.g ? `Grille du ${C.dateFr(ctx.g.debut)} au ${C.dateFr(ctx.g.fin)}` : 'Deux prix, et la grille se calcule'}</h1>
+        <p>${ctx.g ? 'Corrigez les prix de référence, la TICPE ou la période. Les prix sont recalculés avec le mode de calcul de cette grille, et la modification est consignée dans l\'historique.' : 'Saisissez PRFOD et PRGNR TTC. Virgule ou point pour les centimes : 1150,50 et 1150.50 donnent le même prix.'}</p></div>
       <div class="progress"><div class="ring-p"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="42"/><circle class="val" id="nRing" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg>
         <div class="c"><div><b id="nPct">0</b><span>sur 4</span></div></div></div></div>
     </div>
     <div class="editor">
       <div class="step-c glass" data-st><span class="label">Étape 1 · Prix de référence</span><h3>Prix TTC du palier 1 à 2 m³</h3><p>Toutes les autres lignes en découlent.</p>
         <div class="fields">
-          <label class="field">PRFOD TTC · fioul ordinaire<div class="money"><input class="in big" id="nPrfod" inputmode="decimal" autocomplete="off" value="${esc(d.prfod)}" placeholder="0,00"><em>€ / m³</em></div><span class="err" id="ePrfod"></span></label>
-          <label class="field">PRGNR TTC · GNR agricole ordinaire<div class="money"><input class="in big" id="nPrgnr" inputmode="decimal" autocomplete="off" value="${esc(d.prgnr)}" placeholder="0,00"><em>€ / m³</em></div><span class="err" id="ePrgnr"></span></label>
+          <label class="field">PRFOD TTC · fioul ordinaire<div class="money"><input class="in big" id="nPrfod" inputmode="decimal" autocomplete="off" value="${esc(d.prfod)}" placeholder="0,00"><em>€ / m³</em></div>${rappel('prfod_ttc')}<span class="err" id="ePrfod"></span></label>
+          <label class="field">PRGNR TTC · GNR agricole ordinaire<div class="money"><input class="in big" id="nPrgnr" inputmode="decimal" autocomplete="off" value="${esc(d.prgnr)}" placeholder="0,00"><em>€ / m³</em></div>${rappel('prgnr_ttc')}<span class="err" id="ePrgnr"></span></label>
         </div></div>
-      <div class="step-c glass" data-st><span class="label">Étape 2 · TICPE et période</span><h3>Ce qui change moins souvent</h3><p>Pré-rempli depuis la grille précédente.</p>
+      <div class="step-c glass" data-st><span class="label">Étape 2 · TICPE et période</span><h3>Ce qui change moins souvent</h3><p>${ctx.g ? 'Valeurs actuelles de cette grille.' : 'Pré-rempli depuis la grille précédente.'}</p>
         <div class="fields">
           <label class="field">Montant TICPE sur le GNR, TTC<div class="money"><input class="in" id="nTicpe" inputmode="decimal" autocomplete="off" value="${esc(d.ticpe)}"><em>€ / m³</em></div><span class="hint" id="hTicpe"></span><span class="err" id="eTicpe"></span></label>
           <label class="field">Année N de la TICPE<input class="in" id="nAnnee" inputmode="numeric" maxlength="4" value="${esc(d.annee)}"><span class="err" id="eAnnee"></span></label>
@@ -278,52 +319,79 @@ function renderNouvelle() {
     </div>
     <div class="head glass" data-st style="padding:24px 32px">
       <div class="txt"><span class="label">Étape 3 · Vérifier et enregistrer</span><h2 style="margin-top:6px">Aperçu de la grille</h2>
-        <p>L'enregistrement archive la grille, qui devient la grille en vigueur pour tous les utilisateurs de l'outil.</p></div>
-      <div class="btn-row"><button class="btn ghost mag" data-act="annuler-nouvelle">Annuler</button><button class="btn lg mag" id="nSave" disabled>${ic('check')}Enregistrer la grille tarifaire</button></div>
+        <p>${ctx.g ? 'Les écarts affichés sont calculés par rapport à la grille précédente.' : 'L\'enregistrement archive la grille, qui devient la grille en vigueur pour tous les utilisateurs de l\'outil.'}</p></div>
+      <div class="btn-row"><button class="btn ghost mag" data-act="annuler-nouvelle">Annuler</button><button class="btn lg mag" id="nSave" disabled>${ic('check')}${ctx.g ? 'Enregistrer les modifications' : 'Enregistrer la grille tarifaire'}</button></div>
     </div>
     <div id="nApercu"></div>`;
   const bind = (id, k) => { const el = $('#' + id); el.addEventListener('input', () => { S.draft[k] = el.value; majApercu(); }); el.addEventListener('blur', () => majApercu(true)); };
   bind('nPrfod', 'prfod'); bind('nPrgnr', 'prgnr'); bind('nTicpe', 'ticpe'); bind('nAnnee', 'annee'); bind('nDebut', 'debut'); bind('nFin', 'fin');
   $('#nDebut').addEventListener('change', () => { if (S.draft.fin < S.draft.debut) { S.draft.fin = ajouterJours(S.draft.debut, 6); $('#nFin').value = S.draft.fin; } S.draft.annee = S.draft.debut.slice(0, 4); $('#nAnnee').value = S.draft.annee; majApercu(); });
+  $$('[data-reprendre]', box).forEach(b => b.onclick = e => { e.preventDefault(); const k = b.dataset.reprendre, v = montantSaisie(cmp[k]), id = k === 'prfod_ttc' ? 'nPrfod' : 'nPrgnr';
+    S.draft[k === 'prfod_ttc' ? 'prfod' : 'prgnr'] = v; $('#' + id).value = v; majApercu(); $('#' + id).focus(); });
   $('#nSave').onclick = enregistrerGrille;
   majApercu();
   setTimeout(() => $('#nPrfod') && $('#nPrfod').focus({ preventScroll: true }), RM ? 0 : 500);
 }
 function majApercu(surSortie) {
-  const r = lireDraft(), d = S.draft;
+  const r = lireDraft(), ctx = contexteDraft();
   const err = (id, champ, msg) => { const el = $('#' + id); if (!el) return; const montrer = msg && (surSortie || el.textContent); el.textContent = montrer ? msg : ''; const inp = champ && $('#' + champ); if (inp) inp.classList.toggle('bad', !!montrer); };
   err('ePrfod', 'nPrfod', r.e.prfod); err('ePrgnr', 'nPrgnr', r.e.prgnr); err('eTicpe', 'nTicpe', r.e.ticpe); err('eAnnee', 'nAnnee', r.e.annee); err('ePeriode', 'nFin', r.e.periode);
-  $('#hTicpe').textContent = r.ticpe !== null ? `Soit ${eur(C.arrondi(r.ticpe / (1 + +((S.params && S.params.tva) || C.TVA_DEFAUT) / 100)))} HT, ajouté aux 6 lignes GNR TP.` : '';
+  $('#hTicpe').textContent = r.ticpe !== null ? `Soit ${eur(C.arrondi(r.ticpe / (1 + ctx.tva / 100)))} HT, ajouté aux 6 lignes GNR TP.` : '';
   const n = Object.values(r.ok).filter(Boolean).length;
   $('#nPct').textContent = n; $('#nRing').style.strokeDashoffset = 263.9 * (1 - n / 4);
   $('#nSave').disabled = !r.complet;
   const ap = $('#nApercu');
-  if (!(r.ok.prfod && r.ok.prgnr) || !S.params) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('table')}</span><h3>L'aperçu apparaît après la saisie des deux prix</h3><p>Chaque ligne se calcule selon le mode de calcul en vigueur, visible dans l'onglet « Mode de calcul ».</p></div>`; return; }
+  if (!(r.ok.prfod && r.ok.prgnr) || !ctx.formules) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('table')}</span><h3>L'aperçu apparaît après la saisie des deux prix</h3><p>Chaque ligne se calcule selon le mode de calcul en vigueur, visible dans l'onglet « Mode de calcul ».</p></div>`; return; }
   try {
-    const lignes = C.calculer(S.params.formules, { prfod: r.prfod, prgnr: r.prgnr, ticpe: r.ticpe || 0, tva: +S.params.tva });
-    ap.innerHTML = tableauProduits(lignes, { avant: courante() && courante().lignes, idSt: false });
+    const lignes = C.calculer(ctx.formules, { prfod: r.prfod, prgnr: r.prgnr, ticpe: r.ticpe || 0, tva: ctx.tva });
+    ap.innerHTML = tableauProduits(lignes, { avant: ctx.compare && ctx.compare.lignes, idSt: false });
   } catch (e) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('alert')}</span><h3>Mode de calcul incohérent</h3><p>${esc(e.message)}</p></div>`; }
 }
 async function enregistrerGrille() {
   const r = lireDraft(); if (!r.complet) { majApercu(true); return; }
+  const id = S.draft.id, lib = id ? 'Enregistrer les modifications' : 'Enregistrer la grille tarifaire';
   const btn = $('#nSave'); btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-top-color:#fff"></span>Enregistrement';
-  const { data, error } = await sb.rpc('gt_enregistrer_grille', { p_prfod: r.prfod, p_prgnr: r.prgnr, p_ticpe: r.ticpe, p_annee: r.annee, p_debut: S.draft.debut, p_fin: S.draft.fin });
-  if (error || !data) { btn.disabled = false; btn.innerHTML = ic('check') + 'Enregistrer la grille tarifaire'; toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
+  const args = { p_prfod: r.prfod, p_prgnr: r.prgnr, p_ticpe: r.ticpe, p_annee: r.annee, p_debut: S.draft.debut, p_fin: S.draft.fin };
+  const { data, error } = id ? await sb.rpc('gt_modifier_grille', { p_id: id, ...args }) : await sb.rpc('gt_enregistrer_grille', args);
+  if (error || !data) { btn.disabled = false; btn.innerHTML = ic('check') + lib; toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
   const g = Array.isArray(data) ? data[0] : data;
-  S.grilles.unshift(g);
-  S.enregistrement = { g };
+  if (id) { const i = S.grilles.findIndex(x => x.id === id); if (i >= 0) S.grilles[i] = g; } else S.grilles.unshift(g);
+  S.enregistrement = { g, modif: !!id };
   await transitionGrille();
   chargerJournal();
 }
 /* Envoi automatique par e-mail : reporté à la demande de Quentin (26/11/2026). La fonction Edge
    supabase/functions/gt-envoi est prête mais non déployée ; voir le README pour l'activer. */
 function renderEnregistrement(box) {
-  const { g } = S.enregistrement;
-  box.innerHTML = `<div class="done-card glass" data-st><div class="ok-c draw">${ic('check')}</div><span class="label">Grille enregistrée</span>
-    <h1>Applicable ${esc(periode(g))}</h1><p>PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${eur(g.ticpe_gnr)}. La grille est archivée, consignée dans l'historique et visible par tous les utilisateurs de l'outil.</p>
+  const { g, modif } = S.enregistrement;
+  box.innerHTML = `<div class="done-card glass" data-st><div class="ok-c draw">${ic('check')}</div><span class="label">${modif ? 'Grille modifiée' : 'Grille enregistrée'}</span>
+    <h1>Applicable ${esc(periode(g))}</h1><p>PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${eur(g.ticpe_gnr)}. ${modif ? 'Les prix sont recalculés et la modification est consignée dans l\'historique.' : 'La grille est archivée, consignée dans l\'historique et visible par tous les utilisateurs de l\'outil.'}</p>
     <div class="btn-row" style="justify-content:center;margin-top:8px">
       <button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
       <button class="btn mag" data-act="voir-courante">Voir la grille en vigueur</button></div></div>`;
+}
+
+/* ---------- suppression : confirmation explicite ---------- */
+function demanderSuppression(g) {
+  if (!S.admin || !g) return;
+  fermerToutes();
+  const ov = $('#supprOverlay');
+  $('#sTexte').textContent = `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}.`;
+  $('#sNote').textContent = g === courante() ? 'C\'est la grille en vigueur : après suppression, la grille précédente redevient la grille en vigueur.' : 'Elle disparaît des archives et de la courbe des prix.';
+  $('#sOk').dataset.id = g.id;
+  ouvrir(ov);
+}
+async function supprimerGrille(id) {
+  const btn = $('#sOk'); btn.disabled = true; btn.textContent = 'Suppression';
+  const { error } = await sb.rpc('gt_supprimer_grille', { p_id: id });
+  btn.disabled = false; btn.innerHTML = ic('trash') + 'Supprimer la grille';
+  if (error) { toast(msgErreur(error, 'Suppression impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
+  S.grilles = S.grilles.filter(x => x.id !== id);
+  await fermer($('#supprOverlay'));
+  toast('Grille supprimée : une copie reste dans l\'historique');
+  if (S.nouvelle && S.draft && S.draft.id === id) { S.nouvelle = false; S.enregistrement = null; }
+  renderTab(S.tab); stagger($('#v-' + S.tab));
+  chargerJournal();
 }
 
 /* =====================================================================
@@ -332,7 +400,7 @@ function renderEnregistrement(box) {
 let chart = null;
 function renderDonnees() {
   const box = $('#chartProduits');
-  box.innerHTML = C.PRODUITS.map(p => `<button type="button" class="lchip ${S.chart.produits.has(p.k) ? 'on' : ''}" data-k="${p.k}" style="--c:${p.couleur}" aria-pressed="${S.chart.produits.has(p.k)}"><span class="dot" style="background:${p.couleur}"></span>${esc(p.court)}</button>`).join('');
+  box.innerHTML = C.PRODUITS.map(p => `<button type="button" class="lchip ${S.chart.produits.has(p.k) ? 'on' : ''}" data-k="${p.k}" style="--c:${p.couleur}" aria-pressed="${S.chart.produits.has(p.k)}"><span class="dot" style="background:${p.couleur}"></span>${esc(p.nom)}</button>`).join('');
   box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
     if (S.chart.produits.has(k)) { if (S.chart.produits.size === 1) { toast('Gardez au moins un produit affiché', 'alert'); return; } S.chart.produits.delete(k); } else S.chart.produits.add(k);
     b.classList.toggle('on'); b.setAttribute('aria-pressed', S.chart.produits.has(k)); store.set('gt-chart-produits', [...S.chart.produits]); renderChart(); };
@@ -347,7 +415,7 @@ function renderChart() {
   if (vide || !window.Chart) { if (chart) { chart.destroy(); chart = null; } if (!window.Chart && !vide) toast('Graphique indisponible : vérifiez votre connexion internet', 'alert'); return; }
   const dark = root.dataset.theme === 'dark', txt = dark ? 'rgba(245,244,240,.72)' : '#5B636A', grid = dark ? 'rgba(255,255,255,.08)' : 'rgba(29,34,38,.08)';
   const datasets = C.PRODUITS.filter(p => S.chart.produits.has(p.k)).map(p => ({
-    label: p.court, borderColor: p.couleur, backgroundColor: p.couleur, tension: .3, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6,
+    label: p.nom, borderColor: p.couleur, backgroundColor: p.couleur, tension: .3, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6,
     data: gs.map(g => { const l = g.lignes.find(x => x.produit === p.k && x.palier === S.chart.palier); return l ? l[S.chart.mesure] : null; }), spanGaps: true
   }));
   const cfg = {
@@ -369,7 +437,7 @@ function renderEvo() {
     const a = v(g), b = v(p);
     let d = '<span>Première grille</span>';
     if (a !== null && b !== null) { const x = C.arrondi(a - b), pc = b ? (x / b * 100) : 0; d = `<span class="delta ${x > 0 ? 'up' : x < 0 ? 'down' : 'eq'}" style="font-size:12.5px">${x === 0 ? 'Inchangé' : `${x > 0 ? '+' : '−'}${C.format(Math.abs(x))} € · ${x > 0 ? '+' : '−'}${C.format(Math.abs(pc), 1)} %`}</span>`; }
-    return `<div class="tile"><span class="dot" style="background:${pr.couleur}"></span><div><b>${esc(pr.court)}</b><span>${esc(pr.nom)}</span></div><div class="v"><b>${a === null ? 'Décideur' : eur(a)}</b>${d}</div></div>`;
+    return `<div class="tile"><span class="dot" style="background:${pr.couleur}"></span><div><b>${esc(pr.nom)}</b><span>Code ${pr.code}</span></div><div class="v"><b>${a === null ? 'Décideur' : eur(a)}</b>${d}</div></div>`;
   }).join('');
 }
 
@@ -388,21 +456,21 @@ function listeArchives(anim) {
   const l = S.grilles.filter(g => S.archAnnee === 'tout' || g.debut.startsWith(S.archAnnee)), box = $('#archList');
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune grille archivée</h3><p>Chaque grille enregistrée apparaîtra ici, avec son PDF.</p></div>`; return; }
   box.innerHTML = l.map(g => { const { j, h } = dateHeure(g.cree_le); return `<div class="tile row ${g === courante() ? 'current' : ''}">
-    <div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${g === courante() ? 'Grille en vigueur · ' : ''}enregistrée le ${j} à ${h}</span></div>
+    <div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${g === courante() ? 'Grille en vigueur · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div>
     <div class="c2"><b class="num">PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}</b><span class="s">TICPE ${g.ticpe_annee} : ${eur(g.ticpe_gnr)} · par ${esc(g.cree_par_email)}</span></div>
     <div class="c3"><span class="s">TVA ${C.format(g.tva, 0)} %</span></div>
     <div class="act"><button class="icon-btn sm mag" data-act="voir" data-id="${g.id}" aria-label="Voir la grille" title="Voir la grille">${ic('eye')}</button>
       <button class="icon-btn sm mag" data-act="pdf" data-id="${g.id}" aria-label="Télécharger le PDF" title="Télécharger le PDF">${ic('down')}</button>
-</div></div>`; }).join('');
+      ${actionsGrille(g, true)}</div></div>`; }).join('');
   if (anim) $$('.row', box).slice(0, 12).forEach((r, i) => r.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, delay: RM ? 0 : i * 30, easing: EASE, fill: 'backwards' }));
 }
 function voirGrille(g) {
-  const i = S.grilles.indexOf(g), avant = S.grilles[i + 1];
+  const avant = S.grilles[indexDe(g) + 1];
   const { j, h } = dateHeure(g.cree_le);
   $('#vLabel').textContent = g === courante() ? 'Grille en vigueur' : 'Archive';
   $('#vTitle').textContent = 'Grille ' + periode(g);
-  $('#vSous').textContent = `Enregistrée le ${j} à ${h} par ${g.cree_par_email} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${g.ticpe_annee} ${eur(g.ticpe_gnr)} · TVA ${C.format(g.tva, 0)} %`;
-  $('#vCorps').innerHTML = `<div class="btn-row"><button class="btn ghost sm mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button></div>${tableauProduits(g.lignes, { avant: avant && avant.lignes, idSt: false })}`;
+  $('#vSous').textContent = `Enregistrée le ${j} à ${h} par ${g.cree_par_email}${g.modifie_le ? `, modifiée le ${dateHeure(g.modifie_le).j} à ${dateHeure(g.modifie_le).h}` : ''} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${g.ticpe_annee} ${eur(g.ticpe_gnr)} · TVA ${C.format(g.tva, 0)} %`;
+  $('#vCorps').innerHTML = `<div class="btn-row"><button class="btn ghost sm mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>${actionsGrille(g)}</div>${tableauProduits(g.lignes, { avant: avant && avant.lignes, idSt: false })}`;
   ouvrir($('#voirOverlay'));
 }
 
@@ -516,6 +584,17 @@ function decrireJournal(e) {
       const p = d.precedent, chg = (k, l) => `${l} ${f(d[k])}${p && +p[k] !== +d[k] ? ` (avant ${f(p[k])})` : ''}`;
       return { t: 'Grille enregistrée', i: 'table', c: '', p: `Applicable du ${C.dateFr(d.debut)} au ${C.dateFr(d.fin)}`, l: [chg('prfod_ttc', 'PRFOD TTC'), chg('prgnr_ttc', 'PRGNR TTC'), chg('ticpe_gnr', `TICPE ${d.ticpe_annee}`)] };
     }
+    case 'grille_modifiee': {
+      const a = d.avant || {}, n = d.apres || {}, l = [];
+      [['prfod_ttc', 'PRFOD TTC'], ['prgnr_ttc', 'PRGNR TTC'], ['ticpe_gnr', 'TICPE']].forEach(([k, lib]) => { if (+a[k] !== +n[k]) l.push(`${lib} : ${f(a[k])} → ${f(n[k])}`); });
+      if (a.ticpe_annee !== n.ticpe_annee) l.push(`Année TICPE : ${a.ticpe_annee} → ${n.ticpe_annee}`);
+      if (a.debut !== n.debut || a.fin !== n.fin) l.push(`Période : du ${C.dateFr(a.debut)} au ${C.dateFr(a.fin)} → du ${C.dateFr(n.debut)} au ${C.dateFr(n.fin)}`);
+      return { t: 'Grille modifiée', i: 'edit', c: '', p: `Grille du ${C.dateFr(n.debut)} au ${C.dateFr(n.fin)}`, l };
+    }
+    case 'grille_supprimee': {
+      const g = d.copie || {};
+      return { t: 'Grille supprimée', i: 'trash', c: 'err', p: `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)} · copie conservée`, l: [`PRFOD TTC ${f(g.prfod_ttc)} · PRGNR TTC ${f(g.prgnr_ttc)} · TICPE ${g.ticpe_annee} ${f(g.ticpe_gnr)}`] };
+    }
     case 'formules_modifiees': {
       const l = (d.lignes || []).map(x => `${x.id} : ${C.decrire(x.avant)} → ${C.decrire(x.apres)}`);
       if (d.tva !== undefined) l.push(`TVA : ${C.format(d.tva_avant, 2)} % → ${C.format(d.tva, 2)} %`);
@@ -540,7 +619,7 @@ function decrireJournal(e) {
 }
 function listeHistorique(anim) {
   const box = $('#histList');
-  const fl = { tout: () => true, grille: e => e.action === 'grille_enregistree', formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
+  const fl = { tout: () => true, grille: e => e.action.startsWith('grille'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
   const l = S.journal.filter(fl);
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
   box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);
@@ -560,9 +639,11 @@ document.addEventListener('click', async e => {
     case 'annuler-nouvelle': fermerNouvelle(); break;
     case 'voir-courante': fermerNouvelle(); break;
     case 'voir': if (g) voirGrille(g); break;
+    case 'modifier': if (g) ouvrirModification(g); break;
+    case 'supprimer': if (g) demanderSuppression(g); break;
     case 'pdf': if (!g) break;
       b.disabled = true;
-      try { GT_PDF.telecharger(await GT_PDF.generer(g)); }
+      try { GT_PDF.telecharger(await GT_PDF.generer(g, precedenteDe(g))); }
       catch (err) { toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
       b.disabled = false; break;
   }
@@ -572,6 +653,8 @@ document.addEventListener('click', async e => {
 let lastFocus = null;
 function ouvrir(ov) { lastFocus = document.activeElement; ov.hidden = false; ov.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: EASE }); $('.modal', ov).animate([{ opacity: 0, transform: 'translateY(16px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 150 : 480, easing: EASE }); setTimeout(() => { const f = $('input,select,textarea,[data-close]', ov); if (f) f.focus(); }, 60); }
 async function fermer(ov) { if (ov.hidden) return; await Promise.all([ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: EASE, fill: 'forwards' }).done, $('.modal', ov).animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(.98)' }], { duration: 200, easing: EASE, fill: 'forwards' }).done]); ov.hidden = true; ov.getAnimations().forEach(a => a.cancel()); $('.modal', ov).getAnimations().forEach(a => a.cancel()); if (lastFocus) lastFocus.focus(); }
+function fermerToutes() { $$('.overlay').filter(o => !o.hidden).forEach(o => { o.hidden = true; o.getAnimations().forEach(a => a.cancel()); }); }
+$('#sOk').onclick = () => supprimerGrille(+$('#sOk').dataset.id);
 $$('.overlay').forEach(ov => { ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) fermer(ov); }); });
 addEventListener('keydown', e => { if (e.key === 'Escape') $$('.overlay').filter(o => !o.hidden).forEach(fermer); });
 

@@ -14,7 +14,7 @@ html[data-theme="light"]{
   --refl:rgba(255,255,255,.95); --refl-2:rgba(255,255,255,.55); --hi:rgba(255,255,255,.75);
   --shadow:0 24px 60px -30px rgba(7,61,39,.55),0 2px 6px -2px rgba(29,34,38,.06);
   --primary:var(--action); --on-primary:#fff; --link:var(--action); --field:rgba(255,255,255,.75); --field-line:rgba(29,34,38,.12);
-  --shape-o:.55; --ok:#1F704F; --err:#A3341F; --warn:#8A5A12; color-scheme:light;
+  --shape-o:.55; --ok:#1F704F; --err:#A3341F; --warn:#8A5A12; --up:#13774A; --down:#B42318; --danger:#B42318; color-scheme:light;
   --ref-bg:color-mix(in srgb,var(--accent) 16%,transparent); --dec-bg:rgba(29,34,38,.05);
 }
 html[data-theme="dark"]{
@@ -24,7 +24,7 @@ html[data-theme="dark"]{
   --refl:rgba(255,255,255,.38); --refl-2:rgba(255,255,255,.12); --hi:rgba(255,255,255,.1);
   --shadow:0 30px 70px -32px rgba(0,0,0,.7),0 2px 8px -2px rgba(0,0,0,.25);
   --primary:var(--action); --on-primary:#fff; --link:var(--accent); --field:rgba(255,255,255,.07); --field-line:rgba(255,255,255,.14);
-  --shape-o:.5; --ok:#28CB88; --err:#F08A72; --warn:#E8B45E; color-scheme:dark;
+  --shape-o:.5; --ok:#28CB88; --err:#F08A72; --warn:#E8B45E; --up:#3DDC97; --down:#FF8A7A; --danger:#C8372D; color-scheme:dark;
   --ref-bg:color-mix(in srgb,var(--accent) 14%,transparent); --dec-bg:rgba(255,255,255,.04);
 }
 *,*::before,*::after{box-sizing:border-box}
@@ -139,7 +139,7 @@ main{position:relative;z-index:1;width:100%;max-width:1240px;margin:0 auto;paddi
 .chip svg.i{width:14px;height:14px;stroke-width:2.2}
 
 /* grille : une carte par produit */
-.produits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.produits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px}
 .prod{padding:0;overflow:hidden;min-width:0}
 .prod-h{display:flex;align-items:center;gap:14px;padding:18px 20px 14px}
 .prod-h .pastille{width:14px;height:40px;border-radius:7px;flex:none}
@@ -151,14 +151,17 @@ table.g{width:100%;border-collapse:collapse;font-size:14px}
 table.g th{font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 20px;border-top:1px solid var(--hair);background:color-mix(in srgb,var(--text) 3%,transparent)}
 table.g td{padding:0 20px;height:48px;border-top:1px solid var(--hair);font-variant-numeric:tabular-nums;white-space:nowrap}
 table.g .r{text-align:right}
-table.g td.id{font-weight:600;color:var(--head)}
+table.g td.id,table.g td.pal{font-weight:600;color:var(--head)}
+table.g tbody tr{transition:background .2s var(--ease)}
+@media (hover:hover){table.g tbody tr:not(.ref):not(.dec):hover td{background:color-mix(in srgb,var(--text) 4%,transparent)}}
 table.g td.ttc{font-weight:700;color:var(--head)}
 table.g tr.ref td{background:var(--ref-bg)}
-table.g tr.ref td.id::after{content:"PR";margin-left:8px;font-size:10px;font-weight:700;letter-spacing:.1em;padding:2px 7px;border-radius:99px;background:var(--accent);color:var(--deep);vertical-align:2px}
+table.g tr.ref td.id::after,table.g tr.ref td.pal::after{content:"PR";margin-left:8px;font-size:10px;font-weight:700;letter-spacing:.1em;padding:2px 7px;border-radius:99px;background:var(--accent);color:var(--deep);vertical-align:2px}
 table.g tr.dec td{background:var(--dec-bg);color:var(--muted)}
 table.g td.dec{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .delta{display:block;font-size:11.5px;font-weight:600;line-height:1}
-.delta.up{color:var(--err)} .delta.down{color:var(--ok)} .delta.eq{color:var(--muted)}
+.delta.up{color:var(--up)} .delta.down{color:var(--down)} .delta.eq{color:var(--muted)}
+/* Variation : vert = hausse, rouge = baisse (même code que le PDF), contrastes vérifiés en clair et en sombre */
 .prod.out{display:none}
 
 /* nouvelle grille */
@@ -175,6 +178,7 @@ table.g td.dec{font-size:12px;font-weight:600;letter-spacing:.06em;text-transfor
 .in:focus{border-color:color-mix(in srgb,var(--link) 70%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 20%,transparent)}
 .in.bad{border-color:var(--err);box-shadow:0 0 0 4px color-mix(in srgb,var(--err) 14%,transparent)}
 .in.big{min-height:64px;font-size:26px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.in::placeholder{color:var(--muted);opacity:.7;font-weight:500}
 .money{position:relative}
 .money .in{padding-right:76px}
 .money em{position:absolute;right:16px;top:50%;transform:translateY(-50%);font-style:normal;font-size:13px;font-weight:500;color:var(--muted);pointer-events:none}
@@ -261,6 +265,7 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:36px;background-
 .lchip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px 0 12px;border-radius:999px;font-size:13px;font-weight:500;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--muted);transition:color .3s var(--ease),box-shadow .3s var(--ease),opacity .3s}
 .lchip .dot{width:12px;height:12px;border-radius:50%;transition:transform .3s var(--ease)}
 .lchip.on{color:var(--head);box-shadow:inset 0 0 0 1.5px var(--c)}
+@media (hover:hover){.lchip:hover{color:var(--head);box-shadow:inset 0 0 0 1px var(--hair-2)}.lchip.on:hover{box-shadow:inset 0 0 0 2px var(--c)}}
 .lchip:not(.on) .dot{transform:scale(.6);opacity:.5}
 .evo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .evo .tile{padding:16px 18px;display:flex;align-items:center;gap:12px;min-width:0}
@@ -278,7 +283,7 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:36px;background-
 .toast svg.i{color:var(--link);width:18px;height:18px}
 .overlay{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--deep) 30%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .modal{width:100%;max-width:520px;max-height:calc(100dvh - 32px);overflow:auto;padding:32px;border-radius:var(--r-xl)}
-.modal.wide{max-width:980px}
+.modal.wide{max-width:min(1240px,100%)}
 .modal .form{display:flex;flex-direction:column;gap:18px;margin-top:20px}
 .modal label{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:500}
 .modal textarea{min-height:120px;padding:14px;resize:vertical;font-weight:400;line-height:1.55}
@@ -339,3 +344,20 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:36px;background-
 }
 @media (hover:none){.btn::after,.icon-btn::after{display:none}}
 @media (prefers-reduced-motion:reduce){.sh{animation:none}.skel{animation:none}}
+
+/* ===== 27/11 : modifier / supprimer, rappel des prix en vigueur ===== */
+.rappel{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;font-weight:400;color:var(--muted)}
+.rappel b{color:var(--head);font-weight:600;font-variant-numeric:tabular-nums}
+.lien{font:inherit;font-weight:600;color:var(--link);background:none;border:0;padding:2px 0;cursor:pointer;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;transition:color .2s var(--ease)}
+.lien:hover{color:var(--head)}
+.lien:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.btn.danger{background:var(--danger);color:#fff;box-shadow:0 14px 30px -14px var(--danger),inset 0 1px 0 rgba(255,255,255,.22)}
+.btn.ghost.danger{background:var(--glass-2);color:var(--err);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--err) 35%,transparent),inset 0 1px 0 var(--hi)}
+.btn.ghost.danger::after,.icon-btn.danger::after{background:radial-gradient(140px circle at var(--mx) var(--my),color-mix(in srgb,var(--err) 20%,transparent),transparent 65%)}
+.icon-btn.danger{color:var(--err)}
+.tile.row{transition:background .25s var(--ease)}
+@media (hover:hover){.tile.row:hover{background:var(--tile-hover)}}
+.prod.autres:not(.out){display:flex;flex-direction:column;justify-content:center}
+.prod.autres .prod-h + .prod-h{border-top:1px solid var(--hair)}
+.prod.autres .chip{flex:none}
+.modal .produits .prod-h span{white-space:normal}

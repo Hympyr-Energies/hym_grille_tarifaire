@@ -20,11 +20,11 @@
   /* Produits : diminutif, libellé complet, code produit, couleur associée, clientèle */
   const PRODUITS = [
     { k: 'FOD_O', court: 'FOD O', nom: 'Fioul domestique ordinaire', code: 1, couleur: '#C62828', nomCouleur: 'Rouge', segment: 'particuliers' },
-    { k: 'FOD_A', court: 'FOD A', nom: 'Esso Fioul 4 saisons plus', code: 3, couleur: '#1E5FB4', nomCouleur: 'Bleu', segment: 'particuliers' },
+    { k: 'FOD_A', court: 'FOD A', nom: 'ESSO Fioul 4 saisons plus', code: 3, couleur: '#1E5FB4', nomCouleur: 'Bleu', segment: 'particuliers' },
     { k: 'GNR_O', court: 'GNR O', nom: 'GNR TP ordinaire', code: 4, couleur: '#E07A12', nomCouleur: 'Orange', segment: 'pro_tp' },
-    { k: 'GNR_A', court: 'GNR A', nom: 'GNR TP Esso Motor Plus', code: 8, couleur: '#7A4A24', nomCouleur: 'Marron', segment: 'pro_tp' },
+    { k: 'GNR_A', court: 'GNR A', nom: 'GNR TP ESSO Motor Plus', code: 8, couleur: '#7A4A24', nomCouleur: 'Marron', segment: 'pro_tp' },
     { k: 'GNR_AGRI_O', court: 'GNR AGRI O', nom: 'GNR agricole taxe réduite ordinaire', code: 4, couleur: '#7CC46B', nomCouleur: 'Vert clair', segment: 'pro_agri' },
-    { k: 'GNR_AGRI_A', court: 'GNR AGRI A', nom: 'GNR agricole taxe réduite Esso Motor Plus', code: 8, couleur: '#1F6B35', nomCouleur: 'Vert foncé', segment: 'pro_agri' }
+    { k: 'GNR_AGRI_A', court: 'GNR AGRI A', nom: 'GNR agricole taxe réduite ESSO Motor Plus', code: 8, couleur: '#1F6B35', nomCouleur: 'Vert foncé', segment: 'pro_agri' }
   ];
   const SEGMENTS = [
     { k: 'particuliers', nom: 'Particuliers', produits: ['FOD_O', 'FOD_A'] },
@@ -33,9 +33,20 @@
   ];
   /* Paliers de volume livré, en m³ */
   const PALIERS = ['0,500 – 0,999', '1,000 – 1,999', '2,000 – 3,000', '3,001 – 4,999', '+ 5,000'];
+  /* Dépôts, présentés dans l'ordre de leur code */
   const DEPOTS = [
-    { code: 1, nom: 'Labastide' }, { code: 2, nom: 'Saint-Sulpice' }, { code: 7, nom: 'Saint-Paul-Cap-de-Joux' },
-    { code: 4, nom: 'Montréjeau' }, { code: 5, nom: 'Lannemezan' }
+    { code: 1, nom: 'Labastide' }, { code: 2, nom: 'Saint-Sulpice' }, { code: 4, nom: 'Montréjeau' },
+    { code: 5, nom: 'Lannemezan' }, { code: 7, nom: 'Saint-Paul-Cap-de-Joux' }
+  ];
+  /* Produits hors calcul, toujours sur demande au décideur (affichés dans la grille et le PDF) */
+  const AUTRES = [
+    { k: 'GASOIL', nom: 'Gasoil', code: '2', couleur: '#E3B505' },
+    { k: 'GASOIL_EFF', nom: 'Gasoil efficient', code: '2E', couleur: '#B88A00' }
+  ];
+  /* Familles : la variation d'une famille suit son prix de référence (PRFOD pour le fioul, PRGNR pour le GNR) */
+  const FAMILLES = [
+    { k: 'fioul', nom: 'Fioul', ref: 'prfod_ttc', produits: ['FOD_O', 'FOD_A'] },
+    { k: 'gnr', nom: 'GNR', ref: 'prgnr_ttc', produits: ['GNR_O', 'GNR_A', 'GNR_AGRI_O', 'GNR_AGRI_A'] }
   ];
   const REFERENCES = { PRFOD: 'prfod', PRGNR: 'prgnr' };
 
@@ -144,6 +155,6 @@
   const dateFichier = d => { const x = new Date(d); const p = n => String(n).padStart(2, '0'); return `${p(x.getDate())}${p(x.getMonth() + 1)}${x.getFullYear()}`; };
   const nomFichierPdf = enregistreLe => `grille_tarifaire_${dateFichier(enregistreLe)}.pdf`;
 
-  return { PRODUITS, SEGMENTS, PALIERS, DEPOTS, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
+  return { PRODUITS, SEGMENTS, PALIERS, DEPOTS, AUTRES, FAMILLES, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
     arrondi, lireMontant, verifierFormules, calculer, decrire, format, dateFr, dateFichier, nomFichierPdf };
 });
