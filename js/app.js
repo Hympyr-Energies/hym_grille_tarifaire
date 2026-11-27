@@ -37,6 +37,7 @@ const I = {
   edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5h6V7"/>'
 };
 const ic = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -54,6 +55,18 @@ const TABS = [['grille', 'Grille', 'table'], ['donnees', 'Données', 'chart'], [
 const TABS_MOBILE = ['donnees', 'archives', 'grille', 'calcul', 'historique']; // fonction principale au centre
 const courante = () => S.grilles[0] || null;
 const precedente = () => S.grilles[1] || null;
+/* Ordre des grilles : 1 = en vigueur, 2 = précédente (base des variations), puis le reste.
+   Automatique : la période qui commence le plus tard d'abord. Un administrateur peut forcer 1 et/ou 2
+   (gt_parametres.grille_en_vigueur_id / grille_precedente_id, partagés par tous les utilisateurs). */
+function trier() {
+  const auto = [...S.grilles].sort((a, b) => a.debut < b.debut ? 1 : a.debut > b.debut ? -1 : (new Date(b.cree_le) - new Date(a.cree_le)) || b.id - a.id);
+  const p = S.params || {}, pick = id => id ? auto.find(g => g.id === id) || null : null;
+  const v = pick(p.grille_en_vigueur_id), pr = pick(p.grille_precedente_id);
+  const reste = auto.filter(g => g !== v && g !== pr);
+  const un = v || reste.shift(), deux = pr || reste.shift();
+  S.grilles = [un, deux, ...reste].filter(Boolean);
+  S.manuel = { 1: !!v, 2: !!pr };
+}
 const PRODUIT = Object.fromEntries(C.PRODUITS.map(p => [p.k, p]));
 
 /* ---------- mouvement ---------- */
@@ -205,7 +218,7 @@ function renderGrille() {
   const modif = g.modifie_le ? ` Modifiée le ${dateHeure(g.modifie_le).j} à ${dateHeure(g.modifie_le).h} par ${esc(g.modifie_par_email || '')}.` : '';
   box.innerHTML = `
     <div class="head glass" data-st>
-      <div class="txt"><span class="label">Grille en vigueur</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
+      <div class="txt"><span class="label">Grille en vigueur${S.manuel && S.manuel[1] ? ' · choisie à la main' : ''}</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
         <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}.${modif} Prix en € par m³, TVA ${C.format(g.tva, 0)} %.</p>
         ${S.admin ? `<div class="btn-row" style="margin-top:14px">${actionsGrille(g)}</div>` : ''}</div>
       <div class="btn-row"><button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
@@ -355,7 +368,9 @@ async function enregistrerGrille() {
   const { data, error } = id ? await sb.rpc('gt_modifier_grille', { p_id: id, ...args }) : await sb.rpc('gt_enregistrer_grille', args);
   if (error || !data) { btn.disabled = false; btn.innerHTML = ic('check') + lib; toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
   const g = Array.isArray(data) ? data[0] : data;
-  if (id) { const i = S.grilles.findIndex(x => x.id === id); if (i >= 0) S.grilles[i] = g; } else S.grilles.unshift(g);
+  if (id) { const i = S.grilles.findIndex(x => x.id === id); if (i >= 0) S.grilles[i] = g; }
+  else { S.grilles.unshift(g); if (S.params) { S.params.grille_en_vigueur_id = null; S.params.grille_precedente_id = null; } } // la base remet l'ordre en automatique
+  trier();
   S.enregistrement = { g, modif: !!id };
   await transitionGrille();
   chargerJournal();
@@ -377,7 +392,7 @@ function demanderSuppression(g) {
   fermerToutes();
   const ov = $('#supprOverlay');
   $('#sTexte').textContent = `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}.`;
-  $('#sNote').textContent = g === courante() ? 'C\'est la grille en vigueur : après suppression, la grille précédente redevient la grille en vigueur.' : 'Elle disparaît des archives et de la courbe des prix.';
+  $('#sNote').textContent = g === courante() ? 'C\'est la grille en vigueur : après suppression, la grille de la période la plus récente devient la grille en vigueur.' : 'Elle disparaît des archives et de la courbe des prix.';
   $('#sOk').dataset.id = g.id;
   ouvrir(ov);
 }
@@ -387,6 +402,8 @@ async function supprimerGrille(id) {
   btn.disabled = false; btn.innerHTML = ic('trash') + 'Supprimer la grille';
   if (error) { toast(msgErreur(error, 'Suppression impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
   S.grilles = S.grilles.filter(x => x.id !== id);
+  if (S.params) { if (S.params.grille_en_vigueur_id === id) S.params.grille_en_vigueur_id = null; if (S.params.grille_precedente_id === id) S.params.grille_precedente_id = null; }
+  trier();
   await fermer($('#supprOverlay'));
   toast('Grille supprimée : une copie reste dans l\'historique');
   if (S.nouvelle && S.draft && S.draft.id === id) { S.nouvelle = false; S.enregistrement = null; }
@@ -450,18 +467,65 @@ function renderArchives() {
   const annees = [...new Set(S.grilles.map(g => g.debut.slice(0, 4)))].sort().reverse();
   if (S.archAnnee !== 'tout' && !annees.includes(S.archAnnee)) S.archAnnee = 'tout';
   seg($('#archAnnee'), [['tout', 'Toutes'], ...annees.map(a => [a, a])], S.archAnnee, k => { S.archAnnee = k; listeArchives(true); });
+  renderOrdre();
   listeArchives(false);
+}
+/* ---------- ordre de référence : emplacements 1 (en vigueur) et 2 (précédente) ---------- */
+function renderOrdre() {
+  const box = $('#archOrdre');
+  if (!S.grilles.length) { box.hidden = true; return; }
+  box.hidden = false;
+  const slot = (pos, lib, aide) => {
+    const g = S.grilles[pos - 1] || null, man = S.manuel[pos];
+    const opts = `<option value="">Automatique (période la plus récente)</option>` + S.grilles.map(x => `<option value="${x.id}" ${man && g === x ? 'selected' : ''}>Grille ${esc(periode(x))}</option>`).join('');
+    return `<div class="slot tile" data-pos="${pos}">
+      <span class="rang">${pos}</span>
+      <div class="slot-t"><span class="label">${lib}</span>
+        <b>${g ? esc(C.dateFr(g.debut) + ' → ' + C.dateFr(g.fin)) : 'Aucune grille'}</b>
+        <span class="s">${g ? `PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}` : ''}</span>
+        <span class="chip ${man ? '' : 'wait'}" style="margin-top:8px">${man ? 'Choisie à la main' : 'Automatique'}</span>
+        ${S.admin ? `<select class="in sm" data-ordre="${pos}" aria-label="Choisir la ${lib.toLowerCase()}">${opts}</select>` : ''}
+        <span class="hint">${aide}</span></div></div>`;
+  };
+  box.innerHTML = `<div class="panel-h ordre-h"><div><h3>Ordre de référence</h3>
+      <p>${S.admin ? 'Glissez une grille de la liste sur l\'emplacement 1 ou 2, ou choisissez-la dans la liste. Une nouvelle grille remet l\'ordre en automatique.' : 'Choisi par les administrateurs. Par défaut : la période la plus récente.'}</p></div>
+      ${S.admin && (S.manuel[1] || S.manuel[2]) ? `<button class="btn ghost sm mag" data-act="ordre-auto">${ic('undo')}Revenir à l'automatique</button>` : ''}</div>
+    <div class="ordre">${slot(1, 'Grille en vigueur', 'Affichée dans l\'onglet Grille et dans le PDF.')}${slot(2, 'Grille précédente', 'Sert aux flèches de variation et au rappel des prix à la saisie.')}</div>`;
+  if (!S.admin) return;
+  $$('[data-ordre]', box).forEach(sel => sel.onchange = () => definirOrdre(+sel.dataset.ordre, sel.value ? +sel.value : null));
+  $$('.slot', box).forEach(sl => {
+    sl.addEventListener('dragover', e => { if (!S.drag) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; sl.classList.add('over'); });
+    sl.addEventListener('dragleave', () => sl.classList.remove('over'));
+    sl.addEventListener('drop', e => { e.preventDefault(); sl.classList.remove('over'); const id = +e.dataTransfer.getData('text/plain') || S.drag; S.drag = null; if (id) definirOrdre(+sl.dataset.pos, id); });
+  });
+}
+async function definirOrdre(pos, id) {
+  const p = S.params || {};
+  let ev = p.grille_en_vigueur_id || null, pr = p.grille_precedente_id || null;
+  if (pos === 0) { ev = null; pr = null; }   // retour à l'automatique
+  else if (pos === 1) { if (id && pr === id) pr = ev; ev = id; } else { if (id && ev === id) ev = pr; pr = id; }
+  if (ev && ev === pr) pr = null;
+  const { data, error } = await sb.rpc('gt_definir_ordre', { p_en_vigueur: ev, p_precedente: pr });
+  if (error) { toast(msgErreur(error, 'Changement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); renderOrdre(); return; }
+  S.params = Array.isArray(data) ? data[0] : data; trier();
+  renderOrdre(); listeArchives(true);
+  toast(!ev && !pr ? 'Ordre automatique rétabli' : pos === 1 ? 'Grille en vigueur mise à jour pour tous' : 'Grille précédente mise à jour pour tous');
+  chargerJournal();
 }
 function listeArchives(anim) {
   const l = S.grilles.filter(g => S.archAnnee === 'tout' || g.debut.startsWith(S.archAnnee)), box = $('#archList');
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune grille archivée</h3><p>Chaque grille enregistrée apparaîtra ici, avec son PDF.</p></div>`; return; }
-  box.innerHTML = l.map(g => { const { j, h } = dateHeure(g.cree_le); return `<div class="tile row ${g === courante() ? 'current' : ''}">
-    <div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${g === courante() ? 'Grille en vigueur · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div>
+  box.innerHTML = l.map(g => { const { j, h } = dateHeure(g.cree_le), r = indexDe(g) + 1; return `<div class="tile row ${g === courante() ? 'current' : ''} ${S.admin ? 'drag' : ''}" data-id="${g.id}" ${S.admin ? 'draggable="true" title="Glisser sur l\'emplacement 1 ou 2"' : ''}>
+    <div class="nom">${S.admin ? `<span class="grip" aria-hidden="true">${ic('grip')}</span>` : ''}${r <= 2 ? `<span class="rang sm">${r}</span>` : ''}<div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${r === 1 ? 'En vigueur · ' : r === 2 ? 'Précédente · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div></div>
     <div class="c2"><b class="num">PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}</b><span class="s">TICPE ${g.ticpe_annee} : ${eur(g.ticpe_gnr)} · par ${esc(g.cree_par_email)}</span></div>
     <div class="c3"><span class="s">TVA ${C.format(g.tva, 0)} %</span></div>
     <div class="act"><button class="icon-btn sm mag" data-act="voir" data-id="${g.id}" aria-label="Voir la grille" title="Voir la grille">${ic('eye')}</button>
       <button class="icon-btn sm mag" data-act="pdf" data-id="${g.id}" aria-label="Télécharger le PDF" title="Télécharger le PDF">${ic('down')}</button>
       ${actionsGrille(g, true)}</div></div>`; }).join('');
+  if (S.admin) $$('.row.drag', box).forEach(r => {
+    r.addEventListener('dragstart', e => { S.drag = +r.dataset.id; e.dataTransfer.setData('text/plain', r.dataset.id); e.dataTransfer.effectAllowed = 'move'; r.classList.add('dragging'); $('#archOrdre').classList.add('cible'); });
+    r.addEventListener('dragend', () => { r.classList.remove('dragging'); $('#archOrdre').classList.remove('cible'); $$('.slot.over').forEach(x => x.classList.remove('over')); });
+  });
   if (anim) $$('.row', box).slice(0, 12).forEach((r, i) => r.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, delay: RM ? 0 : i * 30, easing: EASE, fill: 'backwards' }));
 }
 function voirGrille(g) {
@@ -595,6 +659,13 @@ function decrireJournal(e) {
       const g = d.copie || {};
       return { t: 'Grille supprimée', i: 'trash', c: 'err', p: `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)} · copie conservée`, l: [`PRFOD TTC ${f(g.prfod_ttc)} · PRGNR TTC ${f(g.prgnr_ttc)} · TICPE ${g.ticpe_annee} ${f(g.ticpe_gnr)}`] };
     }
+    case 'ordre_modifie': {
+      const r = x => x ? `grille du ${C.dateFr(x.debut)} au ${C.dateFr(x.fin)}` : 'automatique';
+      const l = [];
+      if (JSON.stringify(d.en_vigueur_avant) !== JSON.stringify(d.en_vigueur)) l.push(`Grille en vigueur : ${r(d.en_vigueur_avant)} → ${r(d.en_vigueur)}`);
+      if (JSON.stringify(d.precedente_avant) !== JSON.stringify(d.precedente)) l.push(`Grille précédente : ${r(d.precedente_avant)} → ${r(d.precedente)}`);
+      return { t: d.raison === 'nouvelle_grille' ? 'Ordre remis en automatique (nouvelle grille)' : 'Ordre des grilles modifié', i: 'archive', c: '', p: '', l };
+    }
     case 'formules_modifiees': {
       const l = (d.lignes || []).map(x => `${x.id} : ${C.decrire(x.avant)} → ${C.decrire(x.apres)}`);
       if (d.tva !== undefined) l.push(`TVA : ${C.format(d.tva_avant, 2)} % → ${C.format(d.tva, 2)} %`);
@@ -619,7 +690,7 @@ function decrireJournal(e) {
 }
 function listeHistorique(anim) {
   const box = $('#histList');
-  const fl = { tout: () => true, grille: e => e.action.startsWith('grille'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
+  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
   const l = S.journal.filter(fl);
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
   box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);
@@ -640,6 +711,7 @@ document.addEventListener('click', async e => {
     case 'voir-courante': fermerNouvelle(); break;
     case 'voir': if (g) voirGrille(g); break;
     case 'modifier': if (g) ouvrirModification(g); break;
+    case 'ordre-auto': definirOrdre(0, null); break;
     case 'supprimer': if (g) demanderSuppression(g); break;
     case 'pdf': if (!g) break;
       b.disabled = true;
@@ -684,7 +756,7 @@ async function chargerTout() {
     sb.from('gt_journal').select('*').order('le', { ascending: false }).limit(500)
   ]);
   if (p.error || g.error) throw p.error || g.error;
-  S.params = p.data; S.grilles = g.data || []; S.journal = j.data || [];
+  S.params = p.data; S.grilles = g.data || []; S.journal = j.data || []; trier();
 }
 async function chargerJournal() {
   const j = await sb.from('gt_journal').select('*').order('le', { ascending: false }).limit(500);

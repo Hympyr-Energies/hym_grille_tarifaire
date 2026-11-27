@@ -361,3 +361,27 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:36px;background-
 .prod.autres .prod-h + .prod-h{border-top:1px solid var(--hair)}
 .prod.autres .chip{flex:none}
 .modal .produits .prod-h span{white-space:normal}
+
+/* ===== ordre de référence : 1 = en vigueur, 2 = précédente ===== */
+.ordre-h{margin-bottom:18px}
+.ordre-h h3{font-size:17px}
+.ordre{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.slot{display:flex;gap:16px;align-items:flex-start;padding:18px 20px;border-style:dashed;border-width:1.5px;border-color:var(--hair-2);transition:border-color .25s var(--ease),background .25s var(--ease),transform .25s var(--ease)}
+.slot-t{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;flex:1}
+.slot-t .label{margin-bottom:4px}
+.slot-t b{color:var(--head);font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.slot-t .s{font-size:12.5px;color:var(--muted)}
+.slot-t .hint{font-size:12px;color:var(--muted);margin-top:6px}
+.slot-t select.in{margin-top:10px;min-height:40px;font-size:13px;width:100%;max-width:420px}
+#archOrdre.cible .slot{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
+.slot.over{background:color-mix(in srgb,var(--accent) 16%,transparent);border-color:var(--accent);transform:scale(1.01)}
+.rang{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--primary);color:var(--on-primary);font-weight:700;font-size:17px;box-shadow:0 10px 20px -12px var(--primary)}
+.slot[data-pos="2"] .rang{background:color-mix(in srgb,var(--text) 12%,transparent);color:var(--head);box-shadow:none}
+.rang.sm{width:26px;height:26px;font-size:12.5px}
+.row .nom{display:flex;align-items:center;gap:10px;min-width:0}
+.row .nom > div{min-width:0}
+.row.drag{cursor:grab}
+.row.dragging{opacity:.45}
+.grip{flex:none;display:grid;place-items:center;color:var(--muted);opacity:.7}
+.grip svg.i{width:16px;height:16px;fill:currentColor;stroke:none}
+@media (max-width:760px){.ordre{grid-template-columns:minmax(0,1fr)}.grip{display:none}.row{grid-template-columns:minmax(0,1fr);gap:10px}.row .act{justify-content:flex-start}.slot{padding:16px}.slot-t select.in{font-size:12.5px}}

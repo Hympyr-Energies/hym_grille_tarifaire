@@ -9,7 +9,7 @@ Adresse : https://hympyr-energies.github.io/hym_grille_tarifaire/ · accès par 
 | --- | --- |
 | Grille | Grille en vigueur par produit, filtrable par clientèle (particuliers, professionnels TP, professionnels agricoles), écart avec la grille précédente, export PDF. Les administrateurs créent une nouvelle grille en saisissant PRFOD TTC et PRGNR TTC (virgule ou point, prix de la grille en vigueur rappelés sous les champs), le montant TICPE et la période, et peuvent modifier ou supprimer une grille. |
 | Données | Courbe d'évolution des prix par produit, palier et HT/TTC, produits comparables entre eux. |
-| Archives | Toutes les grilles enregistrées, avec PDF, et pour les administrateurs : modifier ou supprimer (en vigueur ou ancienne). |
+| Archives | Toutes les grilles enregistrées, avec PDF. Ordre de référence : 1 = grille en vigueur, 2 = grille précédente (base des variations). Automatique par défaut (période la plus récente) ; un administrateur peut les choisir par glisser-déposer ou dans une liste, pour tous les utilisateurs. Une nouvelle grille remet l'ordre en automatique. Les administrateurs peuvent aussi modifier ou supprimer une grille. |
 | Mode de calcul | Pour chaque ligne : ligne de départ + montant ajouté (+ TICPE) ou « Demande à décideur ». Modifiable par les administrateurs, s'applique à la grille suivante. |
 | Historique | Chaque grille enregistrée, modifiée (valeurs avant et après) ou supprimée (copie complète conservée), modification du mode de calcul et changement d'accès (dont les administrateurs temporaires), horodaté. |
 
@@ -37,6 +37,7 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `js/app.js` | Session du portail, données Supabase, onglets |
 | `supabase/sql/12_grille_tarifaire.sql` | Installation : outil dans le portail, tables, calcul, droits, historique, accès de quentin.d@hympyr.fr |
 | `supabase/sql/13_grille_modifier_supprimer.sql` | Modifier ou supprimer une grille, avec trace dans l'historique (à exécuter après le 12) |
+| `supabase/sql/14_grille_ordre.sql` | Choix manuel de la grille en vigueur et de la grille précédente (à exécuter après le 13) |
 | `supabase/functions/gt-envoi` | Envoi automatique du PDF par e-mail. **Reporté, non déployé** (voir plus bas) |
 | `tests/` | `node --test tests/calcul.test.mjs` |
 
