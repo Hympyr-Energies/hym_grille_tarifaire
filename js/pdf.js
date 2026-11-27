@@ -215,7 +215,7 @@
         fill(p.couleur); doc.roundedRect(x + 1.3, y + 2.2, 1.1, h - 4.4, .55, .55, 'F');   // filet de couleur produit
         if (!c || c.mode === 'decideur') { font('semibold', 7, K.gris); doc.text('DÉCIDEUR', x + cw6 / 2 + .8, y + h / 2 + 1, { align: 'center', charSpace: .3 }); return; }
         font('bold', 12.6, K.deep); doc.text(euro(c.ttc), x + cw6 / 2 + .8, y + h / 2 + .6, { align: 'center' });
-        font('normal', 6.6, K.gris); doc.text(txt(`HT ${euro(c.ht)}`), x + cw6 / 2 + .8, y + h / 2 + 4.6, { align: 'center' });
+        font('bold', 7.8, K.graphite); doc.text(txt(`HT ${euro(c.ht)}`), x + cw6 / 2 + .8, y + h / 2 + 5, { align: 'center' });   // HT lisible, le TTC reste le prix mis en valeur
         if (ref) {
           font('bold', 5.4, K.blanc);
           const t = 'PRIX DE RÉFÉRENCE', tw = doc.getTextWidth(t) + t.length * .2 + 3.4;
