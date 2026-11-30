@@ -267,6 +267,20 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:36px;background-
 .lchip.on{color:var(--head);box-shadow:inset 0 0 0 1.5px var(--c)}
 @media (hover:hover){.lchip:hover{color:var(--head);box-shadow:inset 0 0 0 1px var(--hair-2)}.lchip.on:hover{box-shadow:inset 0 0 0 2px var(--c)}}
 .lchip:not(.on) .dot{transform:scale(.6);opacity:.5}
+.arch-date{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.arch-date label{font-size:13px;font-weight:500;color:var(--muted)}
+.arch-date .in{width:auto;min-height:44px;font-size:14px}
+.seg.off{opacity:.45}
+.panel-h:has(+ #archTrouve:empty){margin-bottom:0}
+.trouve{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 20px;background:color-mix(in srgb,var(--accent) 14%,var(--tile));border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.trouve.hors{background:color-mix(in srgb,var(--warn) 9%,var(--tile));border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
+.trouve.vide{justify-content:flex-start;background:var(--tile);border-color:var(--hair)}
+.trouve.vide svg.i{color:var(--warn);flex:none}
+.trouve-t{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 320px}
+.trouve-t b{font-size:17px;color:var(--head);font-variant-numeric:tabular-nums}
+.trouve-t .s,.trouve .s{font-size:13px;color:var(--muted)}
+.row .s .chip{padding:2px 9px;font-size:11px;margin-right:4px}
+@media (max-width:520px){.arch-date{width:100%;flex-wrap:wrap}.arch-date label{width:100%}.arch-date .in{flex:1;min-width:0}}
 .chart-box.small{height:260px}
 .lecture{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .lec{padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}

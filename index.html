@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -153,6 +153,16 @@
       <div class="progress"><div class="ring-p"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="42"/><circle class="val" id="archRing" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg>
         <div class="c"><div><b id="archCount">0</b><span>grilles</span></div></div></div></div>
     </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div><h2>Retrouver une grille par date</h2><p>Choisissez un jour : l'outil affiche la grille qui s'appliquait ce jour-là, par exemple pour vérifier le prix d'une ancienne commande.</p></div>
+        <form class="arch-date" id="archDateForm" role="search" novalidate>
+          <label for="archDate">Grille applicable le</label>
+          <input class="in" type="date" id="archDate">
+          <button class="icon-btn sm mag" type="button" id="archDateEff" aria-label="Effacer la date" title="Effacer la date" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </form>
+      </div>
+      <div id="archTrouve"></div>
+    </div>
     <div class="panel glass" data-st id="archOrdre" hidden></div>
     <div class="panel glass" data-st>
       <div class="panel-h"><div class="seg glass glide" id="archAnnee" aria-label="Année"></div></div>
@@ -234,6 +244,6 @@
 
 <script src="js/calcul.js?v=3"></script>
 <script src="js/pdf.js?v=5"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>

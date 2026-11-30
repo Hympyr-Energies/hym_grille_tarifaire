@@ -49,7 +49,7 @@ const S = {
   tab: 'grille', segment: 'tous', nouvelle: false, draft: null, enregistrement: null,
   edit: null, editTva: null, editRaw: {},
   chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc'), periode: store.get('gt-chart-periode', '3m'), famille: store.get('gt-chart-famille', 'fioul') },
-  archAnnee: 'tout', histFiltre: 'tout'
+  archAnnee: 'tout', archDate: null, histFiltre: 'tout'
 };
 const TABS = [['grille', 'Grille', 'table'], ['donnees', 'Données', 'chart'], ['archives', 'Archives', 'archive'], ['calcul', 'Mode de calcul', 'sliders'], ['historique', 'Historique', 'clock']];
 const TABS_MOBILE = ['donnees', 'archives', 'grille', 'calcul', 'historique']; // fonction principale au centre
@@ -565,9 +565,34 @@ function renderArchives() {
   $('#archCount').textContent = n; $('#archRing').style.strokeDashoffset = 263.9 * (1 - Math.min(1, n / 52)); // objectif : une grille par semaine sur un an
   const annees = [...new Set(S.grilles.map(g => g.debut.slice(0, 4)))].sort().reverse();
   if (S.archAnnee !== 'tout' && !annees.includes(S.archAnnee)) S.archAnnee = 'tout';
-  seg($('#archAnnee'), [['tout', 'Toutes'], ...annees.map(a => [a, a])], S.archAnnee, k => { S.archAnnee = k; listeArchives(true); });
+  seg($('#archAnnee'), [['tout', 'Toutes'], ...annees.map(a => [a, a])], S.archAnnee, k => { S.archAnnee = k; S.archDate = null; $('#archDate').value = ''; listeArchives(true); });
   renderOrdre();
+  const inp = $('#archDate');
+  inp.value = S.archDate || '';
+  inp.oninput = () => { S.archDate = inp.value || null; listeArchives(true); };
+  $('#archDateForm').onsubmit = e => e.preventDefault();
+  $('#archDateEff').onclick = () => { inp.value = ''; S.archDate = null; listeArchives(true); inp.focus(); };
   listeArchives(false);
+}
+/* Recherche par date : la grille applicable un jour J est celle dont la période commence le plus tard sans dépasser J
+   (même règle que la courbe de l'onglet Données ; à début égal, la plus récemment enregistrée).
+   On montre aussi les autres grilles dont la période couvre J, car des périodes peuvent se chevaucher. */
+function rechercheDate(jour) {
+  const avant = S.grilles.filter(g => g.debut <= jour)
+    .sort((a, b) => a.debut < b.debut ? 1 : a.debut > b.debut ? -1 : (new Date(b.cree_le) - new Date(a.cree_le)) || b.id - a.id);
+  const applicable = avant[0] || null;
+  const autres = S.grilles.filter(g => g !== applicable && g.debut <= jour && g.fin >= jour);
+  return { applicable, couvre: !!applicable && applicable.fin >= jour, autres };
+}
+function bandeauDate(jour, R) {
+  const box = $('#archTrouve');
+  if (!jour) { box.innerHTML = ''; return; }
+  const g = R.applicable, j = C.dateFr(jour);
+  if (!g) { box.innerHTML = `<div class="trouve tile vide">${ic('alert')}<div><b>Aucune grille le ${j}</b><span class="s">La première grille enregistrée commence le ${S.grilles.length ? C.dateFr(S.grilles.reduce((a, x) => x.debut < a.debut ? x : a).debut) : '…'}.</span></div></div>`; return; }
+  const note = R.couvre ? `Période ${periode(g)}.` : `Sa période (${periode(g)}) était terminée le ${j} et aucune grille plus récente n'avait commencé : c'est la dernière grille publiée avant cette date.`;
+  box.innerHTML = `<div class="trouve tile ${R.couvre ? '' : 'hors'}">
+    <div class="trouve-t"><span class="label">Le ${j}</span><b>PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}</b><span class="s">${note}${R.autres.length ? ` ${R.autres.length} autre${R.autres.length > 1 ? 's grilles couvrent' : ' grille couvre'} aussi cette date, voir la liste des archives.` : ''}</span></div>
+    <div class="btn-row"><button class="btn ghost sm mag" data-act="voir" data-id="${g.id}">${ic('eye')}Voir la grille</button><button class="btn sm mag" data-act="pdf" data-id="${g.id}">${ic('down')}PDF</button></div></div>`;
 }
 /* ---------- ordre de référence : emplacements 1 (en vigueur) et 2 (précédente) ---------- */
 function renderOrdre() {
@@ -612,10 +637,14 @@ async function definirOrdre(pos, id) {
   chargerJournal();
 }
 function listeArchives(anim) {
-  const l = S.grilles.filter(g => S.archAnnee === 'tout' || g.debut.startsWith(S.archAnnee)), box = $('#archList');
+  const jour = S.archDate, R = jour ? rechercheDate(jour) : null, box = $('#archList');
+  $('#archDateEff').hidden = !jour; $('#archAnnee').classList.toggle('off', !!jour);
+  bandeauDate(jour, R);
+  const l = R ? [R.applicable, ...R.autres].filter(Boolean) : S.grilles.filter(g => S.archAnnee === 'tout' || g.debut.startsWith(S.archAnnee));
+  if (!l.length && jour) { box.innerHTML = ''; return; }
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune grille archivée</h3><p>Chaque grille enregistrée apparaîtra ici, avec son PDF.</p></div>`; return; }
   box.innerHTML = l.map(g => { const { j, h } = dateHeure(g.cree_le), r = indexDe(g) + 1; return `<div class="tile row ${g === courante() ? 'current' : ''} ${S.admin ? 'drag' : ''}" data-id="${g.id}" ${S.admin ? 'draggable="true" title="Glisser sur l\'emplacement 1 ou 2"' : ''}>
-    <div class="nom">${S.admin ? `<span class="grip" aria-hidden="true">${ic('grip')}</span>` : ''}${r <= 2 ? `<span class="rang sm">${r}</span>` : ''}<div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${r === 1 ? 'En vigueur · ' : r === 2 ? 'Précédente · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div></div>
+    <div class="nom">${S.admin ? `<span class="grip" aria-hidden="true">${ic('grip')}</span>` : ''}${r <= 2 ? `<span class="rang sm">${r}</span>` : ''}<div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${R && g === R.applicable ? `<span class="chip">Applicable le ${C.dateFr(jour)}</span> ` : ''}${r === 1 ? 'En vigueur · ' : r === 2 ? 'Précédente · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div></div>
     <div class="c2"><b class="num">PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}</b><span class="s">TICPE ${g.ticpe_annee} : ${eur(g.ticpe_gnr)} · par ${esc(g.cree_par_email)}</span></div>
     <div class="c3"><span class="s">TVA ${C.format(g.tva, 0)} %</span></div>
     <div class="act"><button class="icon-btn sm mag" data-act="voir" data-id="${g.id}" aria-label="Voir la grille" title="Voir la grille">${ic('eye')}</button>
