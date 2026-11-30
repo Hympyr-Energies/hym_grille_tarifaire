@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -115,18 +115,29 @@
   <section class="view" id="v-donnees" data-view="donnees" hidden>
     <div class="head glass" data-st>
       <div class="txt"><span class="label">Données</span><h1 style="margin-top:8px">Évolution des prix</h1>
-        <p>Chaque point est une grille enregistrée, placée au début de sa période d'effectivité. Sélectionnez les produits à comparer.</p></div>
+        <p>Chaque palier de la courbe est une grille enregistrée, du début de sa période d'effectivité jusqu'à la grille suivante. Choisissez la période et les produits à comparer.</p></div>
     </div>
     <div class="panel glass" data-st>
       <div class="panel-h">
         <div class="legend-chips" id="chartProduits"></div>
         <div class="btn-row">
+          <div class="seg glass glide" id="chartPeriode" aria-label="Période"></div>
           <div class="seg glass glide" id="chartPalier" aria-label="Palier"></div>
           <div class="seg glass glide" id="chartMesure" aria-label="Prix HT ou TTC"></div>
         </div>
       </div>
       <div class="chart-box"><canvas id="chart" aria-label="Courbe d'évolution des prix par produit"></canvas></div>
       <div class="empty" id="chartVide" hidden><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-4 3 3 5-6"/></svg></span><h3>Pas encore de courbe</h3><p>La courbe apparaît dès deux grilles enregistrées.</p></div>
+    </div>
+    <div class="panel glass" data-st id="lecturePanel">
+      <div class="panel-h"><div><h2>Lecture de la période</h2><p id="lectureSous"></p></div></div>
+      <div class="lecture" id="lecture"></div>
+    </div>
+    <div class="panel glass" data-st id="varPanel">
+      <div class="panel-h"><div><h2>Variations d'une grille à l'autre</h2><p id="varSous"></p></div>
+        <div class="seg glass glide" id="varFamille" aria-label="Famille"></div></div>
+      <div class="var-resume" id="varResume"></div>
+      <div class="chart-box small"><canvas id="chartVar" aria-label="Variation du prix de référence à chaque nouvelle grille"></canvas></div>
     </div>
     <div class="panel glass" data-st>
       <div class="panel-h"><div><h2>Dernière évolution</h2><p id="evoSous">Grille en vigueur comparée à la précédente, palier de 1 à 2 m³, prix TTC.</p></div></div>
@@ -223,6 +234,6 @@
 
 <script src="js/calcul.js?v=3"></script>
 <script src="js/pdf.js?v=5"></script>
-<script src="js/app.js?v=3"></script>
+<script src="js/app.js?v=4"></script>
 </body>
 </html>
