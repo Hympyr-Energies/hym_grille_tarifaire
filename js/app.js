@@ -48,7 +48,7 @@ const S = {
   grilles: [], params: null, journal: [],
   tab: 'grille', segment: 'tous', nouvelle: false, draft: null, enregistrement: null,
   edit: null, editTva: null, editRaw: {},
-  chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc') },
+  chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc'), periode: store.get('gt-chart-periode', '3m'), famille: store.get('gt-chart-famille', 'fioul') },
   archAnnee: 'tout', histFiltre: 'tout'
 };
 const TABS = [['grille', 'Grille', 'table'], ['donnees', 'Données', 'chart'], ['archives', 'Archives', 'archive'], ['calcul', 'Mode de calcul', 'sliders'], ['historique', 'Historique', 'clock']];
@@ -103,7 +103,7 @@ let toastT; function toast(m, i = 'check') { const t = $('#toast'); t.innerHTML 
 
 /* thème : onde circulaire depuis l'angle supérieur droit */
 function syncTheme() { $('#themeBtn').setAttribute('aria-label', root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'); }
-function setTheme(next) { const apply = () => { root.dataset.theme = next; store.set('hy-theme', next); syncTheme(); if (S.tab === 'donnees') renderChart(); };
+function setTheme(next) { const apply = () => { root.dataset.theme = next; store.set('hy-theme', next); syncTheme(); if (S.tab === 'donnees') { renderChart(); renderVariations(); } };
   if (!document.startViewTransition || RM) { root.classList.add('soft-swap'); apply(); setTimeout(() => root.classList.remove('soft-swap'), 760); return; }
   const vt = document.startViewTransition(apply);
   vt.ready.then(() => { const r = Math.hypot(innerWidth, innerHeight); root.animate({ clipPath: ['circle(0px at 100% 0%)', `circle(${r}px at 100% 0%)`] }, { duration: 950, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' }); }).catch(() => {});
@@ -414,36 +414,135 @@ async function supprimerGrille(id) {
 /* =====================================================================
    ONGLET DONNÉES
    ===================================================================== */
-let chart = null;
+let chart = null, chartVar = null;
+/* Périodes de lecture : la fenêtre se termine aujourd'hui (ou au début de la dernière grille si elle est déjà publiée pour plus tard). */
+const PERIODES = [['1s', '1S', { j: 7 }, '1 semaine'], ['1m', '1M', { m: 1 }, '1 mois'], ['3m', '3M', { m: 3 }, '3 mois'], ['6m', '6M', { m: 6 }, '6 mois'], ['1a', '1A', { m: 12 }, '1 an'], ['tout', 'Tout', null, 'tout l\'historique']];
+if (!PERIODES.some(p => p[0] === S.chart.periode)) S.chart.periode = '3m';
+if (!['fioul', 'gnr'].includes(S.chart.famille)) S.chart.famille = 'fioul';
+const REF_LIGNE = { fioul: ['FOD_O', 'PRFOD'], gnr: ['GNR_AGRI_O', 'PRGNR'] }; // PRFOD = fioul ordinaire 1-2 m³, PRGNR = GNR agricole ordinaire 1-2 m³
+const ms = iso => new Date(iso + 'T12:00:00').getTime();
+const dateCourte = (t, an) => new Date(t).toLocaleDateString('fr-FR', an ? { month: 'short', year: '2-digit' } : { day: '2-digit', month: 'short' });
+const prix = (g, k, palier = S.chart.palier) => { const l = g && g.lignes.find(x => x.produit === k && x.palier === palier); return l ? l[S.chart.mesure] : null; };
+const libPeriode = () => PERIODES.find(p => p[0] === S.chart.periode)[3];
+
 function renderDonnees() {
   const box = $('#chartProduits');
   box.innerHTML = C.PRODUITS.map(p => `<button type="button" class="lchip ${S.chart.produits.has(p.k) ? 'on' : ''}" data-k="${p.k}" style="--c:${p.couleur}" aria-pressed="${S.chart.produits.has(p.k)}"><span class="dot" style="background:${p.couleur}"></span>${esc(p.nom)}</button>`).join('');
   box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
     if (S.chart.produits.has(k)) { if (S.chart.produits.size === 1) { toast('Gardez au moins un produit affiché', 'alert'); return; } S.chart.produits.delete(k); } else S.chart.produits.add(k);
-    b.classList.toggle('on'); b.setAttribute('aria-pressed', S.chart.produits.has(k)); store.set('gt-chart-produits', [...S.chart.produits]); renderChart(); };
-  seg($('#chartPalier'), [[0, '0,5 à 1 m³'], [1, '1 à 2 m³'], [2, '2 à 3 m³']], S.chart.palier, k => { S.chart.palier = +k; store.set('gt-chart-palier', +k); renderChart(); renderEvo(); });
-  seg($('#chartMesure'), [['ttc', 'TTC'], ['ht', 'HT']], S.chart.mesure, k => { S.chart.mesure = k; store.set('gt-chart-mesure', k); renderChart(); renderEvo(); });
-  renderChart(); renderEvo();
+    b.classList.toggle('on'); b.setAttribute('aria-pressed', S.chart.produits.has(k)); store.set('gt-chart-produits', [...S.chart.produits]); renderChart(); renderLecture(); };
+  const tout = () => { renderChart(); renderLecture(); renderVariations(); };
+  seg($('#chartPeriode'), PERIODES.map(([k, l]) => [k, l]), S.chart.periode, k => { S.chart.periode = k; store.set('gt-chart-periode', k); tout(); });
+  seg($('#chartPalier'), [[0, '0,5 à 1 m³'], [1, '1 à 2 m³'], [2, '2 à 3 m³']], S.chart.palier, k => { S.chart.palier = +k; store.set('gt-chart-palier', +k); renderChart(); renderLecture(); renderEvo(); });
+  seg($('#chartMesure'), [['ttc', 'TTC'], ['ht', 'HT']], S.chart.mesure, k => { S.chart.mesure = k; store.set('gt-chart-mesure', k); tout(); renderEvo(); });
+  seg($('#varFamille'), [['fioul', 'Fioul · PRFOD'], ['gnr', 'GNR · PRGNR']], S.chart.famille, k => { S.chart.famille = k; store.set('gt-chart-famille', k); renderVariations(); });
+  tout(); renderEvo();
 }
-function serie() { return [...S.grilles].sort((a, b) => a.debut < b.debut ? -1 : a.debut > b.debut ? 1 : new Date(a.cree_le) - new Date(b.cree_le)); }
+/* Une grille par date de début : si deux grilles commencent le même jour, la plus récemment enregistrée l'emporte. */
+function serie() {
+  const parJour = new Map();
+  [...S.grilles].sort((a, b) => new Date(a.cree_le) - new Date(b.cree_le) || a.id - b.id).forEach(g => parJour.set(g.debut, g));
+  return [...parJour.values()].sort((a, b) => a.debut < b.debut ? -1 : 1);
+}
+/* Grilles visibles dans la période choisie. La première est la grille en vigueur au début de la période (ancrée à cette date),
+   pour que la courbe et les variations partent du prix réellement pratiqué ce jour-là. */
+function fenetre() {
+  const gs = serie(); if (!gs.length) return { gs: [], pts: [] };
+  const auj = isoJour(new Date()), fin = gs[gs.length - 1].debut > auj ? gs[gs.length - 1].debut : auj;
+  const p = PERIODES.find(x => x[0] === S.chart.periode)[2];
+  let debut = gs[0].debut;
+  if (p) { const d = new Date(fin + 'T12:00:00'); if (p.j) d.setDate(d.getDate() - p.j); else d.setMonth(d.getMonth() - p.m); debut = isoJour(d) > gs[0].debut ? isoJour(d) : gs[0].debut; }
+  const avant = gs.filter(g => g.debut <= debut), dans = gs.filter(g => g.debut > debut && g.debut <= fin);
+  const pts = [...(avant.length ? [{ g: avant[avant.length - 1], t: ms(debut), ancre: avant[avant.length - 1].debut < debut }] : []), ...dans.map(g => ({ g, t: ms(g.debut) }))];
+  return { gs, pts, debut, fin, tDebut: ms(debut), tFin: ms(fin) };
+}
+function couleursTheme() {
+  const dark = root.dataset.theme === 'dark', cs = getComputedStyle(root);
+  return { dark, txt: dark ? 'rgba(245,244,240,.72)' : '#5B636A', grid: dark ? 'rgba(255,255,255,.08)' : 'rgba(29,34,38,.08)',
+    up: cs.getPropertyValue('--up').trim() || '#13774A', down: cs.getPropertyValue('--down').trim() || '#B42318',
+    tip: { backgroundColor: dark ? '#0d1f17' : '#073D27', titleFont: { family: 'Poppins', weight: '600' }, bodyFont: { family: 'Poppins' }, padding: 12, cornerRadius: 12 } };
+}
 function renderChart() {
-  const gs = serie(), vide = gs.length < 2;
+  const F = fenetre(), vide = F.gs.length < 2;
   $('#chartVide').hidden = !vide; $('#chart').parentElement.hidden = vide;
   if (vide || !window.Chart) { if (chart) { chart.destroy(); chart = null; } if (!window.Chart && !vide) toast('Graphique indisponible : vérifiez votre connexion internet', 'alert'); return; }
-  const dark = root.dataset.theme === 'dark', txt = dark ? 'rgba(245,244,240,.72)' : '#5B636A', grid = dark ? 'rgba(255,255,255,.08)' : 'rgba(29,34,38,.08)';
+  const T = couleursTheme(), an = F.tFin - F.tDebut > 200 * 864e5, dense = F.pts.length > 45;
+  /* Le dernier prix est prolongé jusqu'à la fin de la période (point invisible) : un prix reste en vigueur jusqu'à la grille suivante. */
+  const pts = [...F.pts, { g: F.pts[F.pts.length - 1].g, t: F.tFin, fin: true }];
   const datasets = C.PRODUITS.filter(p => S.chart.produits.has(p.k)).map(p => ({
-    label: p.nom, borderColor: p.couleur, backgroundColor: p.couleur, tension: .3, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6,
-    data: gs.map(g => { const l = g.lignes.find(x => x.produit === p.k && x.palier === S.chart.palier); return l ? l[S.chart.mesure] : null; }), spanGaps: true
+    label: p.nom, borderColor: p.couleur, backgroundColor: p.couleur, stepped: 'before', borderWidth: 2.5,
+    pointRadius: pts.map(x => x.fin || x.ancre || dense ? 0 : 3.5), pointHoverRadius: pts.map(x => x.fin ? 0 : 6),
+    data: pts.map(x => ({ x: x.t, y: prix(x.g, p.k) })), spanGaps: true
   }));
   const cfg = {
-    type: 'line', data: { labels: gs.map(g => C.dateFr(g.debut)), datasets },
+    type: 'line', data: { datasets },
     options: { responsive: true, maintainAspectRatio: false, animation: { duration: RM ? 0 : 700, easing: 'easeOutQuart' }, interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { display: false }, tooltip: { backgroundColor: dark ? '#0d1f17' : '#073D27', titleFont: { family: 'Poppins', weight: '600' }, bodyFont: { family: 'Poppins' }, padding: 12, cornerRadius: 12,
-        callbacks: { title: it => { const g = gs[it[0].dataIndex]; return `Grille ${periode(g)}`; }, label: c => ` ${c.dataset.label} : ${eur(c.parsed.y)}` } } },
-      scales: { x: { grid: { display: false }, ticks: { color: txt, font: { family: 'Poppins', size: 12 } } },
-        y: { grid: { color: grid }, border: { display: false }, ticks: { color: txt, font: { family: 'Poppins', size: 12 }, callback: v => C.format(v, 0) + ' €' } } } }
+      plugins: { legend: { display: false }, tooltip: { ...T.tip, filter: it => !pts[it.dataIndex].fin || it.dataIndex === 0,
+        callbacks: { title: it => { const x = pts[it[0].dataIndex]; return x.ancre ? `Grille en vigueur au ${C.dateFr(F.debut)}` : `Grille ${periode(x.g)}`; }, label: c => ` ${c.dataset.label} : ${eur(c.parsed.y)}` } } },
+      scales: { x: { type: 'linear', min: F.tDebut, max: F.tFin, grid: { display: false }, ticks: { color: T.txt, font: { family: 'Poppins', size: 12 }, maxTicksLimit: 8, maxRotation: 0, callback: v => dateCourte(v, an) } },
+        y: { grid: { color: T.grid }, border: { display: false }, ticks: { color: T.txt, font: { family: 'Poppins', size: 12 }, callback: v => C.format(v, 0) + ' €' } } } }
   };
   if (chart) { chart.data = cfg.data; chart.options = cfg.options; chart.update(); } else chart = new Chart($('#chart'), cfg);
+}
+/* Lecture de la période : où se situe le prix actuel entre le plus bas et le plus haut de la période. C'est l'argument commercial :
+   « le prix est au plus bas depuis 3 mois » ou « il a pris 12 % en un mois ». */
+function renderLecture() {
+  const F = fenetre(), box = $('#lecture');
+  $('#lectureSous').textContent = `Sur ${libPeriode()}, palier ${C.PALIERS[S.chart.palier]} m³, prix ${S.chart.mesure.toUpperCase()}. Le repère montre où se situe le prix actuel entre le plus bas et le plus haut de la période.`;
+  if (!F.pts.length) { box.innerHTML = '<p class="muted">Aucune grille enregistrée.</p>'; return; }
+  box.innerHTML = C.PRODUITS.filter(p => S.chart.produits.has(p.k)).map(p => {
+    const v = F.pts.map(x => ({ y: prix(x.g, p.k), x })).filter(o => o.y !== null);
+    if (!v.length) return `<div class="tile lec"><div class="lec-h"><span class="dot" style="background:${p.couleur}"></span><b>${esc(p.nom)}</b></div><p class="muted">Sur demande au décideur pour ce palier.</p></div>`;
+    const cur = v[v.length - 1].y, dep = v[0].y, d = C.arrondi(cur - dep), pc = dep ? d / dep * 100 : 0;
+    const mn = v.reduce((a, o) => o.y < a.y ? o : a), mx = v.reduce((a, o) => o.y > a.y ? o : a);
+    const pos = mx.y === mn.y ? 50 : (cur - mn.y) / (mx.y - mn.y) * 100;
+    const jour = o => o.x.ancre ? `avant le ${C.dateFr(F.debut)}` : `le ${C.dateFr(o.x.g.debut)}`;
+    const lecture = v.length < 2 || mx.y === mn.y ? 'Prix stable sur la période'
+      : pos <= 10 ? 'Au plus bas de la période' : pos >= 90 ? 'Au plus haut de la période'
+      : `${C.format(cur - mn.y, 0)} € au-dessus du plus bas`;
+    return `<div class="tile lec">
+      <div class="lec-h"><span class="dot" style="background:${p.couleur}"></span><b>${esc(p.nom)}</b></div>
+      <div class="lec-v"><b>${eur(cur)}</b><span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : 'eq'}">${d === 0 ? 'Inchangé' : `${d > 0 ? '+' : '−'}${C.format(Math.abs(d))} € · ${d > 0 ? '+' : '−'}${C.format(Math.abs(pc), 1)} %`} sur ${libPeriode()}</span></div>
+      <div class="rng" role="img" aria-label="Prix actuel ${eur(cur)}, plus bas ${eur(mn.y)}, plus haut ${eur(mx.y)}"><span class="rng-t"></span><span class="rng-m" style="left:${pos.toFixed(1)}%;--c:${p.couleur}"></span></div>
+      <div class="rng-l"><span>Plus bas <b>${C.format(mn.y, 0)} €</b><small>${jour(mn)}</small></span><span>Plus haut <b>${C.format(mx.y, 0)} €</b><small>${jour(mx)}</small></span></div>
+      <p class="lec-t">${lecture}</p>
+    </div>`;
+  }).join('');
+}
+/* Variations : tous les produits d'une famille suivent son prix de référence au centime près (le mode de calcul ajoute des montants fixes),
+   donc une seule série par famille suffit. Une variation très supérieure à l'habitude signale souvent une erreur de saisie. */
+function renderVariations() {
+  const F = fenetre(), [k, ref] = REF_LIGNE[S.chart.famille];
+  const v = []; for (let i = 1; i < F.pts.length; i++) { const a = prix(F.pts[i - 1].g, k, 1), b = prix(F.pts[i].g, k, 1); if (a !== null && b !== null) v.push({ g: F.pts[i].g, d: C.arrondi(b - a), avant: a, apres: b }); }
+  $('#varSous').textContent = `Écart de ${ref} ${S.chart.mesure.toUpperCase()} entre chaque grille et la précédente, sur ${libPeriode()}. Tous les produits ${S.chart.famille === 'fioul' ? 'fioul' : 'GNR'} bougent du même montant.`;
+  const box = $('#chartVar').parentElement, res = $('#varResume');
+  if (!v.length) { box.hidden = true; res.innerHTML = '<p class="muted">Pas de changement de grille sur cette période.</p>'; if (chartVar) { chartVar.destroy(); chartVar = null; } return; }
+  box.hidden = false;
+  const h = v.filter(x => x.d > 0), b = v.filter(x => x.d < 0), cumul = C.arrondi(v.reduce((s, x) => s + x.d, 0));
+  const maxH = h.length ? h.reduce((a, x) => x.d > a.d ? x : a) : null, maxB = b.length ? b.reduce((a, x) => x.d < a.d ? x : a) : null;
+  const abs = v.map(x => Math.abs(x.d)).filter(Boolean).sort((a, c) => a - c), med = abs.length ? abs[Math.floor(abs.length / 2)] : 0;
+  /* Erreur de saisie probable : un gros écart aussitôt annulé par la grille suivante (aller-retour), pas un vrai mouvement de marché. */
+  const seuil = Math.max(80, med * 4), suspects = S.admin ? v.filter((x, i) => { const n = v[i + 1]; return Math.abs(x.d) >= seuil && n && Math.sign(n.d) === -Math.sign(x.d) && Math.abs(n.d) >= Math.abs(x.d) * .6; }) : [];
+  const sg = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${C.format(Math.abs(n))} €`;
+  res.innerHTML = `<div class="var-k"><span>Hausses</span><b class="up">${h.length}</b></div>
+    <div class="var-k"><span>Baisses</span><b class="down">${b.length}</b></div>
+    <div class="var-k"><span>Variation moyenne</span><b>${C.format(abs.length ? abs.reduce((s, x) => s + x, 0) / v.length : 0)} €</b></div>
+    <div class="var-k"><span>Plus forte hausse</span><b class="up">${maxH ? sg(maxH.d) : '—'}</b>${maxH ? `<small>le ${C.dateFr(maxH.g.debut)}</small>` : ''}</div>
+    <div class="var-k"><span>Plus forte baisse</span><b class="down">${maxB ? sg(maxB.d) : '—'}</b>${maxB ? `<small>le ${C.dateFr(maxB.g.debut)}</small>` : ''}</div>
+    <div class="var-k"><span>Solde de la période</span><b class="${cumul > 0 ? 'up' : cumul < 0 ? 'down' : ''}">${sg(cumul)}</b></div>
+    ${suspects.length ? `<p class="var-alerte">${ic('alert')}<span>Aller-retour inhabituel (${suspects.map(x => `${sg(x.d)} le ${C.dateFr(x.g.debut)}`).join(', ')}, aussitôt compensé par la grille suivante) : vérifiez la saisie de ${suspects.length > 1 ? 'ces grilles' : 'cette grille'} dans les archives. Visible des administrateurs seulement.</span></p>` : ''}`;
+  if (!window.Chart) return;
+  const T = couleursTheme(), an = F.tFin - F.tDebut > 200 * 864e5;
+  const cfg = {
+    type: 'bar', data: { labels: v.map(x => dateCourte(ms(x.g.debut), false) + (an ? ' ' + x.g.debut.slice(2, 4) : '')),
+      datasets: [{ data: v.map(x => x.d), backgroundColor: v.map(x => x.d > 0 ? T.up : x.d < 0 ? T.down : T.txt), borderRadius: 4, maxBarThickness: 28, minBarLength: 2 }] },
+    options: { responsive: true, maintainAspectRatio: false, animation: { duration: RM ? 0 : 600, easing: 'easeOutQuart' },
+      plugins: { legend: { display: false }, tooltip: { ...T.tip, displayColors: false,
+        callbacks: { title: it => `Grille ${periode(v[it[0].dataIndex].g)}`, label: c => { const x = v[c.dataIndex]; return [`${ref} : ${eur(x.avant)} → ${eur(x.apres)}`, `Variation : ${x.d === 0 ? 'inchangé' : sg(x.d)}`]; } } } },
+      scales: { x: { grid: { display: false }, ticks: { color: T.txt, font: { family: 'Poppins', size: 11 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } },
+        y: { grid: { color: c => c.tick.value === 0 ? T.txt : T.grid }, border: { display: false }, ticks: { color: T.txt, font: { family: 'Poppins', size: 12 }, callback: n => (n > 0 ? '+' : '') + C.format(n, 0) + ' €' } } } }
+  };
+  if (chartVar) { chartVar.data = cfg.data; chartVar.options = cfg.options; chartVar.update(); } else chartVar = new Chart($('#chartVar'), cfg);
 }
 function renderEvo() {
   const g = courante(), p = precedente(), box = $('#evo');
