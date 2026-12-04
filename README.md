@@ -60,6 +60,7 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `supabase/sql/13_grille_modifier_supprimer.sql` | Modifier ou supprimer une grille, avec trace dans l'historique (à exécuter après le 12) |
 | `supabase/sql/14_grille_ordre.sql` | Choix manuel de la grille en vigueur et de la grille précédente (à exécuter après le 13) |
 | `supabase/sql/23_grille_envoi_interne.sql` | Liste des destinataires de l'envoi par e-mail, calculée par la base (à exécuter après le 14) |
+| `supabase/sql/25_grille_envoi_commentaire.sql` | Conserve le commentaire de la direction envoyé avec la grille (à exécuter après le 23) |
 | `supabase/functions/gt-envoi` | Envoi du PDF par e-mail aux équipes, par Microsoft 365 depuis appro@hympyr.fr (voir plus bas) |
 | `js/tp-calcul.js` | Chantiers TP et SMDEA : configuration d'origine, calcul, contrôles, semaines ISO (aucune dépendance) |
 | `js/tp.js`, `js/tp-pdf.js` | Onglet Chantiers TP et ses deux PDF (grille chantiers interne, bordereau SMDEA) |
@@ -78,6 +79,8 @@ Demandé par la direction le 04/12/2026, envoi par Microsoft 365 choisi par Quen
 - Bouton « Envoyer par e-mail » (icône avion) sur chaque grille pour un envoi ou un renvoi, avec confirmation qui liste les destinataires.
 - Destinataires : les collaborateurs **actifs** du portail ayant un accès **en cours** à l'outil (lecteur ou admin), adresses @hympyr.fr uniquement. Calculés par la base (`gt_destinataires()`), jamais par la page. Donner ou retirer l'accès à l'outil dans le portail met la liste à jour : il n'y a pas de deuxième liste.
 - Envoi depuis appro@hympyr.fr, destinataires en copie cachée, PDF joint (le même que « Télécharger le PDF »), lien vers l'outil. Une copie reste dans les éléments envoyés de appro@.
+- Commentaire de la direction (04/12/2026) : champ facultatif (texte simple, 1 000 caractères) sous la case d'envoi et dans la fenêtre d'envoi. Il apparaît en encadré en haut de l'e-mail, avant les prix ; le reste du message (prix, période, PDF) n'est pas modifiable, pour qu'il ne puisse jamais contredire le PDF. Le dernier commentaire envoyé est gardé sur la grille (`envoi_commentaire`, SQL 25) et pré-remplit un renvoi ; chaque envoi garde le sien dans l'Historique.
+- Variation automatique : à côté de PRFOD et PRGNR, l'e-mail affiche la hausse (vert) ou la baisse (rouge) en € / m³ par rapport à la grille de comparaison du PDF (grille précédente). La page ne transmet que son identifiant, les prix sont relus en base.
 - Statut visible dans Archives (« Envoyée le… » / « Envoi échoué ») et dans l'Historique (filtre E-mails), avec la liste des destinataires. Si l'envoi échoue, la grille reste enregistrée et un bouton « Réessayer » s'affiche.
 - Le PDF est fabriqué par le navigateur : l'administrateur doit rester sur la page quelques secondes après l'enregistrement.
 

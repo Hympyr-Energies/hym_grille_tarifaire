@@ -2,12 +2,15 @@
 //
 // Appelée par la page après « Enregistrer la grille tarifaire » (case « Envoyer à l'équipe » cochée) ou par le
 // bouton « Envoyer par e-mail » d'une grille. La page envoie le jeton de session du portail, l'identifiant de la
-// grille, le PDF (généré par la page, identique au bouton « Télécharger le PDF ») et le motif. La fonction :
+// grille, le PDF (généré par la page, identique au bouton « Télécharger le PDF »), le motif, la grille de comparaison
+// (celle du PDF) et un commentaire facultatif de la direction. La fonction :
 //   1. valide le jeton auprès de Supabase Auth ;
 //   2. lit les destinataires avec la RPC gt_destinataires() appelée AVEC CE JETON : la base refuse un non-admin
 //      (42501) et calcule elle-même la liste (collaborateurs actifs ayant accès à l'outil, @hympyr.fr uniquement).
 //      La page ne choisit jamais les destinataires : la fonction ne peut pas servir à écrire à quelqu'un d'autre ;
-//   3. envoie le PDF par Microsoft 365 (Graph) depuis la boîte appro@hympyr.fr ;
+//   3. compose le message : commentaire (texte simple, échappé) en encadré, puis les prix de référence avec leur
+//      variation par rapport à la grille de comparaison, relue en base (la page ne transmet que son identifiant) ;
+//      envoie le PDF par Microsoft 365 (Graph) depuis la boîte appro@hympyr.fr ;
 //      destinataires en copie cachée (pas de « répondre à tous » à 12 personnes), destinataire visible = l'expéditeur ;
 //   4. écrit le résultat dans gt_grilles (envoi_statut) et dans l'historique gt_journal.
 //
@@ -15,14 +18,15 @@
 //
 // Secrets (Supabase > Edge Functions > Secrets, jamais dans le code ni dans le dépôt) :
 //   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (obligatoires)
-//     -> application Entra avec la permission d'application Microsoft Graph « Mail.Send », limitée à la boîte
-//        expéditrice par une stratégie d'accès Exchange (voir README).
+//     -> application Entra SANS permission d'API, autorisée à envoyer depuis la seule boîte expéditrice par le
+//        RBAC Exchange « Application Mail.Send » sur un périmètre limité à appro@ (voir README).
 //   GT_EXPEDITEUR               facultatif, défaut appro@hympyr.fr
 //   GT_ALLOWED_ORIGIN           facultatif, origines supplémentaires séparées par des virgules (tests)
 // SUPABASE_URL, SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY sont fournies par l'environnement.
 //
 // Contrat (POST JSON, en-tête Authorization: Bearer <jeton de session>) :
-//   { grille_id: number, pdf: string (base64), nom_fichier: string, motif?: "nouvelle" | "modification" | "renvoi" }
+//   { grille_id: number, pdf: string (base64), nom_fichier: string, motif?: "nouvelle" | "modification" | "renvoi",
+//     precedente_id?: number, commentaire?: string (1 000 caractères au plus) }
 //   -> 200 { ok: true, statut: "envoye", nb: number }
 //   -> 401 session absente ou expirée · 403 pas administrateur de l'outil · 400 requête invalide
 //   -> 502 { ok: false, statut: "echec", message } l'e-mail n'est pas parti (la grille reste enregistrée)
@@ -30,6 +34,7 @@
 const ORIGINE = "https://hympyr-energies.github.io";
 const ORIGINES = new Set([ORIGINE, ...(Deno.env.get("GT_ALLOWED_ORIGIN") ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean)]);
 const PDF_MAX = 3 * 1024 * 1024; // Graph refuse au-delà de 3 Mo en envoi direct ; un PDF de grille pèse ~200 Ko
+const COMMENTAIRE_MAX = 1000;
 const DEST_MAX = 100; // garde-fou : au-delà, la liste est anormale (Hympyr : 12 personnes en décembre 2026)
 
 const ENV = {
@@ -67,6 +72,15 @@ const rest = (chemin: string, init: RequestInit = {}) =>
 const dateFr = (iso: string) => { const [a, m, j] = iso.slice(0, 10).split("-"); return `${j}/${m}/${a}`; };
 const echapper = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const euros = (n: number) => Number(n).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Variation en € / m³ : vert = hausse, rouge = baisse (même code couleur que l'outil et le PDF).
+const variation = (apres: number, avant: number | null) => {
+  if (avant === null || !Number.isFinite(avant)) return "";
+  const d = Math.round((Number(apres) - Number(avant)) * 100) / 100;
+  if (d === 0) return `<span style="color:#5B636A">= inchangé</span>`;
+  return d > 0
+    ? `<span style="color:#13774A;font-weight:600">▲ +${euros(d)} €</span>`
+    : `<span style="color:#B42318;font-weight:600">▼ −${euros(-d)} €</span>`;
+};
 
 /* ---------- envoi : renvoie "" si l'e-mail est parti, sinon le message d'erreur ---------- */
 
@@ -132,19 +146,31 @@ Deno.serve(async (req) => {
   if (bcc.length > DEST_MAX) return json({ ok: false, message: `Liste anormale (${bcc.length} destinataires) : envoi bloqué.` }, 400);
 
   // 3. requête
-  let corps: { grille_id?: unknown; pdf?: unknown; nom_fichier?: unknown; motif?: unknown };
+  let corps: { grille_id?: unknown; pdf?: unknown; nom_fichier?: unknown; motif?: unknown; precedente_id?: unknown; commentaire?: unknown };
   try { corps = await req.json(); } catch { return json({ ok: false, message: "Requête invalide." }, 400); }
   const id = Number(corps.grille_id);
   const pdf = typeof corps.pdf === "string" ? corps.pdf.replace(/^data:application\/pdf;[^,]*,/, "") : "";
   const nom = typeof corps.nom_fichier === "string" && /^grille_tarifaire_\d{8}\.pdf$/.test(corps.nom_fichier) ? corps.nom_fichier : "";
   const motif: Motif = corps.motif === "modification" || corps.motif === "renvoi" ? corps.motif : "nouvelle";
   if (!Number.isInteger(id) || id <= 0 || !pdf || !nom) return json({ ok: false, message: "Requête invalide." }, 400);
+  // Texte simple : retours à la ligne normalisés, caractères de contrôle retirés, échappé plus bas.
+  const commentaire = typeof corps.commentaire === "string"
+    ? corps.commentaire.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").replace(/\n{3,}/g, "\n\n").trim()
+    : "";
+  if (commentaire.length > COMMENTAIRE_MAX) return json({ ok: false, message: `Commentaire trop long (${COMMENTAIRE_MAX} caractères au plus).` }, 400);
+  const precId = Number(corps.precedente_id);
   if (pdf.length > PDF_MAX * 1.37 || !pdf.startsWith("JVBERi0")) return json({ ok: false, message: "Le fichier joint n'est pas un PDF valide." }, 400); // « %PDF- » en base64
 
   const g = await rest(`/gt_grilles?id=eq.${id}&select=id,debut,fin,prfod_ttc,prgnr_ttc,ticpe_gnr,ticpe_annee`);
   const lignes = g.ok ? await g.json() : [];
   if (!Array.isArray(lignes) || lignes.length !== 1) return json({ ok: false, message: "Grille introuvable." }, 400);
   const grille = lignes[0];
+  let prec: { debut: string; fin: string; prfod_ttc: number; prgnr_ttc: number } | null = null;
+  if (Number.isInteger(precId) && precId > 0 && precId !== id) {
+    const p = await rest(`/gt_grilles?id=eq.${precId}&select=debut,fin,prfod_ttc,prgnr_ttc`);
+    const pl = p.ok ? await p.json() : [];
+    if (Array.isArray(pl) && pl.length === 1) prec = pl[0];
+  }
 
   // 4. message
   const periode = `du ${dateFr(grille.debut)} au ${dateFr(grille.fin)}`;
@@ -155,11 +181,15 @@ Deno.serve(async (req) => {
   const html = `<div style="font-family:Poppins,Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6">
 <p>Bonjour,</p>
 <p>${intro}</p>
+${commentaire ? `<div style="margin:18px 0;padding:14px 18px;border-left:4px solid #0F6E78;background:#EEF6F6;border-radius:6px">
+<div style="font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#0F6E78;margin-bottom:6px">Commentaire de la direction</div>
+<div style="white-space:normal">${echapper(commentaire).replace(/\n/g, "<br>")}</div></div>` : ""}
 <table style="border-collapse:collapse;margin:16px 0">
-<tr><td style="padding:4px 16px 4px 0;color:#5B636A">Prix de référence fioul (PRFOD TTC)</td><td><b>${euros(grille.prfod_ttc)} € / m³</b></td></tr>
-<tr><td style="padding:4px 16px 4px 0;color:#5B636A">Prix de référence GNR agricole (PRGNR TTC)</td><td><b>${euros(grille.prgnr_ttc)} € / m³</b></td></tr>
-<tr><td style="padding:4px 16px 4px 0;color:#5B636A">Montant TICPE GNR ${echapper(String(grille.ticpe_annee))}</td><td><b>${euros(grille.ticpe_gnr)} € / m³</b></td></tr>
+<tr><td style="padding:4px 16px 4px 0;color:#5B636A">Prix de référence fioul (PRFOD TTC)</td><td style="padding:4px 16px 4px 0"><b>${euros(grille.prfod_ttc)} € / m³</b></td><td>${variation(grille.prfod_ttc, prec ? prec.prfod_ttc : null)}</td></tr>
+<tr><td style="padding:4px 16px 4px 0;color:#5B636A">Prix de référence GNR agricole (PRGNR TTC)</td><td style="padding:4px 16px 4px 0"><b>${euros(grille.prgnr_ttc)} € / m³</b></td><td>${variation(grille.prgnr_ttc, prec ? prec.prgnr_ttc : null)}</td></tr>
+<tr><td style="padding:4px 16px 4px 0;color:#5B636A">Montant TICPE GNR ${echapper(String(grille.ticpe_annee))}</td><td style="padding:4px 16px 4px 0"><b>${euros(grille.ticpe_gnr)} € / m³</b></td><td></td></tr>
 </table>
+${prec ? `<p style="color:#5B636A;font-size:13px;margin-top:-6px">Variations par rapport à la grille ${echapper(`du ${dateFr(prec.debut)} au ${dateFr(prec.fin)}`)}.</p>` : ""}
 <p>La grille est aussi consultable dans l'outil : <a href="https://hympyr-energies.github.io/hym_grille_tarifaire/" style="color:#0F6E78">Grille tarifaire</a> (portail Hympyr).</p>
 <p style="color:#5B636A;font-size:13px">Document interne et confidentiel, à ne pas transmettre aux clients. Envoi automatique par l'outil grille tarifaire, à l'initiative de ${echapper(user.email ?? "")}.</p>
 </div>`;
@@ -174,15 +204,15 @@ Deno.serve(async (req) => {
   const statut: "envoye" | "echec" = message ? "echec" : "envoye";
 
   // 5. trace
-  await rest(`/gt_grilles?id=eq.${id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ envoi_statut: statut, envoi_le: new Date().toISOString(), envoi_detail: statut === "envoye" ? `À ${bcc.length} personnes depuis ${ENV.expediteur}` : message }),
-  });
+  const trace = { envoi_statut: statut, envoi_le: new Date().toISOString(), envoi_detail: statut === "envoye" ? `À ${bcc.length} personne${bcc.length > 1 ? "s" : ""} depuis ${ENV.expediteur}` : message };
+  // Le commentaire n'est conservé sur la grille que s'il est parti (SQL 25). Sans la colonne, on garde au moins le statut.
+  const p1 = await rest(`/gt_grilles?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(statut === "envoye" ? { ...trace, envoi_commentaire: commentaire || null } : trace) });
+  if (!p1.ok) await rest(`/gt_grilles?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(trace) });
   await rest("/gt_journal", {
     method: "POST",
     body: JSON.stringify({
       par: user.id, par_email: (user.email ?? "").toLowerCase(), action: "envoi_email",
-      detail: { grille_id: id, statut, motif, de: ENV.expediteur, nb: bcc.length, destinataires: bcc, fichier: nom, ...(message ? { erreur: message } : {}) },
+      detail: { grille_id: id, statut, motif, de: ENV.expediteur, nb: bcc.length, destinataires: bcc, fichier: nom, ...(commentaire ? { commentaire } : {}), ...(prec ? { comparee_a: precId } : {}), ...(message ? { erreur: message } : {}) },
     }),
   }).catch(() => {});
   return statut === "envoye" ? json({ ok: true, statut, nb: bcc.length }) : json({ ok: false, statut, message }, 502);
