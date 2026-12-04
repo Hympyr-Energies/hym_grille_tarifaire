@@ -195,9 +195,11 @@ function deltaHTML(x, long) {
 const indexDe = g => S.grilles.indexOf(g);
 const precedenteDe = g => { const i = indexDe(g); return i >= 0 ? S.grilles[i + 1] || null : courante(); };
 const actionsGrille = (g, petit) => !S.admin ? '' : petit
-  ? `<button class="icon-btn sm mag" data-act="modifier" data-id="${g.id}" aria-label="Modifier la grille" title="Modifier la grille">${ic('edit')}</button>
+  ? `<button class="icon-btn sm mag" data-act="envoyer" data-id="${g.id}" aria-label="Envoyer par e-mail à l'équipe" title="Envoyer par e-mail à l'équipe">${ic('send')}</button>
+     <button class="icon-btn sm mag" data-act="modifier" data-id="${g.id}" aria-label="Modifier la grille" title="Modifier la grille">${ic('edit')}</button>
      <button class="icon-btn sm mag danger" data-act="supprimer" data-id="${g.id}" aria-label="Supprimer la grille" title="Supprimer la grille">${ic('trash')}</button>`
-  : `<button class="btn ghost sm mag" data-act="modifier" data-id="${g.id}">${ic('edit')}Modifier</button>
+  : `<button class="btn ghost sm mag" data-act="envoyer" data-id="${g.id}">${ic('send')}Envoyer par e-mail</button>
+     <button class="btn ghost sm mag" data-act="modifier" data-id="${g.id}">${ic('edit')}Modifier</button>
      <button class="btn ghost sm mag danger" data-act="supprimer" data-id="${g.id}">${ic('trash')}Supprimer</button>`;
 
 /* =====================================================================
@@ -268,14 +270,14 @@ function ouvrirNouvelle() {
   if (!S.admin) return;
   const g = courante(), auj = isoJour(new Date());
   const debut = g && g.fin >= auj ? ajouterJours(g.fin, 1) : auj;
-  S.draft = { id: null, prfod: '', prgnr: '', ticpe: montantSaisie(g ? g.ticpe_gnr : C.TICPE_DEFAUT), annee: String(Number(debut.slice(0, 4))), debut, fin: ajouterJours(debut, 6) };
+  S.draft = { id: null, prfod: '', prgnr: '', ticpe: montantSaisie(g ? g.ticpe_gnr : C.TICPE_DEFAUT), annee: String(Number(debut.slice(0, 4))), debut, fin: ajouterJours(debut, 6), envoyer: true };
   S.enregistrement = null; S.nouvelle = true;
   if (S.tab !== 'grille') go('grille'); else transitionGrille();
 }
 function ouvrirModification(g) {
   if (!S.admin || !g) return;
   fermerToutes();
-  S.draft = { id: g.id, prfod: montantSaisie(g.prfod_ttc), prgnr: montantSaisie(g.prgnr_ttc), ticpe: montantSaisie(g.ticpe_gnr), annee: String(g.ticpe_annee), debut: g.debut, fin: g.fin };
+  S.draft = { id: g.id, prfod: montantSaisie(g.prfod_ttc), prgnr: montantSaisie(g.prgnr_ttc), ticpe: montantSaisie(g.ticpe_gnr), annee: String(g.ticpe_annee), debut: g.debut, fin: g.fin, envoyer: false };
   S.enregistrement = null; S.nouvelle = true;
   if (S.tab !== 'grille') go('grille'); else transitionGrille();
 }
@@ -332,7 +334,8 @@ function renderNouvelle() {
     </div>
     <div class="head glass" data-st style="padding:24px 32px">
       <div class="txt"><span class="label">Étape 3 · Vérifier et enregistrer</span><h2 style="margin-top:6px">Aperçu de la grille</h2>
-        <p>${ctx.g ? 'Les écarts affichés sont calculés par rapport à la grille précédente.' : 'L\'enregistrement archive la grille, qui devient la grille en vigueur pour tous les utilisateurs de l\'outil.'}</p></div>
+        <p>${ctx.g ? 'Les écarts affichés sont calculés par rapport à la grille précédente.' : 'L\'enregistrement archive la grille, qui devient la grille en vigueur pour tous les utilisateurs de l\'outil.'}</p>
+        <label class="envoi-case"><input type="checkbox" id="nEnvoi" ${d.envoyer ? 'checked' : ''}><span><b>${ctx.g ? 'Envoyer un rectificatif par e-mail' : 'Envoyer la grille par e-mail à l\'équipe'}</b> <span id="nEnvoiNb">${libDest()}</span></span></label></div>
       <div class="btn-row"><button class="btn ghost mag" data-act="annuler-nouvelle">Annuler</button><button class="btn lg mag" id="nSave" disabled>${ic('check')}${ctx.g ? 'Enregistrer les modifications' : 'Enregistrer la grille tarifaire'}</button></div>
     </div>
     <div id="nApercu"></div>`;
@@ -342,6 +345,7 @@ function renderNouvelle() {
   $$('[data-reprendre]', box).forEach(b => b.onclick = e => { e.preventDefault(); const k = b.dataset.reprendre, v = montantSaisie(cmp[k]), id = k === 'prfod_ttc' ? 'nPrfod' : 'nPrgnr';
     S.draft[k === 'prfod_ttc' ? 'prfod' : 'prgnr'] = v; $('#' + id).value = v; majApercu(); $('#' + id).focus(); });
   $('#nSave').onclick = enregistrerGrille;
+  $('#nEnvoi').onchange = e => { S.draft.envoyer = e.target.checked; };
   majApercu();
   setTimeout(() => $('#nPrfod') && $('#nPrfod').focus({ preventScroll: true }), RM ? 0 : 500);
 }
@@ -371,16 +375,72 @@ async function enregistrerGrille() {
   if (id) { const i = S.grilles.findIndex(x => x.id === id); if (i >= 0) S.grilles[i] = g; }
   else { S.grilles.unshift(g); if (S.params) { S.params.grille_en_vigueur_id = null; S.params.grille_precedente_id = null; } } // la base remet l'ordre en automatique
   trier();
-  S.enregistrement = { g, modif: !!id };
+  const envoyer = !!S.draft.envoyer;
+  S.enregistrement = { g, modif: !!id, envoi: envoyer ? 'cours' : null };
   await transitionGrille();
-  chargerJournal();
+  if (envoyer) await envoyerGrille(g, id ? 'modification' : 'nouvelle');
+  else chargerJournal();
 }
-/* Envoi automatique par e-mail : reporté à la demande de Quentin (26/11/2026). La fonction Edge
-   supabase/functions/gt-envoi est prête mais non déployée ; voir le README pour l'activer. */
+
+/* ---------- envoi par e-mail aux équipes internes ----------
+   La page génère le PDF (le même que « Télécharger le PDF ») et appelle la fonction Edge gt-envoi.
+   Destinataires calculés par la base (gt_destinataires : collaborateurs actifs ayant accès à l'outil) ;
+   la page ne fait que les afficher. Envoi depuis appro@hympyr.fr par Microsoft 365. */
+const libDest = () => S.dest ? `(${S.dest.length} personne${S.dest.length > 1 ? 's' : ''} ayant accès à l'outil)` : '(personnes ayant accès à l\'outil)';
+async function chargerDestinataires() {
+  if (!S.admin) return;
+  const { data, error } = await sb.rpc('gt_destinataires');
+  S.dest = error ? null : (data || []);
+  const el = $('#nEnvoiNb'); if (el) el.textContent = libDest();
+}
+async function envoyerGrille(g, motif) {
+  const maj = etat => { if (S.enregistrement && S.enregistrement.g.id === g.id) { S.enregistrement.envoi = etat; const z = $('#envoiEtat'); if (z) z.outerHTML = etatEnvoiHTML(); } };
+  maj('cours');
+  let res = { ok: false, message: 'Envoi impossible. Vérifiez votre connexion puis réessayez.' };
+  try {
+    let pdf;
+    try { pdf = await GT_PDF.generer(g, precedenteDe(g)); }
+    catch (e) { throw new Error('Le PDF n\'a pas pu être créé : vérifiez votre connexion internet puis réessayez.'); }
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/gt-envoi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
+      body: JSON.stringify({ grille_id: g.id, pdf: pdf.base64, nom_fichier: pdf.nom, motif })
+    });
+    res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-envoi absente).' : `Erreur ${r.status}.` }));
+  } catch (e) { if (e && /PDF/.test(e.message)) res.message = e.message; }
+  const x = S.grilles.find(y => y.id === g.id);
+  if (x) { x.envoi_statut = res.ok ? 'envoye' : 'echec'; x.envoi_le = new Date().toISOString(); x.envoi_detail = res.ok ? `À ${res.nb} personnes` : res.message; }
+  maj(res.ok ? { ok: true, nb: res.nb } : { ok: false, message: res.message });
+  if (res.ok) toast(`Grille envoyée par e-mail à ${res.nb} personnes`, 'send');
+  else toast(res.message || 'L\'e-mail n\'est pas parti', 'alert');
+  if (S.tab === 'archives' && !S.nouvelle) renderTab('archives');
+  chargerJournal();
+  return res.ok;
+}
+function demanderEnvoi(g) {
+  if (!S.admin || !g) return;
+  fermerToutes();
+  $('#eTexte').textContent = `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}.${g.modifie_le ? ' Elle a été modifiée : l\'e-mail sera présenté comme un rectificatif.' : ''}${g.envoi_statut === 'envoye' ? ` Déjà envoyée le ${dateHeure(g.envoi_le).j}.` : ''}`;
+  $('#eDest').textContent = S.dest ? `${S.dest.length} destinataire${S.dest.length > 1 ? 's' : ''} : ${S.dest.map(d => d.email).join(', ')}` : 'Destinataires : les collaborateurs actifs ayant accès à l\'outil.';
+  $('#eOk').dataset.id = g.id;
+  ouvrir($('#envoiOverlay'));
+}
+function etatEnvoiHTML() {
+  const e = S.enregistrement && S.enregistrement.envoi;
+  if (!e) return '<p id="envoiEtat" hidden></p>';
+  if (e === 'cours') return `<p id="envoiEtat" class="envoi-etat"><span class="spin"></span>Envoi de la grille par e-mail à l'équipe…</p>`;
+  if (e.ok) return `<p id="envoiEtat" class="envoi-etat ok">${ic('send')}Grille envoyée par e-mail à ${e.nb} personnes, depuis appro@hympyr.fr.</p>`;
+  return `<p id="envoiEtat" class="envoi-etat err">${ic('alert')}<span>L'e-mail n'est pas parti : ${esc(e.message || 'erreur inconnue')}. La grille, elle, est bien enregistrée.</span>
+    <button class="btn ghost sm mag" data-act="envoyer-confirme" data-id="${S.enregistrement.g.id}">Réessayer</button></p>`;
+}
+const chipEnvoi = g => g.envoi_statut === 'envoye' ? `<span class="chip" title="${esc(g.envoi_detail || '')}">${ic('send')}Envoyée le ${dateHeure(g.envoi_le).j}</span> `
+  : g.envoi_statut === 'echec' ? `<span class="chip err" title="${esc(g.envoi_detail || '')}">Envoi échoué</span> ` : '';
 function renderEnregistrement(box) {
   const { g, modif } = S.enregistrement;
   box.innerHTML = `<div class="done-card glass" data-st><div class="ok-c draw">${ic('check')}</div><span class="label">${modif ? 'Grille modifiée' : 'Grille enregistrée'}</span>
     <h1>Applicable ${esc(periode(g))}</h1><p>PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${eur(g.ticpe_gnr)}. ${modif ? 'Les prix sont recalculés et la modification est consignée dans l\'historique.' : 'La grille est archivée, consignée dans l\'historique et visible par tous les utilisateurs de l\'outil.'}</p>
+    ${etatEnvoiHTML()}
     <div class="btn-row" style="justify-content:center;margin-top:8px">
       <button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
       <button class="btn mag" data-act="voir-courante">Voir la grille en vigueur</button></div></div>`;
@@ -644,7 +704,7 @@ function listeArchives(anim) {
   if (!l.length && jour) { box.innerHTML = ''; return; }
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune grille archivée</h3><p>Chaque grille enregistrée apparaîtra ici, avec son PDF.</p></div>`; return; }
   box.innerHTML = l.map(g => { const { j, h } = dateHeure(g.cree_le), r = indexDe(g) + 1; return `<div class="tile row ${g === courante() ? 'current' : ''} ${S.admin ? 'drag' : ''}" data-id="${g.id}" ${S.admin ? 'draggable="true" title="Glisser sur l\'emplacement 1 ou 2"' : ''}>
-    <div class="nom">${S.admin ? `<span class="grip" aria-hidden="true">${ic('grip')}</span>` : ''}${r <= 2 ? `<span class="rang sm">${r}</span>` : ''}<div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${R && g === R.applicable ? `<span class="chip">Applicable le ${C.dateFr(jour)}</span> ` : ''}${r === 1 ? 'En vigueur · ' : r === 2 ? 'Précédente · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div></div>
+    <div class="nom">${S.admin ? `<span class="grip" aria-hidden="true">${ic('grip')}</span>` : ''}${r <= 2 ? `<span class="rang sm">${r}</span>` : ''}<div><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><span class="s">${R && g === R.applicable ? `<span class="chip">Applicable le ${C.dateFr(jour)}</span> ` : ''}${chipEnvoi(g)}${r === 1 ? 'En vigueur · ' : r === 2 ? 'Précédente · ' : ''}enregistrée le ${j} à ${h}${g.modifie_le ? ' · modifiée le ' + dateHeure(g.modifie_le).j : ''}</span></div></div>
     <div class="c2"><b class="num">PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}</b><span class="s">TICPE ${g.ticpe_annee} : ${eur(g.ticpe_gnr)} · par ${esc(g.cree_par_email)}</span></div>
     <div class="c3"><span class="s">TVA ${C.format(g.tva, 0)} %</span></div>
     <div class="act"><button class="icon-btn sm mag" data-act="voir" data-id="${g.id}" aria-label="Voir la grille" title="Voir la grille">${ic('eye')}</button>
@@ -762,7 +822,7 @@ $('#calcEnregistrer').onclick = async () => {
 /* =====================================================================
    ONGLET HISTORIQUE
    ===================================================================== */
-const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['formules', 'Mode de calcul'], ['acces', 'Accès']];
+const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['formules', 'Mode de calcul'], ['acces', 'Accès'], ['envoi', 'E-mails']];
 function renderHistorique() {
   seg($('#histFiltre'), HIST_F, S.histFiltre, k => { S.histFiltre = k; listeHistorique(true); });
   listeHistorique(false);
@@ -811,7 +871,7 @@ function decrireJournal(e) {
       return { t: 'Accès retiré', i: 'key', c: 'acces', p: `${d.email || 'Compte supprimé'} · était ${roleL(d.role_avant)}`, l: [] };
     case 'envoi_email':
       return d.statut === 'envoye'
-        ? { t: 'Grille envoyée par e-mail', i: 'mail', c: '', p: `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`, l: [] }
+        ? { t: d.motif === 'modification' ? 'Rectificatif envoyé par e-mail' : 'Grille envoyée par e-mail', i: 'mail', c: '', p: d.nb ? `Grille n° ${d.grille_id} · de ${d.de} à ${d.nb} personnes : ${(d.destinataires || []).join(', ')}` : `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`, l: [] }
         : { t: 'Échec de l\'envoi de l\'e-mail', i: 'alert', c: 'err', p: d.erreur || '', l: [] };
     default: return { t: e.action, i: 'clock', c: '', p: '', l: [] };
   }
@@ -841,6 +901,10 @@ document.addEventListener('click', async e => {
     case 'modifier': if (g) ouvrirModification(g); break;
     case 'ordre-auto': definirOrdre(0, null); break;
     case 'supprimer': if (g) demanderSuppression(g); break;
+    case 'envoyer': if (g) demanderEnvoi(g); break;
+    case 'envoyer-confirme': if (!g) break;
+      b.disabled = true; await fermer($('#envoiOverlay'));
+      await envoyerGrille(g, g.modifie_le ? 'modification' : 'renvoi'); b.disabled = false; break;
     case 'pdf': if (!g) break;
       b.disabled = true;
       try { GT_PDF.telecharger(await GT_PDF.generer(g, precedenteDe(g))); }
@@ -911,6 +975,7 @@ async function entrer(session) {
   if (error) { porte('Outil pas encore installé', 'La base de données de la grille tarifaire n\'est pas encore prête. Exécutez le script 12_grille_tarifaire.sql dans Supabase.', PORTAIL_URL); return; }
   if (!role) { location.replace(versPortail({ outil: OUTIL, refus: '1' })); return; }
   S.role = role; S.admin = role === 'admin';
+  chargerDestinataires();
   try { await chargerTout(); }
   catch (e) { porte('Chargement impossible', 'Les données de la grille n\'ont pas pu être lues. Vérifiez votre connexion puis rechargez la page.', location.href); return; }
   const { data: moi } = await sb.rpc('portail_moi').then(r => r, () => ({ data: null }));

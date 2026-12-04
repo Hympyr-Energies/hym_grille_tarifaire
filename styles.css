@@ -427,3 +427,14 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:36px;background-
 .grip{flex:none;display:grid;place-items:center;color:var(--muted);opacity:.7}
 .grip svg.i{width:16px;height:16px;fill:currentColor;stroke:none}
 @media (max-width:760px){.ordre{grid-template-columns:minmax(0,1fr)}.grip{display:none}.row{grid-template-columns:minmax(0,1fr);gap:10px}.row .act{justify-content:flex-start}.slot{padding:16px}.slot-t select.in{font-size:12.5px}}
+
+/* envoi par e-mail */
+.envoi-case{display:flex;align-items:flex-start;gap:10px;margin-top:14px;font-size:14px;color:var(--text);cursor:pointer;max-width:60ch}
+.envoi-case input{width:18px;height:18px;margin-top:2px;accent-color:var(--accent);flex:none;cursor:pointer}
+.envoi-case span span{color:var(--muted)}
+.envoi-etat{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;font-size:14px;color:var(--muted);transition:color .3s ease}
+.envoi-etat.ok{color:var(--ok)}
+.envoi-etat.err{color:var(--err)}
+.envoi-etat svg.i{width:18px;height:18px;flex:none}
+.envoi-etat .spin{width:16px;height:16px}
+.envoi-dest{font-size:13px;color:var(--muted);word-break:break-word}

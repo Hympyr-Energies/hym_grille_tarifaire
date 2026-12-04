@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -242,8 +242,20 @@
   </div>
 </div>
 
+<div class="overlay" id="envoiOverlay" hidden>
+  <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="eTitle" aria-describedby="eTexte">
+    <div class="mhead"><div><span class="label">Envoi par e-mail</span><h2 id="eTitle" style="margin-top:6px">Envoyer cette grille à l'équipe ?</h2>
+      <p id="eTexte"></p><p id="eDest" class="envoi-dest" style="margin-top:10px"></p>
+      <p style="margin-top:8px">Envoi depuis appro@hympyr.fr, destinataires en copie cachée, PDF joint. Tracé dans l'historique.</p></div>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="btn-row" style="justify-content:flex-end;margin-top:22px">
+      <button class="btn ghost mag" data-close>Annuler</button>
+      <button class="btn mag" id="eOk" data-act="envoyer-confirme"><svg class="i" viewBox="0 0 24 24"><path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>Envoyer</button></div>
+  </div>
+</div>
+
 <script src="js/calcul.js?v=3"></script>
 <script src="js/pdf.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>
