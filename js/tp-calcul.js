@@ -72,6 +72,15 @@
     LOT(12, 'GO', 'dans la cuve pour la station d\'épuration de PAMIERS', 15000, 60000, -0.010)
   ];
   const PRODUIT_SMDEA = { GO: { nom: 'gazole supérieur', bareme: 'gazole' }, GNR: { nom: 'GNR supérieur', bareme: 'gnr' } };
+  /* Couleur du prix selon le produit (demande de Quentin du 04/12) : orange GNR, rouge FOD, jaune gazole routier.
+     Texte foncé sur l'orange et le jaune, blanc sur le rouge, pour rester lisible (contraste >= 4,5:1). */
+  const COULEUR_PRODUIT = {
+    gnr: { fond: '#E07A12', texte: '#1C1206' },
+    fod: { fond: '#C62828', texte: '#FFFFFF' },
+    gazole: { fond: '#E3B505', texte: '#1C1806' }
+  };
+  /* Produit d'une ligne chantier (par sa base) ou d'un lot SMDEA (GO / GNR). null : prix saisi, produit inconnu. */
+  const produitDeLigne = l => l.base ? (BASE[l.base] ? BASE[l.base].produit : null) : (PRODUIT_SMDEA[l.produit] ? PRODUIT_SMDEA[l.produit].bareme : null);
   const designation = l => `Fourniture de ${PRODUIT_SMDEA[l.produit].nom} livré ${l.lieu}`;
 
   /* ---------- nombres ---------- */
@@ -201,7 +210,7 @@
   /* Identifiant court et unique pour une nouvelle ligne ou un nouveau chantier */
   const nouvelId = (prefixe, existants) => { let i = existants.length + 1; const s = new Set(existants); while (s.has(prefixe + i)) i++; return prefixe + i; };
 
-  return { BASES, BASE, BAREMES, SOURCE_URL, CHANTIERS_DEFAUT, SMDEA_DEFAUT, PRODUIT_SMDEA,
+  return { BASES, BASE, BAREMES, SOURCE_URL, CHANTIERS_DEFAUT, SMDEA_DEFAUT, PRODUIT_SMDEA, COULEUR_PRODUIT, produitDeLigne,
     arr, arrondi, lireLitre, lireMontant, bases, calculerChantiers, verifierChantiers, calculerSmdea, verifierSmdea,
     designation, lundi, ajouterJours, semaineIso, format, signe, decrire, dateFr, nouvelId };
 });

@@ -457,13 +457,21 @@ table.tp th.mc{width:1%}
 table.tp td.r .delta{margin-top:4px}
 table.tp td.ttc{line-height:1.2}
 table.tp.smdea td{height:56px}
+/* Pastille de prix : largeur de la cellule, hauteur au plus juste, couleur du produit. Le padding de la cellule les sépare. */
+table.tp td.prixp{padding-top:7px;padding-bottom:7px}
+.pp{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;min-height:28px;padding:3px 14px;border-radius:100px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+.pp.gnr{background:#E07A12;color:#1C1206}
+.pp.fod{background:#C62828;color:#fff}
+.pp.gazole{background:#E3B505;color:#1C1806}
+.pp.neutre{background:color-mix(in srgb,var(--head) 9%,transparent);color:var(--head)}
+table.tp td.prixp .delta{margin-top:5px}
 table.tp.smdea td.des{white-space:normal;min-width:300px;font-size:13.5px;line-height:1.4;padding-top:8px;padding-bottom:8px}
 table.tp.smdea td.neg{color:var(--ok);font-weight:600}
 table.tp.smdea td.pos{color:var(--warn);font-weight:600}
 .prodtag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:99px;margin-right:8px;vertical-align:1px}
-.prodtag.go{background:color-mix(in srgb,#1E5FB4 16%,transparent);color:#1E5FB4}
+.prodtag.go{background:color-mix(in srgb,#E3B505 22%,transparent);color:#7A5F00}
 .prodtag.gnr{background:color-mix(in srgb,#E07A12 18%,transparent);color:#B85F0A}
-:root[data-theme="dark"] .prodtag.go{color:#8DB8F2} :root[data-theme="dark"] .prodtag.gnr{color:#F2B26B}
+:root[data-theme="dark"] .prodtag.go{color:#F0CF5A} :root[data-theme="dark"] .prodtag.gnr{color:#F2B26B}
 .tp-direm{display:flex;align-items:flex-start;gap:16px;padding:18px 22px}
 .tp-direm > div{flex:1;min-width:0}
 .tp-direm p{color:var(--muted);font-size:13.5px;margin-top:4px}
