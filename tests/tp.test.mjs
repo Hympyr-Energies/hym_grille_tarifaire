@@ -74,3 +74,20 @@ test('semaines ISO et lundis', () => {
   assert.equal(T.lundi('2026-11-30'), '2026-11-30');
   assert.equal(T.lundi('2026-12-06'), '2026-11-30');
 });
+
+test('produit de chaque ligne : choisi, sinon déduit de la base (prix saisi = GNR)', () => {
+  assert.equal(T.produitDeLigne({ base: 'PGNRD' }), 'gnr');
+  assert.equal(T.produitDeLigne({ base: 'PGOD' }), 'gazole');
+  assert.equal(T.produitDeLigne({ base: 'PFODD' }), 'fod');
+  assert.equal(T.produitDeLigne({ base: 'MANUEL' }), 'gnr');
+  assert.equal(T.produitDeLigne({ base: 'MANUEL', produit: 'fod' }), 'fod');
+  assert.equal(T.produitDeLigne({ base: 'PGNRD', produit: 'inconnu' }), 'gnr');
+  assert.equal(T.produitDeLigne({ produit: 'GO' }), 'gazole');   // lot SMDEA
+  assert.equal(T.produitDeLigne({ produit: 'GNR' }), 'gnr');
+  const ch = [{ id: 'c', nom: 'Essai', lignes: [{ id: 'a', palier: null, base: 'PGNRD', produit: 'fod', ajout: 0 }] }];
+  assert.deepEqual(T.verifierChantiers(ch), []);
+  assert.equal(T.calculerChantiers(ch, { gazole_ttc: 2, gnr_ttc: 1.6, fod_ttc: 1.5 })[0].lignes[0].produit, 'fod');
+  ch[0].lignes[0].produit = 'kerosene';
+  assert.match(T.verifierChantiers(ch).join(' '), /produit GNR, FOD ou gazole/);
+  assert.ok(T.CHANTIERS_DEFAUT.every(c => c.lignes.every(l => l.produit === (l.base === 'PGOD' ? 'gazole' : 'gnr'))));
+});
