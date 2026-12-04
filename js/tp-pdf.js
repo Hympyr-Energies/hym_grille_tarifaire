@@ -145,7 +145,7 @@
         if (l.ht_m3 === null || l.ht_m3 === undefined) {
           font('semibold', 7, K.gris); doc.text('SUR DEMANDE', cx[3] - 5, yy + rh / 2 + 1, { align: 'right', charSpace: .3 });
         } else {
-          font('bold', 9.4, K.deep); doc.text(prix(l.ht_m3), cx[3] - 5, yy + rh / 2 + 1.2, { align: 'right' });
+          pastillePrix(P, l, cx[2] + 3, cx[3] - 3, yy, rh, prix(l.ht_m3), 9.2);
           if (prev[l.id] !== undefined && prev[l.id] !== null) pastille(cx[4] - 5, yy + (rh - 5.2) / 2, TP.arr(conv(l.ht_m3 - prev[l.id]), dec), dec);
         }
       });
@@ -153,6 +153,18 @@
     });
     piedDePage(P, ' · réservé aux équipes Hympyr Energies : ne pas transmettre la grille complète à un client', `Source du barème : ministère de la Transition écologique (DGEC) · Hympyr Energies · semaine ${g.semaine}`, true);
     return sortie(doc, nomFichier('grille_chantiers', g));
+  }
+
+  /* Prix dans une pastille à la couleur du produit (GNR orange, FOD rouge, gazole jaune ; neutre pour un prix saisi).
+     Largeur de la colonne, hauteur au plus juste, centrée dans la ligne : deux pastilles ne se touchent jamais. */
+  function pastillePrix(P, ligne, x1, x2, y, rh, texte, taille) {
+    const { doc, font, fill, K, teinte } = P;
+    const c = TP.COULEUR_PRODUIT[TP.produitDeLigne(ligne)];
+    const h = Math.min(5.6, rh - 1.4), py = y + (rh - h) / 2;
+    fill(c ? c.fond : teinte(K.deep, .1));
+    doc.roundedRect(x1, py, x2 - x1, h, h / 2, h / 2, 'F');
+    font('bold', Math.min(taille, h * 1.75), c ? c.texte : K.deep);
+    doc.text(texte, (x1 + x2) / 2, py + h / 2 + Math.min(taille, h * 1.75) * .125, { align: 'center' });
   }
 
   /* ---------- SMDEA ---------- */
@@ -202,7 +214,7 @@
       doc.text(txt(TP.format(conv(+c.bareme_ht_l), dec)), cx[5] - 3.5, mid, { align: 'right' });
       font('semibold', 7.6, +l.ajust < 0 ? K.action : '#8A5A00');
       doc.text(txt(TP.signe(conv(+l.ajust), m3 ? 2 : 3)), cx[6] - 3.5, mid, { align: 'right' });
-      font('bold', 8.8, K.deep); doc.text(txt(TP.format(conv(+c.net_ht_l), dec)), cx[7] - 3.5, mid, { align: 'right' });
+      pastillePrix(P, l, cx[6] + 2.5, cx[7] - 2.5, yy, rh, txt(TP.format(conv(+c.net_ht_l), dec)), 8.6);
       font('normal', 7.4, K.graphite); doc.text(txt(l.delai), cx[7] + 3.5, mid);
     });
     y += lots.length * (rh + .8) + 3;

@@ -47,6 +47,8 @@ const UNITE = { m3: { lib: '€ HT / m³', court: '/ m³' }, l: { lib: '€ HT /
 const prixM3 = v => v === null || v === undefined ? null : ST.unite === 'm3' ? TP.format(v, 2) + ' €' : TP.format(v / 1000, 5) + ' €';
 const prixL = v => v === null || v === undefined ? null : ST.unite === 'l' ? TP.format(v, 5) + ' €' : TP.format(v * 1000, 2) + ' €';
 const ajustL = v => ST.unite === 'l' ? TP.signe(v, 3) + ' €' : TP.signe(v * 1000, 2) + ' €';
+/* Prix dans une pastille à la couleur du produit (GNR orange, FOD rouge, gazole jaune ; neutre si prix saisi) */
+const pastillePrix = (texte, ligne) => `<span class="pp ${TP.produitDeLigne(ligne) || 'neutre'}">${texte}</span>`;
 function deltaTP(x) { // x en € par m³
   if (x === null || x === undefined) return '';
   const v = ST.unite === 'm3' ? TP.arrondi(x) : TP.arr(x / 1000, 5);
@@ -153,7 +155,7 @@ function tableChantiers(lignes, { avant = null, modeCalcul = true, manquant = '�
     ${lignes.map(c => `<tbody class="grp">${c.lignes.map((l, i) => `<tr>
       ${i === 0 ? `<td class="ch" rowspan="${c.lignes.length}">${esc(c.nom)}</td>` : ''}
       <td class="pal">${l.palier ? esc(l.palier) : '<span class="muted">—</span>'}</td>
-      <td class="r ttc">${l.ht_m3 === null ? `<span class="chip ${l.base === 'MANUEL' ? 'warn' : 'wait'}">${l.base === 'MANUEL' ? manquant : '—'}</span>` : prixM3(l.ht_m3) + (prev[l.id] !== undefined && prev[l.id] !== null ? deltaTP(l.ht_m3 - prev[l.id]) : '')}</td>
+      <td class="r ttc prixp">${l.ht_m3 === null ? `<span class="chip ${l.base === 'MANUEL' ? 'warn' : 'wait'}">${l.base === 'MANUEL' ? manquant : '—'}</span>` : pastillePrix(prixM3(l.ht_m3), l) + (prev[l.id] !== undefined && prev[l.id] !== null ? deltaTP(l.ht_m3 - prev[l.id]) : '')}</td>
       ${modeCalcul ? `<td class="mc">${esc(decrireLigne(l))}</td>` : ''}</tr>`).join('')}</tbody>`).join('')}
   </table></div>`;
 }
@@ -182,7 +184,7 @@ function tableSmdea(lots, lundi) {
       <td class="r">${TP.format(l.qmin, 0)} L</td><td class="r">${TP.format(l.qmax, 0)} L</td>
       <td class="r">${l.bareme === null ? '—' : prixL(l.bareme)}</td>
       <td class="r ${l.ajust < 0 ? 'neg' : 'pos'}">${ajustL(l.ajust)}</td>
-      <td class="r ttc">${l.net === null ? '—' : prixL(l.net)}</td>
+      <td class="r ttc prixp">${l.net === null ? '—' : pastillePrix(prixL(l.net), l)}</td>
       <td>${esc(l.delai)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function panneauSmdea(g) {
