@@ -51,8 +51,8 @@ const S = {
   chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc'), periode: store.get('gt-chart-periode', '3m'), famille: store.get('gt-chart-famille', 'fioul') },
   archAnnee: 'tout', archDate: null, histFiltre: 'tout'
 };
-const TABS = [['grille', 'Grille', 'table'], ['donnees', 'Données', 'chart'], ['archives', 'Archives', 'archive'], ['calcul', 'Mode de calcul', 'sliders'], ['historique', 'Historique', 'clock']];
-const TABS_MOBILE = ['donnees', 'archives', 'grille', 'calcul', 'historique']; // fonction principale au centre
+const TABS = [['grille', 'Grille', 'table'], ['tp', 'Chantiers TP', 'cone'], ['donnees', 'Données', 'chart'], ['archives', 'Archives', 'archive'], ['calcul', 'Mode de calcul', 'sliders'], ['historique', 'Historique', 'clock']];
+const TABS_MOBILE = ['donnees', 'archives', 'grille', 'tp', 'calcul', 'historique']; // fonction principale au centre
 const courante = () => S.grilles[0] || null;
 const precedente = () => S.grilles[1] || null;
 /* Ordre des grilles : 1 = en vigueur, 2 = précédente (base des variations), puis le reste.
@@ -128,7 +128,7 @@ function renderNav() {
   setupInd(t); setupGlide(t); requestAnimationFrame(() => place(t._ind, $('button.on', t), true));
   t.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
   const bb = $('#bottombar');
-  bb.innerHTML = TABS_MOBILE.map((k, n) => { const [, l, i] = TABS.find(x => x[0] === k); return `<button type="button" class="bb ${n === 2 ? 'main' : ''} ${k === S.tab ? 'on' : ''}" data-tab="${k}">${ic(i)}<span>${k === 'calcul' ? 'Calcul' : l}</span></button>`; }).join('');
+  bb.innerHTML = TABS_MOBILE.map((k, n) => { const [, l, i] = TABS.find(x => x[0] === k); return `<button type="button" class="bb ${n === 2 ? 'main' : ''} ${k === S.tab ? 'on' : ''}" data-tab="${k}">${ic(i)}<span>${k === 'calcul' ? 'Calcul' : k === 'tp' ? 'Chantiers' : l}</span></button>`; }).join('');
   bb.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
 }
 function syncNav() {
@@ -156,6 +156,7 @@ async function go(tab, { instant } = {}) {
 $$('[data-tab-link]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tabLink); });
 function renderTab(tab) {
   if (tab === 'grille') { if (S.enregistrement) { S.nouvelle = false; S.enregistrement = null; } renderGrille(); } // revenir sur l'onglet après un enregistrement montre la grille en vigueur
+  else if (tab === 'tp') renderTP();
   else if (tab === 'donnees') renderDonnees();
   else if (tab === 'archives') renderArchives();
   else if (tab === 'calcul') renderCalcul();
@@ -822,7 +823,7 @@ $('#calcEnregistrer').onclick = async () => {
 /* =====================================================================
    ONGLET HISTORIQUE
    ===================================================================== */
-const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['formules', 'Mode de calcul'], ['acces', 'Accès'], ['envoi', 'E-mails']];
+const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['tp', 'Chantiers TP'], ['formules', 'Mode de calcul'], ['acces', 'Accès'], ['envoi', 'E-mails']];
 function renderHistorique() {
   seg($('#histFiltre'), HIST_F, S.histFiltre, k => { S.histFiltre = k; listeHistorique(true); });
   listeHistorique(false);
@@ -873,12 +874,12 @@ function decrireJournal(e) {
       return d.statut === 'envoye'
         ? { t: d.motif === 'modification' ? 'Rectificatif envoyé par e-mail' : 'Grille envoyée par e-mail', i: 'mail', c: '', p: d.nb ? `Grille n° ${d.grille_id} · de ${d.de} à ${d.nb} personnes : ${(d.destinataires || []).join(', ')}` : `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`, l: [] }
         : { t: 'Échec de l\'envoi de l\'e-mail', i: 'alert', c: 'err', p: d.erreur || '', l: [] };
-    default: return { t: e.action, i: 'clock', c: '', p: '', l: [] };
+    default: return (typeof decrireJournalTP === 'function' && decrireJournalTP(e)) || { t: e.action, i: 'clock', c: '', p: '', l: [] };
   }
 }
 function listeHistorique(anim) {
   const box = $('#histList');
-  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
+  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
   const l = S.journal.filter(fl);
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
   box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);
@@ -949,6 +950,7 @@ async function chargerTout() {
   ]);
   if (p.error || g.error) throw p.error || g.error;
   S.params = p.data; S.grilles = g.data || []; S.journal = j.data || []; trier();
+  try { await chargerTP(); } catch (e) { ST.absent = true; } // module Chantiers TP : absent tant que le script 24 n'est pas exécuté
 }
 async function chargerJournal() {
   const j = await sb.from('gt_journal').select('*').order('le', { ascending: false }).limit(500);
@@ -977,7 +979,7 @@ async function entrer(session) {
   S.role = role; S.admin = role === 'admin';
   chargerDestinataires();
   try { await chargerTout(); }
-  catch (e) { porte('Chargement impossible', 'Les données de la grille n\'ont pas pu être lues. Vérifiez votre connexion puis rechargez la page.', location.href); return; }
+  catch (e) { console.error(e); porte('Chargement impossible', 'Les données de la grille n\'ont pas pu être lues. Vérifiez votre connexion puis rechargez la page.', location.href); return; }
   const { data: moi } = await sb.rpc('portail_moi').then(r => r, () => ({ data: null }));
   const m = Array.isArray(moi) ? moi[0] : moi;
   $('#whoName').textContent = (m && m.nom) || S.email; $('#whoRole').textContent = ROLE_L[S.role] || S.role;
@@ -993,7 +995,8 @@ async function entrer(session) {
   stagger($('#v-' + S.tab));
   if (window.HYM_NOM_OUTIL) $$('[data-nom-outil]').forEach(x => x.textContent = HYM_NOM_OUTIL());
 }
-(async function boot() {
+/* Démarrage après le chargement de tous les scripts de la page (js/tp.js est chargé après ce fichier). */
+async function boot() {
   syncTheme();
   $('#gateLogo').src = root.dataset.theme === 'dark' ? 'assets/hympyr-energies-clair.svg' : 'assets/hympyr-energies-fonce.svg';
   // Ancien lien « mot de passe oublié » arrivé ici : le nouveau mot de passe se choisit au portail.
@@ -1004,4 +1007,5 @@ async function entrer(session) {
   const { data } = await sb.auth.getSession();
   if (!data.session) { if (!allerAuPortail()) porte('Connexion requise', 'Connectez-vous au portail Hympyr : vous reviendrez ici automatiquement.', versPortail({ retour: location.href, outil: OUTIL })); return; }
   await entrer(data.session);
-})();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

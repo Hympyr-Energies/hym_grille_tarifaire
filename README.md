@@ -8,6 +8,7 @@ Adresse : https://hympyr-energies.github.io/hym_grille_tarifaire/ · accès par 
 | Onglet | Contenu |
 | --- | --- |
 | Grille | Grille en vigueur par produit, filtrable par clientèle (particuliers, professionnels TP, professionnels agricoles), écart avec la grille précédente, export PDF, envoi par e-mail à l'équipe. Les administrateurs créent une nouvelle grille en saisissant PRFOD TTC et PRGNR TTC (virgule ou point, prix de la grille en vigueur rappelés sous les champs), le montant TICPE et la période, et peuvent modifier ou supprimer une grille. |
+| Chantiers TP | Grille chantiers de la semaine (chantier, palier, prix HT, écart avec la semaine précédente) et tableau SMDEA (lots de l'accord-cadre), en € par m³ ou par litre, avec PDF au gabarit Hympyr Energies. Les trois barèmes DIREM (GNR, FOD, gazole) affichés en tête. « Nouvelle semaine » lit automatiquement le barème sur le site du ministère (saisie manuelle si la lecture échoue), puis l'administrateur complète les prix saisis à la main et enregistre. Les administrateurs ajoutent, renomment, suppriment ou réordonnent les chantiers et leurs paliers, choisissent la base (PGNRD, PGOD, PFODD ou prix saisi) et le montant ajouté, et modifient les lots SMDEA. Voir plus bas. |
 | Données | Courbe en escalier des prix par produit, palier et HT/TTC, sur 1 semaine, 1 mois, 3 mois, 6 mois, 1 an ou tout l'historique. Lecture de la période par produit (variation, plus bas, plus haut, position du prix actuel). Variations du prix de référence (PRFOD ou PRGNR) d'une grille à l'autre, avec hausses, baisses, plus fortes variations et solde ; les administrateurs voient en plus les allers-retours inhabituels, signe probable d'une erreur de saisie. Si deux grilles commencent le même jour, la plus récemment enregistrée est retenue. |
 | Archives | Recherche par date : la grille applicable un jour donné (celle dont la période commence le plus tard sans dépasser ce jour), avec ses prix de référence, sa fiche et son PDF ; si sa période était terminée ou si d'autres grilles couvrent aussi ce jour, l'outil le signale. Toutes les grilles enregistrées, avec PDF. Ordre de référence : 1 = grille en vigueur, 2 = grille précédente (base des variations). Automatique par défaut (période la plus récente) ; un administrateur peut les choisir par glisser-déposer ou dans une liste, pour tous les utilisateurs. Une nouvelle grille remet l'ordre en automatique. Les administrateurs peuvent aussi modifier ou supprimer une grille. |
 | Mode de calcul | Pour chaque ligne : ligne de départ + montant ajouté (+ TICPE) ou « Demande à décideur ». Modifiable par les administrateurs, s'applique à la grille suivante. |
@@ -21,6 +22,26 @@ Adresse : https://hympyr-energies.github.io/hym_grille_tarifaire/ · accès par 
 - Au-delà de 3 m³, ainsi que Gasoil (code 2) et Gasoil efficient (code 2E) : « Demande à décideur ».
 - Une grille modifiée est recalculée avec le mode de calcul et la TVA de son propre enregistrement, jamais avec le mode de calcul actuel.
 - Le calcul qui fait foi est celui de la base (`gt_calculer`), `js/calcul.js` sert à l'aperçu en direct. Les deux sont testés sur les mêmes valeurs.
+
+## Grille chantiers TP et SMDEA
+
+Demandé par Quentin le 04/12/2026.
+
+**Barème DIREM** : prix moyens hebdomadaires TTC du gazole, du GNR et du fioul domestique publiés chaque lundi (prix du vendredi précédent) par le ministère de la Transition écologique, fichier « Prix HTT et TTC depuis janvier 2020 » de https://www.ecologie.gouv.fr/politiques-publiques/prix-produits-petroliers (Licence Ouverte Etalab 2.0 : réutilisation libre avec mention de la source, faite dans l'outil et les PDF).
+
+**Calcul** (base : `gt_tp_calculer`, aperçu : `js/tp-calcul.js`, testés sur les mêmes valeurs)
+- Barème HT par litre = TTC ÷ 1,2, cinq décimales (2,3283 € TTC donne 1,94025 € HT, comme le bordereau SMDEA).
+- PGNRD, PGOD, PFODD = barèmes GNR, gazole, fioul domestique HT en € par m³ (barème HT par litre × 1 000).
+- Chantier : prix HT en € par m³ = base + montant ajouté (ex. Eiffage Saint-Béat = PGNRD + 60). « Prix saisi » : montant entré chaque semaine (pré-rempli avec la semaine précédente) ; vide = « Sur demande ».
+- SMDEA : prix net HT par litre = barème HT par litre (gazole pour les lots GO, GNR pour les lots GNR) + majoration ou remise en euros par litre. Affichage au litre ou au m³.
+- Une semaine enregistrée garde la liste de chantiers et les lots de son enregistrement ; à la modification, une case permet d'appliquer la liste actuelle.
+
+**Récupération automatique** : fonction Edge `gt-direm` (lecture seule, aucun secret). Elle lit la page du ministère pour trouver le fichier, le télécharge, repère les colonnes TTC par leur libellé (`analyse.mjs`, testé sur plusieurs dispositions) et refuse de répondre en cas de doute. L'outil passe alors en saisie manuelle, avec le lien vers la source. Rien n'est enregistré sans validation d'un administrateur.
+
+**Mise en service (une fois)**
+1. Supabase > SQL Editor : exécuter `supabase/sql/24_grille_chantiers_tp.sql` (après le 23). La dernière requête doit afficher 11 chantiers, 17 lignes, 12 lots et 1.93025.
+2. Supabase > Edge Functions : créer `gt-direm` avec les deux fichiers `supabase/functions/gt-direm/index.ts` et `analyse.mjs` (vérification JWT laissée active).
+3. Test : Chantiers TP > Nouvelle semaine. Si la lecture échoue, le message donne la raison et le début du fichier reçu (diagnostic dans la réponse) : saisir les trois prix à la main.
 
 ## Droits
 
@@ -40,7 +61,11 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `supabase/sql/14_grille_ordre.sql` | Choix manuel de la grille en vigueur et de la grille précédente (à exécuter après le 13) |
 | `supabase/sql/23_grille_envoi_interne.sql` | Liste des destinataires de l'envoi par e-mail, calculée par la base (à exécuter après le 14) |
 | `supabase/functions/gt-envoi` | Envoi du PDF par e-mail aux équipes, par Microsoft 365 depuis appro@hympyr.fr (voir plus bas) |
-| `tests/` | `node --test tests/calcul.test.mjs` |
+| `js/tp-calcul.js` | Chantiers TP et SMDEA : configuration d'origine, calcul, contrôles, semaines ISO (aucune dépendance) |
+| `js/tp.js`, `js/tp-pdf.js` | Onglet Chantiers TP et ses deux PDF (grille chantiers interne, bordereau SMDEA) |
+| `supabase/sql/24_grille_chantiers_tp.sql` | Chantiers TP : tables, calcul, droits, historique (à exécuter après le 23) |
+| `supabase/functions/gt-direm` | Lecture automatique du barème DIREM sur le site du ministère |
+| `tests/` | `node --test tests/*.mjs` |
 
 Aucun build. Bibliothèques chargées depuis un CDN : supabase-js 2.45.4, Chart.js 4.4.1, jsPDF 2.5.1 (à la demande), police Poppins.
 

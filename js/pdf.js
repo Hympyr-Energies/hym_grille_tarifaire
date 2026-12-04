@@ -269,5 +269,7 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
-  window.GT_PDF = { generer, telecharger, TITRE };
+  /* Outils partagés avec l'export de la grille chantiers TP (js/tp-pdf.js) : même charte, mêmes polices, même logo */
+  const outils = { charger: () => charger(JSPDF), police, logo, rgb, teinte, clair, txt, K, W, H, M };
+  window.GT_PDF = { generer, telecharger, TITRE, outils };
 })();
