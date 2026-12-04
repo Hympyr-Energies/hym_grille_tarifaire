@@ -516,3 +516,9 @@ table.ed-smdea td.res{font-weight:700;color:var(--head)}
   table.tp:not(.smdea) td,table.tp:not(.smdea) th{padding-left:10px;padding-right:10px;white-space:normal}
   table.tp td.ttc{white-space:nowrap}
 }
+
+.envoi-com{margin-top:12px;max-width:72ch}
+.envoi-com-f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.envoi-com-f .opt{font-weight:400;color:var(--muted)}
+.envoi-com-f textarea{font-family:inherit;min-height:104px;padding:12px 14px;resize:vertical;font-weight:400;line-height:1.55;font-size:14px}
+.envoi-com-f .hint{font-weight:400}

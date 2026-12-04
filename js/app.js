@@ -336,7 +336,8 @@ function renderNouvelle() {
     <div class="head glass" data-st style="padding:24px 32px">
       <div class="txt"><span class="label">Étape 3 · Vérifier et enregistrer</span><h2 style="margin-top:6px">Aperçu de la grille</h2>
         <p>${ctx.g ? 'Les écarts affichés sont calculés par rapport à la grille précédente.' : 'L\'enregistrement archive la grille, qui devient la grille en vigueur pour tous les utilisateurs de l\'outil.'}</p>
-        <label class="envoi-case"><input type="checkbox" id="nEnvoi" ${d.envoyer ? 'checked' : ''}><span><b>${ctx.g ? 'Envoyer un rectificatif par e-mail' : 'Envoyer la grille par e-mail à l\'équipe'}</b> <span id="nEnvoiNb">${libDest()}</span></span></label></div>
+        <label class="envoi-case"><input type="checkbox" id="nEnvoi" ${d.envoyer ? 'checked' : ''}><span><b>${ctx.g ? 'Envoyer un rectificatif par e-mail' : 'Envoyer la grille par e-mail à l\'équipe'}</b> <span id="nEnvoiNb">${libDest()}</span></span></label>
+        <div class="envoi-com" id="nComBox" ${d.envoyer ? '' : 'hidden'}>${champCommentaire('nCom', d.commentaire || '')}</div></div>
       <div class="btn-row"><button class="btn ghost mag" data-act="annuler-nouvelle">Annuler</button><button class="btn lg mag" id="nSave" disabled>${ic('check')}${ctx.g ? 'Enregistrer les modifications' : 'Enregistrer la grille tarifaire'}</button></div>
     </div>
     <div id="nApercu"></div>`;
@@ -346,7 +347,8 @@ function renderNouvelle() {
   $$('[data-reprendre]', box).forEach(b => b.onclick = e => { e.preventDefault(); const k = b.dataset.reprendre, v = montantSaisie(cmp[k]), id = k === 'prfod_ttc' ? 'nPrfod' : 'nPrgnr';
     S.draft[k === 'prfod_ttc' ? 'prfod' : 'prgnr'] = v; $('#' + id).value = v; majApercu(); $('#' + id).focus(); });
   $('#nSave').onclick = enregistrerGrille;
-  $('#nEnvoi').onchange = e => { S.draft.envoyer = e.target.checked; };
+  $('#nEnvoi').onchange = e => { S.draft.envoyer = e.target.checked; montrerCommentaire($('#nComBox'), e.target.checked); };
+  lierCommentaire('nCom', v => { S.draft.commentaire = v; });
   majApercu();
   setTimeout(() => $('#nPrfod') && $('#nPrfod').focus({ preventScroll: true }), RM ? 0 : 500);
 }
@@ -377,9 +379,10 @@ async function enregistrerGrille() {
   else { S.grilles.unshift(g); if (S.params) { S.params.grille_en_vigueur_id = null; S.params.grille_precedente_id = null; } } // la base remet l'ordre en automatique
   trier();
   const envoyer = !!S.draft.envoyer;
-  S.enregistrement = { g, modif: !!id, envoi: envoyer ? 'cours' : null };
+  const commentaire = (S.draft.commentaire || '').trim();
+  S.enregistrement = { g, modif: !!id, envoi: envoyer ? 'cours' : null, commentaire };
   await transitionGrille();
-  if (envoyer) await envoyerGrille(g, id ? 'modification' : 'nouvelle');
+  if (envoyer) await envoyerGrille(g, id ? 'modification' : 'nouvelle', commentaire);
   else chargerJournal();
 }
 
@@ -394,7 +397,23 @@ async function chargerDestinataires() {
   S.dest = error ? null : (data || []);
   const el = $('#nEnvoiNb'); if (el) el.textContent = libDest();
 }
-async function envoyerGrille(g, motif) {
+/* Commentaire de la direction : texte simple, 1 000 caractères au plus, affiché en encadré en haut de l'e-mail.
+   La variation fioul / GNR par rapport à la grille de comparaison (celle du PDF) est ajoutée par la fonction. */
+const COM_MAX = 1000;
+const champCommentaire = (id, val) => `<label class="field envoi-com-f"><span>Commentaire de la direction <span class="opt">· facultatif</span></span>
+  <textarea class="in" id="${id}" maxlength="${COM_MAX}" rows="4" placeholder="Tendance du marché, conseil aux commerciaux, information pratique… Laissé vide, l'e-mail ne contient que la grille et la variation des prix.">${esc(val)}</textarea>
+  <span class="hint"><span id="${id}N">${val.length}</span> / ${COM_MAX} · la variation fioul et GNR par rapport à la grille précédente est ajoutée automatiquement.</span></label>`;
+function lierCommentaire(id, surSaisie) {
+  const t = $('#' + id); if (!t) return;
+  t.addEventListener('input', () => { $('#' + id + 'N').textContent = t.value.length; if (surSaisie) surSaisie(t.value); });
+}
+function montrerCommentaire(box, oui) {
+  if (!box) return;
+  if (!oui) { box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: RM ? 0 : 180, easing: EASE }).done.then(() => { box.hidden = true; }); return; }
+  box.hidden = false;
+  box.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 0 : 320, easing: EASE });
+}
+async function envoyerGrille(g, motif, commentaire = '') {
   const maj = etat => { if (S.enregistrement && S.enregistrement.g.id === g.id) { S.enregistrement.envoi = etat; const z = $('#envoiEtat'); if (z) z.outerHTML = etatEnvoiHTML(); } };
   maj('cours');
   let res = { ok: false, message: 'Envoi impossible. Vérifiez votre connexion puis réessayez.' };
@@ -406,12 +425,12 @@ async function envoyerGrille(g, motif) {
     const r = await fetch(SB_URL + '/functions/v1/gt-envoi', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
-      body: JSON.stringify({ grille_id: g.id, pdf: pdf.base64, nom_fichier: pdf.nom, motif })
+      body: JSON.stringify({ grille_id: g.id, pdf: pdf.base64, nom_fichier: pdf.nom, motif, precedente_id: (precedenteDe(g) || {}).id || null, commentaire: String(commentaire || '').slice(0, COM_MAX) })
     });
     res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-envoi absente).' : `Erreur ${r.status}.` }));
   } catch (e) { if (e && /PDF/.test(e.message)) res.message = e.message; }
   const x = S.grilles.find(y => y.id === g.id);
-  if (x) { x.envoi_statut = res.ok ? 'envoye' : 'echec'; x.envoi_le = new Date().toISOString(); x.envoi_detail = res.ok ? `À ${res.nb} personnes` : res.message; }
+  if (x) { x.envoi_statut = res.ok ? 'envoye' : 'echec'; x.envoi_le = new Date().toISOString(); x.envoi_detail = res.ok ? `À ${res.nb} personnes` : res.message; if (res.ok) x.envoi_commentaire = String(commentaire || '').trim() || null; }
   maj(res.ok ? { ok: true, nb: res.nb } : { ok: false, message: res.message });
   if (res.ok) toast(`Grille envoyée par e-mail à ${res.nb} personnes`, 'send');
   else toast(res.message || 'L\'e-mail n\'est pas parti', 'alert');
@@ -425,6 +444,8 @@ function demanderEnvoi(g) {
   $('#eTexte').textContent = `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)}.${g.modifie_le ? ' Elle a été modifiée : l\'e-mail sera présenté comme un rectificatif.' : ''}${g.envoi_statut === 'envoye' ? ` Déjà envoyée le ${dateHeure(g.envoi_le).j}.` : ''}`;
   $('#eDest').textContent = S.dest ? `${S.dest.length} destinataire${S.dest.length > 1 ? 's' : ''} : ${S.dest.map(d => d.email).join(', ')}` : 'Destinataires : les collaborateurs actifs ayant accès à l\'outil.';
   $('#eOk').dataset.id = g.id;
+  $('#eComBox').innerHTML = champCommentaire('eCom', g.envoi_commentaire || '');
+  lierCommentaire('eCom');
   ouvrir($('#envoiOverlay'));
 }
 function etatEnvoiHTML() {
@@ -872,7 +893,7 @@ function decrireJournal(e) {
       return { t: 'Accès retiré', i: 'key', c: 'acces', p: `${d.email || 'Compte supprimé'} · était ${roleL(d.role_avant)}`, l: [] };
     case 'envoi_email':
       return d.statut === 'envoye'
-        ? { t: d.motif === 'modification' ? 'Rectificatif envoyé par e-mail' : 'Grille envoyée par e-mail', i: 'mail', c: '', p: d.nb ? `Grille n° ${d.grille_id} · de ${d.de} à ${d.nb} personnes : ${(d.destinataires || []).join(', ')}` : `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`, l: [] }
+        ? { t: d.motif === 'modification' ? 'Rectificatif envoyé par e-mail' : 'Grille envoyée par e-mail', i: 'mail', c: '', p: (d.nb ? `Grille n° ${d.grille_id} · de ${d.de} à ${d.nb} personnes : ${(d.destinataires || []).join(', ')}` : `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`) + (d.commentaire ? ` · Commentaire : « ${d.commentaire.length > 220 ? d.commentaire.slice(0, 220) + '…' : d.commentaire} »` : ''), l: [] }
         : { t: 'Échec de l\'envoi de l\'e-mail', i: 'alert', c: 'err', p: d.erreur || '', l: [] };
     default: return (typeof decrireJournalTP === 'function' && decrireJournalTP(e)) || { t: e.action, i: 'clock', c: '', p: '', l: [] };
   }
@@ -904,8 +925,12 @@ document.addEventListener('click', async e => {
     case 'supprimer': if (g) demanderSuppression(g); break;
     case 'envoyer': if (g) demanderEnvoi(g); break;
     case 'envoyer-confirme': if (!g) break;
-      b.disabled = true; await fermer($('#envoiOverlay'));
-      await envoyerGrille(g, g.modifie_le ? 'modification' : 'renvoi'); b.disabled = false; break;
+      { // depuis la fenêtre d'envoi : son champ ; depuis « Réessayer » : le commentaire saisi à l'enregistrement
+        const com = b.id === 'eOk' ? ($('#eCom') ? $('#eCom').value : '') : ((S.enregistrement && S.enregistrement.commentaire) || '');
+        const motif = b.id === 'eOk' ? (g.modifie_le ? 'modification' : 'renvoi') : (S.enregistrement && S.enregistrement.modif ? 'modification' : 'nouvelle');
+        b.disabled = true; await fermer($('#envoiOverlay'));
+        await envoyerGrille(g, motif, com); b.disabled = false; }
+      break;
     case 'pdf': if (!g) break;
       b.disabled = true;
       try { GT_PDF.telecharger(await GT_PDF.generer(g, precedenteDe(g))); }
