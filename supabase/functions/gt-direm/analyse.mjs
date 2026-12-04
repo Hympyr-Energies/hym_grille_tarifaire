@@ -23,8 +23,9 @@ export function produitDe(libelle) {
   return null;
 }
 /* Taxes désignées par un libellé : "ttc", "htt" ou null. « Hors toutes taxes » est testé avant « toutes taxes ». */
+// Le fichier réel écrit « H.T.T. » et « T.T.C. » : les points sont retirés avant la recherche. « H.T.V.A. » ne correspond à rien.
 export function taxeDe(libelle) {
-  const s = sansAccent(libelle);
+  const s = sansAccent(libelle).replace(/\./g, "");
   if (/\bhtt\b|hors toutes taxes|hors taxes?\b|\bht\b/.test(s)) return "htt";
   if (/\bttc\b|toutes taxes comprises/.test(s)) return "ttc";
   return null;
@@ -89,6 +90,15 @@ function lireFeuille(nom, lignes) {
   }
   if (colDate < 0 || maxDates < 2) return obs;
   const premiere = lignes.findIndex((l) => l && dateDe(l[colDate]));
+  // Fin du tableau hebdomadaire : le fichier réel enchaîne, sous une ligne « MOYENNES MENSUELLES », des moyennes
+  // datées du 1er du mois puis des moyennes annuelles. Le premier texte qui n'est pas une date dans la colonne
+  // des dates clôt les données : les moyennes ne sont jamais lues comme un relevé.
+  let fin = lignes.length;
+  for (let r = premiere; r < lignes.length; r++) {
+    const v = lignes[r] ? lignes[r][colDate] : null;
+    if (typeof v === "string" && v.trim() && !dateDe(v)) { fin = r; break; }
+  }
+  lignes = lignes.slice(0, fin);
 
   // Forme 1 : une ligne par produit (une colonne contient les noms de produits dans les lignes de données)
   let colProduit = -1;
@@ -159,13 +169,23 @@ export function analyser(feuilles) {
   const obs = feuilles.flatMap((f) => lireFeuille(f.nom, f.lignes || []));
   const diagnostic = { feuilles: feuilles.map((f) => ({ nom: f.nom, lignes: (f.lignes || []).length, debut: (f.lignes || []).slice(0, 6) })), observations: obs.length };
   const PRODUITS = ["gazole", "gnr", "fod"];
-  // pour chaque produit et chaque taxe : une seule colonne retenue (la première rencontrée), sinon ambiguïté
-  const parCle = new Map();
+  // pour chaque produit et chaque taxe : une seule colonne retenue. Le fioul domestique est publié pour plusieurs
+  // tranches de livraison (2 000 à 4 999 l, plus de 27 000 l) : la tranche 2 000 à 4 999 l, référence du barème, passe
+  // en premier. Sinon, la première colonne rencontrée.
+  const sources = new Map();
   for (const o of obs) {
     const k = `${o.produit}|${o.taxe}`;
-    if (!parCle.has(k)) parCle.set(k, { source: o.source, points: new Map() });
-    const e = parCle.get(k);
-    if (e.source === o.source && !e.points.has(o.date)) e.points.set(o.date, o.valeur);
+    if (!sources.has(k)) sources.set(k, new Map());
+    const parSource = sources.get(k);
+    if (!parSource.has(o.source)) parSource.set(o.source, new Map());
+    const pts = parSource.get(o.source);
+    if (!pts.has(o.date)) pts.set(o.date, o.valeur);
+  }
+  const prefere = (k, src) => (k.startsWith("fod|") && /2 ?000 a 4 ?999/.test(sansAccent(src)) ? 0 : 1);
+  const parCle = new Map();
+  for (const [k, parSource] of sources) {
+    const [source, points] = [...parSource].sort((a, b) => prefere(k, a[0]) - prefere(k, b[0]))[0];
+    parCle.set(k, { source, points });
   }
   const manquants = PRODUITS.filter((p) => !parCle.has(`${p}|ttc`));
   if (manquants.length) {
