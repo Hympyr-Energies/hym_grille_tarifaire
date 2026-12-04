@@ -75,3 +75,40 @@ test('refuse de deviner : taxe inconnue, produit manquant, colonnes inversées',
   const inverse = [['Date', 'Gazole TTC', 'GNR TTC', 'FOD TTC', 'Gazole HTT', 'GNR HTT', 'FOD HTT'], [d('2026-11-20'), 1, 1, 1, 2, 2, 2], [d('2026-11-27'), 1, 1, 1, 2, 2, 2]];
   assert.equal(analyser([{ nom: 'X', lignes: inverse }]).ok, false);
 });
+
+// Disposition réelle du fichier du ministère (relevée le 04/12/2026) : trois feuilles, libellés « H.T.T. » / « T.T.C. »
+// avec points, deux tranches de fioul domestique, puis des moyennes mensuelles datées du 1er du mois sous les relevés.
+test('disposition réelle : moyennes mensuelles ignorées, tranche FOD 2 000 à 4 999 l', () => {
+  const D = (j) => new Date(j + 'T00:00:00');
+  const fin = (n) => [[], [], [], [`MOYENNES ${n}`, null], [D('2026-11-01'), 9, 9, 9, 9], [], ['MOYENNES ANNUELLES'], ['2025', 9, 9]];
+  const feuilles = [
+    { nom: 'Carburants routiers', lignes: [
+      [null, 'PRIX DE VENTE H.T.T. (en euro par litre)', null, 'PRIX DE VENTE T.T.C. (en euro par litre)', null],
+      ['Date', 'Gazole', 'Super SP98', 'Gazole', 'Super SP98'],
+      [D('2026-11-20'), 1.1411, 1.0132, 2.0983, 2.0441],
+      [D('2026-11-27'), 1.0752, 0.9839, 2.0193, 2.0089],
+      ...fin('MENSUELLES')] },
+    { nom: 'Carburants non routiers', lignes: [
+      [null, 'PRIX DE VENTE H.T.T. (en euro par litre)', 'PRIX DE VENTE T.T.C. (en euro par litre)'],
+      ['Date', 'Gazole non routier (livraisons inférieures à 5 000 litres)', 'Gazole non routier (livraisons inférieures à 5 000 litres)'],
+      [D('2026-11-20'), 1.0286, 1.6758],
+      [D('2026-11-27'), 0.9963, 1.637],
+      ...fin('MENSUELLES')] },
+    { nom: 'Combustibles', lignes: [
+      [null, 'PRIX DE VENTE H.T.T.', null, null, 'PRIX DE VENTE T.T.C.', null, null, 'PRIX DE VENTE H.T.V.A.'],
+      ['Date', 'Fioul domestique (livraisons de plus de 27 000 l.) en euro par litre', 'Fioul domestique (livraisons de 2 000 à 4 999 l.) en euro par litre', 'Fioul lourd (teneur en soufre <= 1%) en euro par tonne',
+        'Fioul domestique (livraisons de plus de 27 000 l.) en euro par litre', 'Fioul domestique (livraisons de 2 000 à 4 999 l.) en euro par litre', 'Fioul lourd (teneur en soufre <= 1%) en euro par tonne', 'Fioul lourd'],
+      [D('2026-11-20'), 1.1035, 1.1864, 500, 1.5241, 1.6236, 640, 600],
+      [D('2026-11-27'), 1.0594, 1.1352, 500, 1.4712, 1.5622, 640, 600],
+      ...fin('MENSUELLES')] },
+  ];
+  const r = analyser(feuilles);
+  assert.equal(r.ok, true, r.raison);
+  assert.equal(r.releve_le, '2026-11-27');
+  assert.equal(r.lundi, '2026-11-30');
+  assert.deepEqual(r.ttc, { gazole: 2.0193, gnr: 1.637, fod: 1.5622 });
+  assert.deepEqual(r.htt, { gazole: 1.0752, gnr: 0.9963, fod: 1.1352 });
+  assert.equal(r.precedent.releve_le, '2026-11-20');
+  assert.match(r.colonnes.fod, /2 000 à 4 999/);
+  assert.equal(taxeDe('PRIX DE VENTE H.T.V.A.'), null);
+});
