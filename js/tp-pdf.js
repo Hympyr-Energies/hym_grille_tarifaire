@@ -121,7 +121,7 @@
 
     // tableau
     let y = by + bh + 5;
-    const x0 = M, wTot = W - 2 * M, cols = [{ t: 'CHANTIER', w: 92 }, { t: 'PALIER', w: 62 }, { t: `PRIX ${uLib.toUpperCase()}`, w: 58, r: true }, { t: prec ? `ÉCART VS SEMAINE ${prec.semaine}` : 'ÉCART', w: wTot - 92 - 62 - 58, r: true }];
+    const x0 = M, wTot = W - 2 * M, cols = [{ t: 'CHANTIER', w: 84 }, { t: 'PALIER', w: 50 }, { t: 'PRODUIT', w: 28 }, { t: `PRIX ${uLib.toUpperCase()}`, w: 58, r: true }, { t: prec ? `ÉCART VS SEMAINE ${prec.semaine}` : 'ÉCART', w: wTot - 84 - 50 - 28 - 58, r: true }];
     const cx = [x0]; cols.forEach((c, i) => cx.push(cx[i] + c.w));
     box(x0, y, wTot, 8, 2.6, K.deep);
     font('bold', 7.4, K.blanc);
@@ -142,17 +142,30 @@
         const yy = y + li * rh;
         if (li) { stroke(K.filet, .2); doc.line(cx[1] + 2, yy, x0 + wTot - 2, yy); }
         font('normal', 7.8, K.graphite); doc.text(txt(l.palier || '—'), cx[1] + 5, yy + rh / 2 + 1);
+        etiquetteProduit(P, l, cx[2] + 5, yy, rh);
         if (l.ht_m3 === null || l.ht_m3 === undefined) {
-          font('semibold', 7, K.gris); doc.text('SUR DEMANDE', cx[3] - 5, yy + rh / 2 + 1, { align: 'right', charSpace: .3 });
+          font('semibold', 7, K.gris); doc.text('SUR DEMANDE', cx[4] - 5, yy + rh / 2 + 1, { align: 'right', charSpace: .3 });
         } else {
-          pastillePrix(P, l, cx[2] + 3, cx[3] - 3, yy, rh, prix(l.ht_m3), 9.2);
-          if (prev[l.id] !== undefined && prev[l.id] !== null) pastille(cx[4] - 5, yy + (rh - 5.2) / 2, TP.arr(conv(l.ht_m3 - prev[l.id]), dec), dec);
+          pastillePrix(P, l, cx[3] + 3, cx[4] - 3, yy, rh, prix(l.ht_m3), 9.2);
+          if (prev[l.id] !== undefined && prev[l.id] !== null) pastille(cx[5] - 5, yy + (rh - 5.2) / 2, TP.arr(conv(l.ht_m3 - prev[l.id]), dec), dec);
         }
       });
       y += h + 1.2;
     });
     piedDePage(P, ' · réservé aux équipes Hympyr Energies : ne pas transmettre la grille complète à un client', `Source du barème : ministère de la Transition écologique (DGEC) · Hympyr Energies · semaine ${g.semaine}`, true);
     return sortie(doc, nomFichier('grille_chantiers', g));
+  }
+
+  /* Produit de la ligne : petite étiquette teintée (GNR, FOD, Gazole) */
+  const TEXTE_ETIQUETTE = { gnr: '#B85F0A', fod: '#A11F1F', gazole: '#7A5F00' };
+  function etiquetteProduit(P, ligne, x, y, rh) {
+    const { doc, font, fill, teinte } = P, k = TP.produitDeLigne(ligne);
+    if (!k) return;
+    const lib = TP.PRODUIT[k].nom.toUpperCase();
+    font('bold', 6.4, TEXTE_ETIQUETTE[k]);
+    const w = doc.getTextWidth(lib) + 5, h = Math.min(4.2, rh - 1.6), py = y + (rh - h) / 2;
+    fill(teinte(TP.COULEUR_PRODUIT[k].fond, .2)); doc.roundedRect(x, py, w, h, h / 2, h / 2, 'F');
+    doc.text(lib, x + 2.5, py + h / 2 + .8, { charSpace: .2 });
   }
 
   /* Prix dans une pastille à la couleur du produit (GNR orange, FOD rouge, gazole jaune ; neutre pour un prix saisi).

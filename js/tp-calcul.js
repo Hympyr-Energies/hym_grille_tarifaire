@@ -28,6 +28,11 @@
     { k: 'MANUEL', nom: 'Prix saisi chaque semaine', court: 'Saisi', produit: null }
   ];
   const BASE = Object.fromEntries(BASES.map(b => [b.k, b]));
+  /* Produit d'une ligne chantier : choisi par l'administrateur (colonne « Produit »), il donne la couleur du prix.
+     Sans choix, déduit de la base ; un prix saisi à la main est du GNR (précision de Quentin, 04/12/2026). */
+  const PRODUITS = [{ k: 'gnr', nom: 'GNR' }, { k: 'fod', nom: 'FOD' }, { k: 'gazole', nom: 'Gazole' }];
+  const PRODUIT = Object.fromEntries(PRODUITS.map(p => [p.k, p]));
+  const produitParDefaut = base => (BASE[base] && BASE[base].produit) || 'gnr';
   /* Les trois barèmes, dans l'ordre d'affichage demandé (GNR, FOD, gazole) */
   const BAREMES = [
     { k: 'gnr', base: 'PGNRD', nom: 'GNR', long: 'Gazole non routier', couleur: '#E07A12' },
@@ -38,7 +43,7 @@
 
   /* Grille chantiers par défaut (message de Quentin du 04/12/2026). Ajout en € par m³ HT. */
   let n = 0;
-  const L = (palier, base, ajout) => ({ id: 'l' + (++n), palier: palier || null, base, ajout: ajout || 0 });
+  const L = (palier, base, ajout) => ({ id: 'l' + (++n), palier: palier || null, base, produit: produitParDefaut(base), ajout: ajout || 0 });
   const CH = (id, nom, lignes) => ({ id, nom, lignes });
   const NGE = a => [L('< 500 L', 'PGNRD', a[0]), L('500 L – 1 500 L', 'PGNRD', a[1]), L('1 501 L – 5 000 L', 'PGNRD', a[2]), L('+ 5 000 L', 'PGNRD', a[3])];
   const CHANTIERS_DEFAUT = [
@@ -79,8 +84,8 @@
     fod: { fond: '#C62828', texte: '#FFFFFF' },
     gazole: { fond: '#E3B505', texte: '#1C1806' }
   };
-  /* Produit d'une ligne chantier (par sa base) ou d'un lot SMDEA (GO / GNR). null : prix saisi, produit inconnu. */
-  const produitDeLigne = l => l.base ? (BASE[l.base] ? BASE[l.base].produit : null) : (PRODUIT_SMDEA[l.produit] ? PRODUIT_SMDEA[l.produit].bareme : null);
+  /* Produit d'une ligne chantier (choisi, sinon déduit de la base) ou d'un lot SMDEA (GO / GNR) : gnr, fod ou gazole */
+  const produitDeLigne = l => l.base ? (PRODUIT[l.produit] ? l.produit : produitParDefaut(l.base)) : (PRODUIT_SMDEA[l.produit] ? PRODUIT_SMDEA[l.produit].bareme : null);
   const designation = l => `Fourniture de ${PRODUIT_SMDEA[l.produit].nom} livré ${l.lieu}`;
 
   /* ---------- nombres ---------- */
@@ -128,7 +133,7 @@
         if (l.base === 'MANUEL') { const m = manuels[l.id]; ht = m === null || m === undefined || m === '' ? null : arrondi(+m); }
         else if (b[l.base]) ht = arrondi(b[l.base].ht_m3 + (+l.ajout || 0));
         else throw new Error(`${c.nom} : base de calcul inconnue (${l.base}).`);
-        return { id: l.id, palier: l.palier, base: l.base, ajout: l.base === 'MANUEL' ? 0 : +l.ajout || 0, ht_m3: ht };
+        return { id: l.id, palier: l.palier, base: l.base, produit: produitDeLigne(l), ajout: l.base === 'MANUEL' ? 0 : +l.ajout || 0, ht_m3: ht };
       })
     }));
   }
@@ -147,6 +152,7 @@
         if (ids.has(l.id)) pbs.push(`${nom} : identifiant de ligne en double.`);
         ids.add(l.id);
         if (!BASE[l.base]) pbs.push(`${nom} : base de calcul inconnue.`);
+        if (l.produit !== undefined && l.produit !== null && l.produit !== '' && !PRODUIT[l.produit]) pbs.push(`${nom} : produit GNR, FOD ou gazole.`);
         if (l.base !== 'MANUEL' && (typeof l.ajout !== 'number' || !Number.isFinite(l.ajout) || arrondi(l.ajout) !== l.ajout)) pbs.push(`${nom} : montant ajouté en euros, deux décimales au maximum.`);
         const p = String(l.palier || '').trim().toLowerCase();
         if (c.lignes.length > 1 && !p) pbs.push(`${nom} : chaque palier doit avoir un libellé quand le chantier en a plusieurs.`);
@@ -210,7 +216,7 @@
   /* Identifiant court et unique pour une nouvelle ligne ou un nouveau chantier */
   const nouvelId = (prefixe, existants) => { let i = existants.length + 1; const s = new Set(existants); while (s.has(prefixe + i)) i++; return prefixe + i; };
 
-  return { BASES, BASE, BAREMES, SOURCE_URL, CHANTIERS_DEFAUT, SMDEA_DEFAUT, PRODUIT_SMDEA, COULEUR_PRODUIT, produitDeLigne,
+  return { BASES, BASE, BAREMES, SOURCE_URL, CHANTIERS_DEFAUT, SMDEA_DEFAUT, PRODUIT_SMDEA, COULEUR_PRODUIT, produitDeLigne, PRODUITS, PRODUIT, produitParDefaut,
     arr, arrondi, lireLitre, lireMontant, bases, calculerChantiers, verifierChantiers, calculerSmdea, verifierSmdea,
     designation, lundi, ajouterJours, semaineIso, format, signe, decrire, dateFr, nouvelId };
 });

@@ -48,6 +48,7 @@ const prixM3 = v => v === null || v === undefined ? null : ST.unite === 'm3' ? T
 const prixL = v => v === null || v === undefined ? null : ST.unite === 'l' ? TP.format(v, 5) + ' €' : TP.format(v * 1000, 2) + ' €';
 const ajustL = v => ST.unite === 'l' ? TP.signe(v, 3) + ' €' : TP.signe(v * 1000, 2) + ' €';
 /* Prix dans une pastille à la couleur du produit (GNR orange, FOD rouge, gazole jaune ; neutre si prix saisi) */
+const tagProduit = ligne => { const k = TP.produitDeLigne(ligne); return k ? `<span class="prodtag ${k}">${TP.PRODUIT[k].nom}</span>` : ''; };
 const pastillePrix = (texte, ligne) => `<span class="pp ${TP.produitDeLigne(ligne) || 'neutre'}">${texte}</span>`;
 function deltaTP(x) { // x en € par m³
   if (x === null || x === undefined) return '';
@@ -151,10 +152,11 @@ function tableChantiers(lignes, { avant = null, modeCalcul = true, manquant = '�
   const prev = {};
   if (avant) avant.forEach(c => c.lignes.forEach(l => { prev[l.id] = l.ht_m3; }));
   return `<div class="tp-table"><table class="g tp">
-    <thead><tr><th>Chantier</th><th>Palier</th><th class="r">Prix ${UNITE[ST.unite].lib.replace('€ ', '')}</th>${modeCalcul ? '<th class="mc">Mode de calcul</th>' : ''}</tr></thead>
+    <thead><tr><th>Chantier</th><th>Palier</th><th class="prod">Produit</th><th class="r">Prix ${UNITE[ST.unite].lib.replace('€ ', '')}</th>${modeCalcul ? '<th class="mc">Mode de calcul</th>' : ''}</tr></thead>
     ${lignes.map(c => `<tbody class="grp">${c.lignes.map((l, i) => `<tr>
       ${i === 0 ? `<td class="ch" rowspan="${c.lignes.length}">${esc(c.nom)}</td>` : ''}
       <td class="pal">${l.palier ? esc(l.palier) : '<span class="muted">—</span>'}</td>
+      <td class="prod">${tagProduit(l)}</td>
       <td class="r ttc prixp">${l.ht_m3 === null ? `<span class="chip ${l.base === 'MANUEL' ? 'warn' : 'wait'}">${l.base === 'MANUEL' ? manquant : '—'}</span>` : pastillePrix(prixM3(l.ht_m3), l) + (prev[l.id] !== undefined && prev[l.id] !== null ? deltaTP(l.ht_m3 - prev[l.id]) : '')}</td>
       ${modeCalcul ? `<td class="mc">${esc(decrireLigne(l))}</td>` : ''}</tr>`).join('')}</tbody>`).join('')}
   </table></div>`;
@@ -176,11 +178,12 @@ function lignesSmdea(g) {
 }
 function tableSmdea(lots, lundi) {
   return `<div class="tp-table"><table class="g tp smdea">
-    <thead><tr><th>Lot</th><th>Désignation</th><th class="r">Quantité min. annuelle</th><th class="r">Quantité max. annuelle</th>
+    <thead><tr><th>Lot</th><th class="prod">Produit</th><th>Désignation</th><th class="r">Quantité min. annuelle</th><th class="r">Quantité max. annuelle</th>
       <th class="r">Barème DIREM${lundi ? ` du ${TP.dateFr(lundi)}` : ''} HT</th><th class="r">Majoration ou remise</th><th class="r">Prix net remisé HT</th><th>Délai</th></tr></thead>
     <tbody>${lots.map(l => `<tr>
       <td class="pal">Lot n° ${l.lot}</td>
-      <td class="des"><span class="prodtag ${l.produit === 'GNR' ? 'gnr' : 'go'}">${l.produit === 'GNR' ? 'GNR' : 'Gazole'}</span>${esc(l.designation)}</td>
+      <td class="prod">${tagProduit(l)}</td>
+      <td class="des">${esc(l.designation)}</td>
       <td class="r">${TP.format(l.qmin, 0)} L</td><td class="r">${TP.format(l.qmax, 0)} L</td>
       <td class="r">${l.bareme === null ? '—' : prixL(l.bareme)}</td>
       <td class="r ${l.ajust < 0 ? 'neg' : 'pos'}">${ajustL(l.ajust)}</td>
@@ -394,14 +397,14 @@ async function enregistrerSemaine() {
 function ouvrirEdition() {
   if (!S.admin) return;
   ST.edit = {
-    chantiers: clone(ST.params.chantiers).map(c => ({ ...c, lignes: c.lignes.map(l => ({ ...l, palier: l.palier || '', ajout: l.base === 'MANUEL' ? '0' : TP.format(l.ajout, 2).replace(/\s/g, '') })) })),
+    chantiers: clone(ST.params.chantiers).map(c => ({ ...c, lignes: c.lignes.map(l => ({ ...l, palier: l.palier || '', produit: TP.produitDeLigne(l), ajout: l.base === 'MANUEL' ? '0' : TP.format(l.ajout, 2).replace(/\s/g, '') })) })),
     smdea: clone(ST.params.smdea).map(l => ({ ...l, qmin: String(l.qmin), qmax: String(l.qmax), ajust: TP.format(l.ajust, 3).replace(/\s/g, ''), lot: String(l.lot) }))
   };
   transitionTP();
 }
 function normaliser(ed) {
   const ent = t => { const s = String(t).replace(/[\s  ]/g, ''); return /^\d+$/.test(s) ? parseInt(s, 10) : NaN; };
-  const chantiers = ed.chantiers.map(c => ({ id: c.id, nom: c.nom.trim(), lignes: c.lignes.map(l => ({ id: l.id, palier: l.palier.trim() || null, base: l.base, ajout: l.base === 'MANUEL' ? 0 : (TP.lireMontant(l.ajout || '0') ?? NaN) })) }));
+  const chantiers = ed.chantiers.map(c => ({ id: c.id, nom: c.nom.trim(), lignes: c.lignes.map(l => ({ id: l.id, palier: l.palier.trim() || null, base: l.base, produit: l.produit, ajout: l.base === 'MANUEL' ? 0 : (TP.lireMontant(l.ajout || '0') ?? NaN) })) }));
   const smdea = ed.smdea.map(l => ({ lot: ent(l.lot), produit: l.produit, lieu: l.lieu.trim(), qmin: ent(l.qmin), qmax: ent(l.qmax), ajust: TP.lireMontant(l.ajust || '0', 3) ?? NaN, delai: (l.delai || '').trim() || '24h à 48h' }));
   const pbs = [...TP.verifierChantiers(chantiers), ...TP.verifierSmdea(smdea)];
   return { chantiers, smdea, pbs };
@@ -412,7 +415,7 @@ function renderEdition(box) {
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${chantiers ? 'Modifier les chantiers' : 'Modifier les lots SMDEA'}</span>
         <h1 style="margin-top:8px">${chantiers ? 'Chantiers, paliers et mode de calcul' : 'Accord-cadre SMDEA'}</h1>
-        <p>${chantiers ? 'Ajoutez, renommez ou supprimez un chantier, ses paliers, et choisissez pour chaque ligne sa base (barème GNR, gazole, fioul, ou prix saisi chaque semaine) et le montant ajouté en euros par m³ (négatif pour une remise).'
+        <p>${chantiers ? 'Ajoutez, renommez ou supprimez un chantier, ses paliers, et choisissez pour chaque ligne son produit (couleur du prix), sa base (barème GNR, gazole, fioul, ou prix saisi chaque semaine) et le montant ajouté en euros par m³ (négatif pour une remise).'
           : 'Majoration ou remise en euros par litre HT, fixe pour la durée du marché. Le prix net suit le barème DIREM de chaque semaine.'}
           Les semaines déjà enregistrées ne changent pas.</p></div>
       <div class="seg glass glide" id="tpEdVue" aria-label="Que modifier"></div>
@@ -428,6 +431,7 @@ function renderEdition(box) {
   $('#tpEdSave').onclick = enregistrerEdition;
   majEdition();
 }
+const optProduits = sel => TP.PRODUITS.map(p => `<option value="${p.k}" ${p.k === sel ? 'selected' : ''}>${p.nom}</option>`).join('');
 const optBases = sel => TP.BASES.map(b => `<option value="${b.k}" ${b.k === sel ? 'selected' : ''}>${b.k === 'MANUEL' ? 'Prix saisi' : b.k + ' · ' + b.court}</option>`).join('');
 function editeurChantiers(ed) {
   return `<div class="tp-ed">${ed.chantiers.map((c, ci) => `<article class="tp-card glass" data-c="${ci}" data-st>
@@ -438,6 +442,7 @@ function editeurChantiers(ed) {
           <button class="icon-btn sm mag danger" data-ed="suppr-ch" aria-label="Supprimer le chantier" title="Supprimer le chantier">${ic('trash')}</button></div></div>
       ${c.lignes.map((l, li) => `<div class="tp-ln" data-l="${li}">
         <input class="in" data-f="palier" value="${esc(l.palier)}" maxlength="40" placeholder="${c.lignes.length > 1 ? 'Palier (ex. < 500 L)' : 'Palier (facultatif)'}" aria-label="Palier">
+        <select class="in prodsel ${esc(l.produit)}" data-f="produit" aria-label="Produit (couleur du prix)" title="Produit : couleur du prix">${optProduits(l.produit)}</select>
         <select class="in" data-f="base" aria-label="Base de calcul">${optBases(l.base)}</select>
         <span class="eg">${l.base === 'MANUEL' ? '' : '+'}</span>
         <div class="money" ${l.base === 'MANUEL' ? 'hidden' : ''}><input class="in aj" data-f="ajout" inputmode="decimal" value="${esc(l.ajout)}" aria-label="Montant ajouté"><em>€ / m³</em></div>
@@ -486,7 +491,7 @@ function majEdition() {
     });
   }
   const orig = { chantiers: ST.params.chantiers, smdea: ST.params.smdea };
-  const chg = JSON.stringify({ c: n.chantiers, s: n.smdea }) !== JSON.stringify({ c: orig.chantiers.map(c => ({ id: c.id, nom: c.nom, lignes: c.lignes.map(l => ({ id: l.id, palier: l.palier || null, base: l.base, ajout: +l.ajout })) })), s: orig.smdea.map(l => ({ lot: l.lot, produit: l.produit, lieu: l.lieu, qmin: +l.qmin, qmax: +l.qmax, ajust: +l.ajust, delai: l.delai })) });
+  const chg = JSON.stringify({ c: n.chantiers, s: n.smdea }) !== JSON.stringify({ c: orig.chantiers.map(c => ({ id: c.id, nom: c.nom, lignes: c.lignes.map(l => ({ id: l.id, palier: l.palier || null, base: l.base, produit: TP.produitDeLigne(l), ajout: +l.ajout })) })), s: orig.smdea.map(l => ({ lot: l.lot, produit: l.produit, lieu: l.lieu, qmin: +l.qmin, qmax: +l.qmax, ajust: +l.ajust, delai: l.delai })) });
   $('#tpEdTxt').innerHTML = n.pbs.length ? `<span style="color:var(--err)">${esc(n.pbs[0])}</span>` : chg ? 'Modifications non enregistrées' : 'Aucune modification';
   $('#tpEdSave').disabled = !!n.pbs.length || !chg;
 }
@@ -512,10 +517,15 @@ $('#v-tp').addEventListener('input', e => {
   majEdition();
 });
 $('#v-tp').addEventListener('change', e => {
-  if (!ST.edit || e.target.dataset.f !== 'base') return;
+  if (!ST.edit || !['base', 'produit'].includes(e.target.dataset.f)) return;
   const card = e.target.closest('[data-c]'), ln = e.target.closest('[data-l]');
+  if (!card || !ln) return;
   const l = ST.edit.chantiers[+card.dataset.c].lignes[+ln.dataset.l];
+  const ps = $('[data-f="produit"]', ln);
+  if (e.target.dataset.f === 'produit') { l.produit = e.target.value; ps.className = `in prodsel ${l.produit}`; majEdition(); return; }
+  // un barème choisi entraîne son produit (PGOD -> gazole…) ; le produit reste modifiable ensuite
   l.base = e.target.value; if (l.base === 'MANUEL') l.ajout = '0';
+  if (l.base !== 'MANUEL') { l.produit = TP.produitParDefaut(l.base); ps.value = l.produit; ps.className = `in prodsel ${l.produit}`; }
   const m = $('.money', ln); m.hidden = l.base === 'MANUEL'; $('.eg', ln).textContent = l.base === 'MANUEL' ? '' : '+';
   if (!m.hidden) m.animate([{ opacity: 0 }, { opacity: 1 }], { duration: RM ? 100 : 260, easing: EASE });
   majEdition();
@@ -530,7 +540,7 @@ async function structure(action, card, ln, tr) {
   switch (action) {
     case 'ajout-ch': {
       const id = TP.nouvelId('c', ed.chantiers.map(c => c.id));
-      ed.chantiers.push({ id, nom: '', lignes: [{ id: TP.nouvelId('l', ids()), palier: '', base: 'PGNRD', ajout: '0' }] });
+      ed.chantiers.push({ id, nom: '', lignes: [{ id: TP.nouvelId('l', ids()), palier: '', base: 'PGNRD', produit: 'gnr', ajout: '0' }] });
       refaire(`[data-c="${ed.chantiers.length - 1}"] [data-f="nom"]`); break;
     }
     case 'suppr-ch': await sortir(card); ed.chantiers.splice(ci, 1); refaire(); break;
@@ -541,7 +551,7 @@ async function structure(action, card, ln, tr) {
     }
     case 'ajout-l': {
       const c = ed.chantiers[ci], dern = c.lignes[c.lignes.length - 1];
-      c.lignes.push({ id: TP.nouvelId('l', ids()), palier: '', base: dern ? dern.base : 'PGNRD', ajout: '0' });
+      c.lignes.push({ id: TP.nouvelId('l', ids()), palier: '', base: dern ? dern.base : 'PGNRD', produit: dern ? dern.produit : 'gnr', ajout: '0' });
       refaire(`[data-c="${ci}"] [data-l="${c.lignes.length - 1}"] [data-f="palier"]`); break;
     }
     case 'suppr-l': await sortir(ln); ed.chantiers[ci].lignes.splice(+ln.dataset.l, 1); refaire(); break;
