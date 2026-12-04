@@ -235,7 +235,7 @@ async function recupererDirem(forcer) {
     });
     r = await rep.json().catch(() => ({ ok: false, raison: rep.status === 404 ? 'Récupération automatique pas encore installée (fonction gt-direm absente).' : `Erreur ${rep.status}.` }));
     if (rep.status === 404 && !r.raison) r = { ok: false, raison: 'Récupération automatique pas encore installée (fonction gt-direm absente).' };
-  } catch (e) { r = { ok: false, raison: 'Le service de récupération ne répond pas. Vérifiez votre connexion.' }; }
+  } catch (e) { r = { ok: false, raison: navigator.onLine === false ? 'Vous êtes hors ligne : vérifiez votre connexion.' : 'La fonction de récupération gt-direm ne répond pas : elle n\'est probablement pas encore installée dans Supabase (Edge Functions).' }; }
   ST.direm = r; ST.diremEtat = r.ok ? 'ok' : 'echec';
   const s = ST.saisie;
   if (s && r.ok) {
