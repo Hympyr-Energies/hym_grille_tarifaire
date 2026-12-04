@@ -18,7 +18,7 @@
 // Facultatif : GT_DIREM_URL (adresse du fichier si le ministère la change et que la page ne la donne plus),
 //              GT_ALLOWED_ORIGIN (origines supplémentaires, tests).
 
-import * as XLSX from "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs";
+import * as XLSX from "npm:@e965/xlsx@0.20.3";
 import { analyser } from "./analyse.mjs";
 
 const ORIGINE = "https://hympyr-energies.github.io";
