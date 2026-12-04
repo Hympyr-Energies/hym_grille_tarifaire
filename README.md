@@ -7,7 +7,7 @@ Adresse : https://hympyr-energies.github.io/hym_grille_tarifaire/ · accès par 
 
 | Onglet | Contenu |
 | --- | --- |
-| Grille | Grille en vigueur par produit, filtrable par clientèle (particuliers, professionnels TP, professionnels agricoles), écart avec la grille précédente, export PDF. Les administrateurs créent une nouvelle grille en saisissant PRFOD TTC et PRGNR TTC (virgule ou point, prix de la grille en vigueur rappelés sous les champs), le montant TICPE et la période, et peuvent modifier ou supprimer une grille. |
+| Grille | Grille en vigueur par produit, filtrable par clientèle (particuliers, professionnels TP, professionnels agricoles), écart avec la grille précédente, export PDF, envoi par e-mail à l'équipe. Les administrateurs créent une nouvelle grille en saisissant PRFOD TTC et PRGNR TTC (virgule ou point, prix de la grille en vigueur rappelés sous les champs), le montant TICPE et la période, et peuvent modifier ou supprimer une grille. |
 | Données | Courbe en escalier des prix par produit, palier et HT/TTC, sur 1 semaine, 1 mois, 3 mois, 6 mois, 1 an ou tout l'historique. Lecture de la période par produit (variation, plus bas, plus haut, position du prix actuel). Variations du prix de référence (PRFOD ou PRGNR) d'une grille à l'autre, avec hausses, baisses, plus fortes variations et solde ; les administrateurs voient en plus les allers-retours inhabituels, signe probable d'une erreur de saisie. Si deux grilles commencent le même jour, la plus récemment enregistrée est retenue. |
 | Archives | Recherche par date : la grille applicable un jour donné (celle dont la période commence le plus tard sans dépasser ce jour), avec ses prix de référence, sa fiche et son PDF ; si sa période était terminée ou si d'autres grilles couvrent aussi ce jour, l'outil le signale. Toutes les grilles enregistrées, avec PDF. Ordre de référence : 1 = grille en vigueur, 2 = grille précédente (base des variations). Automatique par défaut (période la plus récente) ; un administrateur peut les choisir par glisser-déposer ou dans une liste, pour tous les utilisateurs. Une nouvelle grille remet l'ordre en automatique. Les administrateurs peuvent aussi modifier ou supprimer une grille. |
 | Mode de calcul | Pour chaque ligne : ligne de départ + montant ajouté (+ TICPE) ou « Demande à décideur ». Modifiable par les administrateurs, s'applique à la grille suivante. |
@@ -38,15 +38,39 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `supabase/sql/12_grille_tarifaire.sql` | Installation : outil dans le portail, tables, calcul, droits, historique, accès de quentin.d@hympyr.fr |
 | `supabase/sql/13_grille_modifier_supprimer.sql` | Modifier ou supprimer une grille, avec trace dans l'historique (à exécuter après le 12) |
 | `supabase/sql/14_grille_ordre.sql` | Choix manuel de la grille en vigueur et de la grille précédente (à exécuter après le 13) |
-| `supabase/functions/gt-envoi` | Envoi automatique du PDF par e-mail. **Reporté, non déployé** (voir plus bas) |
+| `supabase/sql/23_grille_envoi_interne.sql` | Liste des destinataires de l'envoi par e-mail, calculée par la base (à exécuter après le 14) |
+| `supabase/functions/gt-envoi` | Envoi du PDF par e-mail aux équipes, par Microsoft 365 depuis appro@hympyr.fr (voir plus bas) |
 | `tests/` | `node --test tests/calcul.test.mjs` |
 
 Aucun build. Bibliothèques chargées depuis un CDN : supabase-js 2.45.4, Chart.js 4.4.1, jsPDF 2.5.1 (à la demande), police Poppins.
 
-## Envoi automatique par e-mail (reporté)
+## Envoi de la grille par e-mail aux équipes
 
-Prévu par le cahier des charges, mis de côté le 26/11/2026. Pour l'activer plus tard :
-1. Créer un compte d'envoi transactionnel (Brevo, hébergé en UE) et valider le domaine hympyr.fr.
-2. Dans Supabase > Edge Functions, créer `gt-envoi` avec le code de `supabase/functions/gt-envoi/index.ts`, puis le secret `BREVO_API_KEY`.
-3. Rappeler `envoyer()` après l'enregistrement dans `js/app.js`.
-Les fonctions Edge Supabase bloquent les ports SMTP 25 et 587 : l'envoi passe par une API HTTP. Expéditeur, destinataire et copie sont fixés côté serveur.
+Demandé par la direction le 04/12/2026, envoi par Microsoft 365 choisi par Quentin.
+
+**Fonctionnement**
+- À l'enregistrement d'une nouvelle grille, la case « Envoyer la grille par e-mail à l'équipe » est cochée par défaut (décochable, par exemple pour une grille de test). À la modification d'une grille, la case « Envoyer un rectificatif » est décochée par défaut ; cochée, l'objet commence par « Rectificatif ».
+- Bouton « Envoyer par e-mail » (icône avion) sur chaque grille pour un envoi ou un renvoi, avec confirmation qui liste les destinataires.
+- Destinataires : les collaborateurs **actifs** du portail ayant un accès **en cours** à l'outil (lecteur ou admin), adresses @hympyr.fr uniquement. Calculés par la base (`gt_destinataires()`), jamais par la page. Donner ou retirer l'accès à l'outil dans le portail met la liste à jour : il n'y a pas de deuxième liste.
+- Envoi depuis appro@hympyr.fr, destinataires en copie cachée, PDF joint (le même que « Télécharger le PDF »), lien vers l'outil. Une copie reste dans les éléments envoyés de appro@.
+- Statut visible dans Archives (« Envoyée le… » / « Envoi échoué ») et dans l'Historique (filtre E-mails), avec la liste des destinataires. Si l'envoi échoue, la grille reste enregistrée et un bouton « Réessayer » s'affiche.
+- Le PDF est fabriqué par le navigateur : l'administrateur doit rester sur la page quelques secondes après l'enregistrement.
+
+**Mise en service (une fois)**
+1. Supabase > SQL Editor : exécuter `supabase/sql/23_grille_envoi_interne.sql`.
+2. Microsoft Entra (admin M365) > Applications > Inscriptions d'applications > Nouvelle inscription : « Hympyr - Envoi grille tarifaire », locataire unique. Noter l'ID d'application (client) et l'ID de l'annuaire (locataire). Dans Applications d'entreprise, noter l'ID d'objet de cette application.
+3. Certificats et secrets > Nouveau secret client (24 mois). Copier la **valeur** tout de suite. Mettre un rappel avant l'expiration : un secret expiré = plus d'envoi (l'outil affiche « Microsoft 365 refuse la connexion de l'application »).
+4. **Ne pas** ajouter la permission Graph Mail.Send dans Entra : elle permettrait d'écrire depuis n'importe quelle boîte du tenant. On limite l'application à la seule boîte appro@ par le RBAC Exchange (PowerShell Exchange Online, `Connect-ExchangeOnline`) :
+   ```powershell
+   New-ServicePrincipal -AppId <ID application> -ObjectId <ID objet application d'entreprise> -DisplayName "Hympyr - Envoi grille tarifaire"
+   New-ManagementScope -Name "Grille tarifaire - boite appro" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'appro@hympyr.fr'"
+   New-ManagementRoleAssignment -App <ID application> -Role "Application Mail.Send" -CustomResourceScope "Grille tarifaire - boite appro"
+   Test-ServicePrincipalAuthorization -Identity <ID application> -Resource appro@hympyr.fr   # doit répondre InScope = True
+   Test-ServicePrincipalAuthorization -Identity <ID application> -Resource quentin.d@hympyr.fr # doit répondre InScope = False
+   ```
+   Documentation Microsoft : https://learn.microsoft.com/exchange/permissions-exo/application-rbac (la prise en compte peut prendre jusqu'à 2 h).
+5. Supabase > Edge Functions > Secrets : `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (facultatif : `GT_EXPEDITEUR` si la boîte n'est pas appro@hympyr.fr).
+6. Supabase > Edge Functions : créer `gt-envoi` avec le code de `supabase/functions/gt-envoi/index.ts` (vérification JWT laissée active).
+7. Test : bouton « Envoyer par e-mail » sur la grille en vigueur, puis vérifier la réception et l'Historique.
+
+Les fonctions Edge Supabase bloquent les ports SMTP 25 et 587 : l'envoi passe par l'API Microsoft Graph.
