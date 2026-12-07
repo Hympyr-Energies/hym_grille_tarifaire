@@ -18,7 +18,7 @@ export function composerMessageClient(C, d) {
   const cible = d.cible || "client";
   const prefixe = cible === "equipe" ? "[À VÉRIFIER] " : "";
   const sujet = `${prefixe}Hympyr Energies · Vos tarifs semaine ${semaine} · ${d.client.nom}`;
-  const dimanche = C.ajouterJours(d.lundi, 6);
+  const P = C.periode(d.lundi, d.releve_le); // du vendredi du relevé au vendredi suivant
 
   // barèmes utilisés par la grille, avec leur variation
   const utilisees = [...new Set(d.calcul.sections.flatMap((s) => s.colonnes.map((k) => k.base)))];
@@ -51,7 +51,7 @@ ${s.lignes.map((l) => `<tr><td style="${td};font-weight:600;color:#073D27">${ech
   const html = `<div style="font-family:Poppins,Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
 ${bandeau}
 <p>Bonjour,</p>
-<p>Voici vos tarifs de la <b>semaine ${semaine}</b> (du lundi ${C.dateFr(d.lundi)} au dimanche ${C.dateFr(dimanche)}), indexés sur le barème DIREM publié par le ministère le lundi ${C.dateFr(d.lundi)}.</p>
+<p>Voici vos tarifs de la <b>semaine ${semaine}</b> (du vendredi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}), indexés sur le barème DIREM publié par le ministère le lundi ${C.dateFr(d.lundi)}.</p>
 <p style="margin:0">${baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : <b>${x.v === null ? "—" : nb(x.v) + " € / m³"}</b>${varHtml(x.delta)}`).join("<br>")}</p>
 <p style="color:#5B636A;font-size:13px;margin-top:4px">Prix en euros hors taxes par m³ (1 000 litres), livrés.</p>
 ${tables}
@@ -63,7 +63,7 @@ Source du barème : ministère de la Transition écologique (DGEC), prix moyens$
 </div>`;
 
   const texte = [
-    `Vos tarifs semaine ${semaine} ${annee} (du ${C.dateFr(d.lundi)} au ${C.dateFr(dimanche)}) · ${d.client.nom}`,
+    `Vos tarifs semaine ${semaine} ${annee} (du ${C.dateFr(P.debut)} au ${C.dateFr(P.fin)}) · ${d.client.nom}`,
     ...baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : ${x.v === null ? "—" : nb(x.v) + " €/m³"}`),
     ...d.calcul.sections.flatMap((s) => [s.titre, ...s.lignes.map((l) => `  ${l.palier} : ${s.colonnes.map((k) => `${k.libelle} ${l.prix[k.id] === null ? "sur demande" : nb(l.prix[k.id]) + " €"}`).join(" · ")}`)]),
     ...mentions,

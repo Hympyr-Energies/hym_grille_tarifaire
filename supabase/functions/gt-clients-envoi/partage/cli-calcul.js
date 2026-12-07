@@ -151,6 +151,9 @@
     return { annee, semaine: 1 + Math.round(((d - j1) / 864e5 - 3 + ((j1.getUTCDay() + 6) % 7)) / 7) };
   }
   const ajouterJours = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  /* Période de validité des tarifs : du vendredi du relevé du ministère au vendredi suivant
+     (semaine 50 : du 04/12 au 11/12, demande de Quentin du 07/12/2026). Sans relevé : vendredi précédant le lundi. */
+  const periode = (lundi, releve_le) => { const debut = releve_le ? String(releve_le).slice(0, 10) : ajouterJours(lundi, -3); return { debut, fin: ajouterJours(debut, 7) }; };
   const nomFichier = (g, lundi) => { const { semaine, annee } = semaineIso(lundi); return `tarifs_${String(g.slug || 'client').replace(/[^a-z0-9-]/gi, '')}_S${String(semaine).padStart(2, '0')}_${annee}.pdf`; };
   const nouvelId = (pref, existants) => { let i = 1; const s = new Set(existants); while (s.has(pref + i)) i++; return pref + i; };
 
@@ -195,6 +198,6 @@
   return {
     BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT,
     arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
-    ajouterJours, nomFichier, nouvelId, estMail, estInterne, nettoyerListe
+    ajouterJours, periode, nomFichier, nouvelId, estMail, estInterne, nettoyerListe
   };
 });

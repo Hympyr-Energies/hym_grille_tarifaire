@@ -67,6 +67,9 @@ test('e-mail : un seul client, ses prix, le bon objet selon la cible', () => {
   assert.match(e.html, /−72,92 €/);
   assert.doesNotMatch(e.html, /Malet|malet/);
   assert.doesNotMatch(e.html, /Envoi de test/);
+  assert.match(e.html, /du vendredi 04\/12\/2026 au vendredi 11\/12\/2026/);
+  assert.match(e.texte, /du 04\/12\/2026 au 11\/12\/2026/);
+  assert.deepEqual(C.periode('2026-12-07', null), { debut: '2026-12-04', fin: '2026-12-11' });
   assert.match(e.html, /AdBlue vrac : 0,470 € HT \/ litre\./);
   const v = composerMessageClient(C, { ...d, cible: 'equipe', variation: -0.11 });
   assert.match(v.sujet, /^\[À VÉRIFIER\] /);
