@@ -2,8 +2,8 @@
 //
 // composerMessageClient(C, d) -> { sujet, html, texte, semaine, annee }
 //   C : le moteur GT_CLI (js/cli-calcul.js), passé en paramètre pour rester utilisable par Deno et par node --test.
-//   d : { client: { nom, config }, calcul, bases_prec, lundi, releve_le, cible: 'client' | 'test' | 'equipe',
-//         variation (relative, ou null), destinataires (pour l'encadré de test) }
+//   d : { client: { nom, config }, calcul, bases_prec, lundi, releve_le, cible: 'client' | 'equipe',
+//         variation (relative, ou null) }
 // Mêmes couleurs que l'outil et le PDF : GNR orange, FOD rouge, gazole jaune ; vert = hausse, rouge = baisse.
 // Le message ne cite jamais un autre client : il ne contient que la grille de ce client.
 
@@ -16,7 +16,7 @@ export function composerMessageClient(C, d) {
   const { semaine, annee } = C.semaineIso(d.lundi);
   const nb = (x, dec = 2) => C.format(x, dec);
   const cible = d.cible || "client";
-  const prefixe = cible === "test" ? "[TEST] " : cible === "equipe" ? "[À VÉRIFIER] " : "";
+  const prefixe = cible === "equipe" ? "[À VÉRIFIER] " : "";
   const sujet = `${prefixe}Hympyr Energies · Vos tarifs semaine ${semaine} · ${d.client.nom}`;
   const dimanche = C.ajouterJours(d.lundi, 6);
 
@@ -30,11 +30,9 @@ export function composerMessageClient(C, d) {
     ? ` <span style="color:#5B636A">(inchangé)</span>`
     : ` <span style="color:${x > 0 ? "#13774A" : "#B42318"};font-weight:600">${x > 0 ? "▲" : "▼"} ${C.signe(x, 2)} €</span>`;
 
-  const bandeau = cible === "test"
-    ? `<p style="padding:10px 14px;background:#FFF4E0;border-radius:6px;color:#8A5A00;font-size:13px"><b>Envoi de test.</b> Ce message est celui que recevra ${echapper(d.client.nom)} (${(d.destinataires || []).map(echapper).join(", ") || "aucun destinataire client enregistré"}). Il n'est parti qu'à vous.</p>`
-    : cible === "equipe"
-      ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> Le barème GNR varie de ${nb(Math.abs((d.variation || 0) * 100), 1)} % en une semaine (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (onglet Grilles clients, « Envoyer au client »).</p>`
-      : "";
+  const bandeau = cible === "equipe"
+    ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> Le barème GNR varie de ${nb(Math.abs((d.variation || 0) * 100), 1)} % en une semaine (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (onglet Grilles clients, « Envoyer au client »).</p>`
+    : "";
 
   const th = "padding:8px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600";
   const td = "padding:8px 12px;border-bottom:1px solid #E3E8E6";
@@ -49,7 +47,7 @@ ${s.lignes.map((l) => `<tr><td style="${td};font-weight:600;color:#073D27">${ech
   }).join("")}</tr>`).join("\n")}
 </table>`).join("\n");
 
-  const mentions = (d.client.config.mentions || []).filter((m) => String(m).trim());
+  const mentions = C.mentions(d.client.config);
   const html = `<div style="font-family:Poppins,Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
 ${bandeau}
 <p>Bonjour,</p>

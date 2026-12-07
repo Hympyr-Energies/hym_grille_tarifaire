@@ -30,13 +30,13 @@
   const PRODUIT = Object.fromEntries(PRODUITS.map(p => [p.k, p]));
   const COULEUR_PRODUIT = { gnr: { fond: '#E07A12', texte: '#1C1206' }, fod: { fond: '#C62828', texte: '#FFFFFF' }, gazole: { fond: '#E3B505', texte: '#1C1806' } };
   const MODES = [
-    { k: 'arret', nom: 'Suspendu', aide: 'Aucun envoi automatique.' },
-    { k: 'test', nom: 'Test', aide: 'Après chaque barème, l\'e-mail part seulement à l\'adresse de test.' },
+    { k: 'arret', nom: 'Suspendu', aide: 'Aucun envoi automatique (mode par défaut).' },
     { k: 'auto', nom: 'Automatique', aide: 'Après chaque barème, l\'e-mail part au client, avec les copies internes.' }
   ];
   /* Garde-fou : au-delà de cette variation du barème GNR d'une semaine à l'autre, l'envoi automatique au client
      est bloqué et l'équipe reçoit l'e-mail pour vérification (envoi au client ensuite depuis l'outil). */
   const VARIATION_MAX = 0.08;
+  const ADBLUE_MAX = 5; // € HT par litre, au-delà = erreur de saisie
   const LIMITES = { sections: 6, colonnes: 4, lignes: 12, mentions: 8, destinataires: 10, copies: 10 };
 
   const arr = (x, d = 2) => { const p = 10 ** d; return Math.round((x + Math.sign(x) * Number.EPSILON * p) * p) / p; };
@@ -89,7 +89,8 @@
     d.filter(m => !estMail(m)).forEach(m => e.push(`Adresse client invalide : ${m}.`));
     if (cp.length > LIMITES.copies) e.push(`${LIMITES.copies} copies au plus.`);
     cp.filter(m => !estInterne(m)).forEach(m => e.push(`Copie interne : adresse @hympyr.fr uniquement (${m}).`));
-    if (g.test_a && !estInterne(g.test_a)) e.push('Adresse de test : @hympyr.fr uniquement.');
+    const ad = c.adblue && c.adblue.prix;
+    if (ad !== null && ad !== undefined && ad !== '' && (!Number.isFinite(+ad) || +ad < 0 || +ad > ADBLUE_MAX)) e.push(`Prix AdBlue invalide (entre 0 et ${ADBLUE_MAX} € HT par litre).`);
     if (g.mode === 'auto' && !d.length) e.push('Mode automatique : au moins un destinataire client.');
     if (g.mode && !MODES.some(m => m.k === g.mode)) e.push('Mode d\'envoi inconnu.');
     return e;
@@ -121,6 +122,17 @@
     return Number.isFinite(a) && a > 0 && Number.isFinite(n) ? (n - a) / a : null;
   }
   const horsNorme = (ttc, precedent) => { const v = variationGnr(ttc, precedent); return v !== null && Math.abs(v) > VARIATION_MAX; };
+
+  /* Conditions affichées sous la grille : celles saisies, puis la ligne AdBlue (prix au litre modifiable). */
+  function mentions(config) {
+    const m = ((config && config.mentions) || []).map(x => String(x).trim()).filter(Boolean);
+    const a = config && config.adblue, p = a ? a.prix : null;
+    if (p !== null && p !== undefined && p !== '' && Number.isFinite(+p)) {
+      const cond = String(a.condition || '').trim();
+      m.push(`AdBlue vrac${cond ? ' ' + cond : ''} : ${format(+p, 3)} € HT / litre.`);
+    }
+    return m;
+  }
 
   /* Description lisible d'une case : « PGNRD + 60 € » */
   const decrire = (k, a) => (a === null || a === undefined || a === '') ? 'sur demande' : k.base + (+a ? ` ${+a > 0 ? '+' : '−'} ${format(Math.abs(+a))} €` : '');
@@ -159,7 +171,8 @@
           { id: 's2', titre: 'Dépotage cuve', sous_titre: 'Livraison en cuve', colonnes: [K1('GNR')],
             lignes: lignes(['< 1 500 L', '1 500 à 2 499 L', '2 500 à 4 999 L', '5 000 à 9 999 L', '10 000 à 15 000 L'], [-15, -20, -25, -50, -80]) }
         ],
-        mentions: [MENTION_DEPLACEMENT, 'Au-delà de 15 000 litres : cotation spot sur demande (appro@hympyr.fr, 05 61 70 03 27).', 'AdBlue vrac à partir de 600 litres : 0,495 € HT / litre.']
+        mentions: [MENTION_DEPLACEMENT, 'Au-delà de 15 000 litres : cotation spot sur demande (appro@hympyr.fr, 05 61 70 03 27).'],
+        adblue: { prix: 0.495, condition: 'à partir de 600 litres' }
       },
       destinataires: ['franck.seguela@carrieres-malet.fr']
     },
@@ -171,7 +184,8 @@
           { id: 's1', titre: 'Chantiers BAB NGE 31 · 81 · 82', sous_titre: 'Livraison bord à bord', colonnes: [K1('GNR'), K2('GNR additivé')], lignes: lignes(PAL, [60, 0, -15, -20], [80, 20, 5, 0]) },
           { id: 's2', titre: 'Chantiers BAB NGE 11 · 09 · 65', sous_titre: 'Livraison bord à bord', colonnes: [K1('GNR'), K2('GNR additivé')], lignes: lignes(PAL, [80, 20, 5, 0], [100, 40, 25, 20]) }
         ],
-        mentions: [MENTION_DEPLACEMENT, 'Livraisons en cuve : cotation spot sur demande (appro@hympyr.fr, 05 61 70 03 27).', 'AdBlue vrac : 0,470 € HT / litre.']
+        mentions: [MENTION_DEPLACEMENT, 'Livraisons en cuve : cotation spot sur demande (appro@hympyr.fr, 05 61 70 03 27).'],
+        adblue: { prix: 0.47, condition: '' }
       },
       destinataires: ['pamartinod@nge.fr', 'lrotsaert@nge.fr']
     }
@@ -179,8 +193,8 @@
   const COPIES_DEFAUT = ['romain.b@hympyr.fr', 'marie.c@hympyr.fr', 'quentin.d@hympyr.fr'];
 
   return {
-    BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, MODELES, COPIES_DEFAUT,
-    arr, baseM3, bases, verifier, calculer, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
+    BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT,
+    arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
     ajouterJours, nomFichier, nouvelId, estMail, estInterne, nettoyerListe
   };
 });

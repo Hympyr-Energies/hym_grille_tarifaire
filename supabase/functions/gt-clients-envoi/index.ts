@@ -4,14 +4,12 @@
 // Deux façons de l'appeler :
 //   A. Supabase Cron (script SQL 36), toutes les 15 minutes en journée, en-tête x-gt-cron (jeton du coffre, le même que
 //      gt-direm-alerte). Pour chaque grille client active :
-//        - mode « test » : l'e-mail part seulement à l'adresse de test (test_a, @hympyr.fr), une fois par relevé ;
 //        - mode « auto » : l'e-mail part au client (À) avec les copies internes (Cc), une fois par relevé ;
 //          garde-fou : si le barème GNR varie de plus de 8 % en une semaine, rien ne part chez le client, l'équipe
 //          (copies) reçoit l'e-mail « [À VÉRIFIER] » et l'envoie ensuite depuis l'outil ;
-//        - mode « arret » : rien.
+//        - mode « arret » (Suspendu, par défaut) : rien.
 //      Un client = un e-mail : jamais les adresses de deux clients dans le même envoi.
 //   B. La page (onglet Grilles clients), avec le jeton de session d'un administrateur de l'outil :
-//        { client_id, action: "test" }   -> e-mail à l'administrateur lui-même (@hympyr.fr), objet [TEST] ;
 //        { client_id, action: "client" } -> e-mail au client avec les copies, une seule fois par relevé.
 //
 // Barème utilisé : le dernier relevé du ministère signalé par l'alerte interne gt-direm-alerte (journal gt_tp_alertes,
@@ -153,7 +151,7 @@ const propres = (l: string[] | null | undefined) => [...new Set((l ?? []).map((m
 
 /* A. passage planifié */
 async function planifie(): Promise<Record<string, unknown>> {
-  const r = await rest("/gt_clients?actif=is.true&mode=in.(test,auto)&select=*&order=ordre");
+  const r = await rest("/gt_clients?actif=is.true&mode=eq.auto&select=*&order=ordre");
   if (!r.ok) return { ok: false, message: "Grilles clients illisibles : exécuter le script SQL 36." };
   const clients = await r.json() as Client[];
   if (!clients.length) return { ok: true, statut: "aucun_client" };
@@ -171,16 +169,13 @@ async function planifie(): Promise<Record<string, unknown>> {
     const lignes = j.ok ? await j.json() as { releve_le: string; statut: string; cible: string }[] : [];
     const c2 = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&cible=eq.client&statut=eq.envoye&releve_le=gte.${b.releve_le}&select=id`);
     if (c2.ok && (await c2.json()).length) { resultats.push({ client: cl.nom, statut: "deja_envoye" }); continue; }
-    if (lignes.some((l) => l.statut === "envoye" && (cl.mode === "test" ? l.cible === "test" : l.cible !== "test"))) { resultats.push({ client: cl.nom, statut: "deja_traite" }); continue; }
+    if (lignes.some((l) => l.statut === "envoye" && l.cible !== "test")) { resultats.push({ client: cl.nom, statut: "deja_traite" }); continue; }
     if (lignes.filter((l) => l.statut === "echec" && l.releve_le === b.releve_le).length >= TENTATIVES_MAX) { resultats.push({ client: cl.nom, statut: "abandon" }); continue; }
 
     const copies = propres(cl.copies).filter((m) => INTERNE.test(m));
-    const test = [cl.test_a].map((m) => String(m || "").toLowerCase()).filter((m) => INTERNE.test(m));
-    if (cl.mode === "test") {
-      if (!test.length) { resultats.push({ client: cl.nom, statut: "pas_d_adresse_de_test" }); continue; }
-      resultats.push(await traiter(cl, b, { a: test, cc: [], cible: "test", declencheur: "auto" }));
-    } else if (horsNorme) {
-      const equipe = copies.length ? copies : test;
+    if (horsNorme) {
+      if (!copies.length) { resultats.push({ client: cl.nom, statut: "hors_norme_sans_copie" }); continue; }
+      const equipe = copies;
       resultats.push(await traiter(cl, b, { a: equipe, cc: [], cible: "equipe", declencheur: "auto", motif: "variation_hors_norme" }));
     } else {
       const a = propres(cl.destinataires).filter((m) => C.estMail(m));
@@ -202,24 +197,17 @@ async function depuisOutil(req: Request, corps: Record<string, unknown>): Promis
   if (!adm.ok || (await adm.json()) !== true) return [{ ok: false, message: "Réservé aux administrateurs de la grille tarifaire." }, 403];
 
   const id = Number(corps.client_id), action = corps.action;
-  if (!Number.isInteger(id) || id <= 0 || (action !== "test" && action !== "client")) return [{ ok: false, message: "Requête invalide." }, 400];
+  if (!Number.isInteger(id) || id <= 0 || action !== "client") return [{ ok: false, message: "Requête invalide." }, 400];
   const r = await rest(`/gt_clients?id=eq.${id}&select=*`);
   const cl = r.ok ? (await r.json())[0] as Client : null;
   if (!cl) return [{ ok: false, message: "Grille client introuvable." }, 404];
   const b = await dernierBareme();
   if (!b.ok) return [{ ok: false, message: b.raison ?? "Barème du ministère illisible." }, 502];
 
-  let e: Envoi;
-  if (action === "test") {
-    const a = INTERNE.test(email) ? [email] : [cl.test_a].filter((m) => INTERNE.test(m));
-    if (!a.length) return [{ ok: false, message: "Aucune adresse @hympyr.fr pour le test." }, 400];
-    e = { a, cc: [], cible: "test", declencheur: "admin", par: email };
-  } else {
-    const a = propres(cl.destinataires).filter((m) => C.estMail(m));
-    if (!a.length) return [{ ok: false, message: "Aucun destinataire client enregistré." }, 400];
-    const cc = propres(cl.copies).filter((m) => INTERNE.test(m) && !a.includes(m));
-    e = { a, cc, cible: "client", declencheur: "admin", par: email };
-  }
+  const a = propres(cl.destinataires).filter((m) => C.estMail(m));
+  if (!a.length) return [{ ok: false, message: "Aucun destinataire client enregistré." }, 400];
+  const cc = propres(cl.copies).filter((m) => INTERNE.test(m) && !a.includes(m));
+  const e: Envoi = { a, cc, cible: "client", declencheur: "admin", par: email };
   const res = await traiter(cl, b, e);
   if (res.statut === "deja_envoye") return [{ ok: false, statut: "deja_envoye", message: `Les tarifs de la semaine du ${C.dateFr(b.lundi)} sont déjà partis chez ${cl.nom}.` }, 409];
   if (res.statut !== "envoye") return [{ ok: false, ...res }, 502];

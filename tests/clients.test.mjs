@@ -67,10 +67,25 @@ test('e-mail : un seul client, ses prix, le bon objet selon la cible', () => {
   assert.match(e.html, /−72,92 €/);
   assert.doesNotMatch(e.html, /Malet|malet/);
   assert.doesNotMatch(e.html, /Envoi de test/);
-  assert.match(composerMessageClient(C, { ...d, cible: 'test' }).sujet, /^\[TEST\] /);
+  assert.match(e.html, /AdBlue vrac : 0,470 € HT \/ litre\./);
   const v = composerMessageClient(C, { ...d, cible: 'equipe', variation: -0.11 });
   assert.match(v.sujet, /^\[À VÉRIFIER\] /);
   assert.match(v.html, /11,0 %/);
+});
+
+test('AdBlue : prix au litre modifiable, ligne générée dans les conditions', () => {
+  assert.deepEqual(C.mentions(C.MODELES.malet.config).slice(-1), ['AdBlue vrac à partir de 600 litres : 0,495 € HT / litre.']);
+  assert.deepEqual(C.mentions({ mentions: ['A'], adblue: { prix: null } }), ['A']);
+  const g = { nom: 'NGE', mode: 'arret', destinataires: [], copies: [], config: { ...C.MODELES.nge.config, adblue: { prix: 0.52 } } };
+  assert.deepEqual(C.verifier(g), []);
+  assert.equal(C.mentions(g.config).slice(-1)[0], 'AdBlue vrac : 0,520 € HT / litre.');
+  assert.match(C.verifier({ ...g, config: { ...g.config, adblue: { prix: 9 } } }).join(), /AdBlue/);
+  assert.match(C.verifier({ ...g, config: { ...g.config, adblue: { prix: NaN } } }).join(), /AdBlue/);
+});
+
+test('plus de mode test : Suspendu et Automatique seulement', () => {
+  assert.deepEqual(C.MODES.map(m => m.k), ['arret', 'auto']);
+  assert.match(C.verifier({ ...C.MODELES.nge, mode: 'test', copies: [] }).join(), /Mode d'envoi inconnu/);
 });
 
 test('nom du fichier PDF', () => {
