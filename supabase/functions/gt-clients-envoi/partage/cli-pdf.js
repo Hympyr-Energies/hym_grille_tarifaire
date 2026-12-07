@@ -93,7 +93,7 @@
     fill(K.action); doc.roundedRect(px, py + ph - 9.5, pw, 9.5, 4, 4, 'F'); doc.rect(px, py + ph - 9.5, pw, 4, 'F');
     font('semibold', 6.4, K.accent); doc.text('TARIFS VALABLES', px + pw / 2, py + 6.8, { align: 'center', charSpace: .45 });
     font('bold', 15, K.blanc); doc.text(`Semaine ${semaine} · ${annee}`, px + pw / 2, py + 14.6, { align: 'center' });
-    font('normal', 6.8, K.sauge); doc.text(`Du lundi ${C.dateFr(d.lundi)} au dimanche ${C.dateFr(C.ajouterJours(d.lundi, 6))}`, px + pw / 2, py + 19.4, { align: 'center' });
+    font('normal', 6.8, K.sauge); doc.text((P => `Du vendredi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`)(C.periode(d.lundi, d.releve_le)), px + pw / 2, py + 19.4, { align: 'center' });
     font('normal', 6.4, K.blanc); doc.text(txt(`Barème DIREM publié le lundi ${C.dateFr(d.lundi)}`), px + pw / 2, py + ph - 3.7, { align: 'center' });
 
     /* ---------- bandeau : barèmes utilisés par la grille + contact ---------- */
