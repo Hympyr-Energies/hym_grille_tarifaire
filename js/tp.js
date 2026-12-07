@@ -15,7 +15,7 @@ I.link = '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><
 
 const ST = {
   params: null, grilles: [], absent: false,
-  vue: ['chantiers', 'smdea', 'semaines'].includes(store.get('gt-tp-vue', 'chantiers')) ? store.get('gt-tp-vue', 'chantiers') : 'chantiers',
+  vue: ['chantiers', 'clients', 'smdea', 'semaines'].includes(store.get('gt-tp-vue', 'chantiers')) ? store.get('gt-tp-vue', 'chantiers') : 'chantiers',
   // unité de prix propre à chaque vue : € / m³ pour les chantiers, € / litre pour SMDEA (comme le bordereau)
   uCh: store.get('gt-tp-unite-ch', 'm3') === 'l' ? 'l' : 'm3', uSm: store.get('gt-tp-unite-sm', 'l') === 'm3' ? 'm3' : 'l',
   selId: null, edit: null, saisie: null, direm: null, diremEtat: null
@@ -40,6 +40,7 @@ async function chargerTP() {
   ]);
   if (p.error || g.error || !p.data) { ST.absent = true; return; }
   ST.absent = false; ST.params = p.data; ST.grilles = g.data || []; trierTP();
+  if (typeof chargerClients === 'function') await chargerClients();
 }
 
 /* ---------- formats selon l'unité choisie (prix HT) ---------- */
@@ -73,6 +74,7 @@ function renderTP() {
     return;
   }
   if (ST.saisie) return renderSaisie(box);
+  if (typeof CL !== 'undefined' && CL.edit) return renderEditionClient(box);
   if (ST.edit) return renderEdition(box);
   renderConsultation(box);
 }
@@ -94,27 +96,28 @@ function renderConsultation(box) {
           : S.admin ? 'Enregistrez la première semaine : le barème DIREM est récupéré automatiquement, et toute la grille se calcule.' : 'La grille apparaîtra ici dès qu\'un administrateur aura enregistré la première semaine.'}</p>
         ${g && !cour ? `<div class="btn-row" style="margin-top:14px"><button class="btn ghost sm mag" data-tp="courante">${ic('undo')}Revenir à la semaine en cours</button></div>` : ''}</div>
       <div class="btn-row">
-        ${g ? `<button class="btn ghost mag" data-tp="pdf" data-id="${g.id}">${ic('down')}${ST.vue === 'smdea' ? 'PDF SMDEA' : 'PDF chantiers'}</button>` : ''}
+        ${g ? `<button class="btn ghost mag" data-tp="pdf" data-id="${g.id}" ${ST.vue === 'clients' ? 'hidden' : ''}>${ic('down')}${ST.vue === 'smdea' ? 'PDF SMDEA' : 'PDF chantiers'}</button>` : ''}
         ${S.admin && g ? `<button class="btn ghost mag" data-tp="modifier" data-id="${g.id}">${ic('edit')}Modifier</button>` : ''}
         ${S.admin ? `<button class="btn mag" data-tp="nouvelle">${ic('plus')}Nouvelle semaine</button>` : ''}</div>
     </div>
     ${g ? `<div class="stats tp-stats" data-st>${TP.BAREMES.map(b => tuileBareme(b, g, p)).join('')}</div>` : ''}
     <div class="tp-bar" data-st>
       <div class="seg glass glide" id="tpVue" aria-label="Affichage"></div>
-      <div class="btn-row"><div class="seg glass glide" id="tpUnite" aria-label="Unité de prix" ${ST.vue === 'semaines' ? 'hidden' : ''}></div>
-        ${S.admin && ST.vue !== 'semaines' ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}${ST.vue === 'smdea' ? 'Modifier les lots' : 'Modifier les chantiers'}</button>` : ''}</div>
+      <div class="btn-row"><div class="seg glass glide" id="tpUnite" aria-label="Unité de prix" ${ST.vue === 'semaines' || ST.vue === 'clients' ? 'hidden' : ''}></div>
+        ${S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients' ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}${ST.vue === 'smdea' ? 'Modifier les lots' : 'Modifier les chantiers'}</button>` : ''}</div>
     </div>
     <div id="tpCorps">${corpsVue(g, p)}</div>`;
-  seg($('#tpVue'), [['chantiers', 'Grille chantiers'], ['smdea', 'SMDEA'], ['semaines', 'Semaines']], ST.vue, k => { ST.vue = k; store.set('gt-tp-vue', k); changerVue(); });
+  seg($('#tpVue'), [['chantiers', 'Chantiers'], ['clients', 'Clients'], ['smdea', 'SMDEA'], ['semaines', 'Semaines']], ST.vue, k => { ST.vue = k; store.set('gt-tp-vue', k); changerVue(); });
   seg($('#tpUnite'), [['m3', '€ / m³'], ['l', '€ / litre']], ST.unite, k => { ST.unite = k; majCorps(); });
+  if (typeof apresCorpsClients === 'function') apresCorpsClients();
 }
 async function changerVue() {
   // en-tête (bouton PDF, bouton d'édition) et corps changent : fondu court sur le corps seulement
-  const pdf = $('[data-tp="pdf"]'); if (pdf) pdf.innerHTML = ic('down') + (ST.vue === 'smdea' ? 'PDF SMDEA' : 'PDF chantiers');
-  $('#tpUnite').hidden = ST.vue === 'semaines';
+  const pdf = $('[data-tp="pdf"]'); if (pdf) { pdf.innerHTML = ic('down') + (ST.vue === 'smdea' ? 'PDF SMDEA' : 'PDF chantiers'); pdf.hidden = ST.vue === 'clients'; }
+  $('#tpUnite').hidden = ST.vue === 'semaines' || ST.vue === 'clients';
   const ed = $('[data-tp="editer"]');
-  if (ST.vue === 'semaines' && ed) ed.remove();
-  else if (S.admin && ST.vue !== 'semaines') {
+  if ((ST.vue === 'semaines' || ST.vue === 'clients') && ed) ed.remove();
+  else if (S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients') {
     const html = `${ic('sliders')}${ST.vue === 'smdea' ? 'Modifier les lots' : 'Modifier les chantiers'}`;
     if (ed) ed.innerHTML = html; else $('#tpUnite').insertAdjacentHTML('afterend', `<button class="btn ghost sm mag" data-tp="editer">${html}</button>`);
   }
@@ -127,6 +130,7 @@ async function majCorps() {
   const c = $('#tpCorps'), g = tpSel();
   await animOut(c, -4, 140); c.getAnimations().forEach(a => a.cancel());
   c.innerHTML = corpsVue(g, tpPrec(g));
+  if (typeof apresCorpsClients === 'function') apresCorpsClients();
   if (g) $$('.tp-bareme').forEach((t, i) => { t.outerHTML = tuileBareme(TP.BAREMES[i], g, tpPrec(g)); });
   c.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, easing: EASE });
 }
@@ -138,6 +142,7 @@ function tuileBareme(b, g, p) {
     <b>${val}<em> HT ${UNITE[ST.unite].court}</em></b><small>${TP.format(ba.ttc_l, 4)} € TTC / l ${d ? '· ' + d.replace('class="delta', 'class="delta inline') + ` <span class="muted">vs semaine ${p.semaine}</span>` : ''}</small></div>`;
 }
 function corpsVue(g, p) {
+  if (ST.vue === 'clients') return panneauClients(g, p);
   if (ST.vue === 'smdea') return panneauSmdea(g);
   if (ST.vue === 'semaines') return panneauSemaines();
   return panneauChantiers(g, p);
@@ -617,6 +622,7 @@ async function supprimerTP(g, btn) {
    HISTORIQUE (appelé par decrireJournal d'app.js)
    ===================================================================== */
 function decrireJournalTP(e) {
+  if (e.action.startsWith('cli_') && typeof decrireJournalCli === 'function') return decrireJournalCli(e);
   const d = e.detail || {}, f4 = v => v === undefined || v === null ? '' : TP.format(v, 4) + ' €';
   const bar = x => `GNR ${f4(x.gnr_ttc)} · FOD ${f4(x.fod_ttc)} · Gazole ${f4(x.gazole_ttc)} TTC / l`;
   switch (e.action) {

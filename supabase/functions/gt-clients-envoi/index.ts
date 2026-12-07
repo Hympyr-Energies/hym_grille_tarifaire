@@ -1,0 +1,247 @@
+// Fonction Edge « gt-clients-envoi » : envoie à chaque client (Sablières Malet, NGE…) sa grille de la semaine,
+// en PDF au gabarit Hympyr Energies, dès que le ministère publie un nouveau barème DIREM.
+//
+// Deux façons de l'appeler :
+//   A. Supabase Cron (script SQL 36), toutes les 15 minutes en journée, en-tête x-gt-cron (jeton du coffre, le même que
+//      gt-direm-alerte). Pour chaque grille client active :
+//        - mode « test » : l'e-mail part seulement à l'adresse de test (test_a, @hympyr.fr), une fois par relevé ;
+//        - mode « auto » : l'e-mail part au client (À) avec les copies internes (Cc), une fois par relevé ;
+//          garde-fou : si le barème GNR varie de plus de 8 % en une semaine, rien ne part chez le client, l'équipe
+//          (copies) reçoit l'e-mail « [À VÉRIFIER] » et l'envoie ensuite depuis l'outil ;
+//        - mode « arret » : rien.
+//      Un client = un e-mail : jamais les adresses de deux clients dans le même envoi.
+//   B. La page (onglet Grilles clients), avec le jeton de session d'un administrateur de l'outil :
+//        { client_id, action: "test" }   -> e-mail à l'administrateur lui-même (@hympyr.fr), objet [TEST] ;
+//        { client_id, action: "client" } -> e-mail au client avec les copies, une seule fois par relevé.
+//
+// Barème utilisé : le dernier relevé du ministère signalé par l'alerte interne gt-direm-alerte (journal gt_tp_alertes,
+// envois automatiques réussis). Les clients reçoivent donc exactement le barème annoncé à l'équipe, après elle
+// (l'alerte passe à :00, :15…, cette fonction à :05, :20…). Semaine précédente (variation, garde-fou) : le relevé
+// signalé d'avant, sinon la semaine enregistrée dans l'onglet Chantiers TP.
+// Les prix sont recalculés ici (même code que la page : js/cli-calcul.js) et le PDF est dessiné par js/cli-pdf.js,
+// identique au bouton « PDF » de l'outil.
+// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; facultatif GT_EXPEDITEUR (appro@hympyr.fr).
+
+import { jsPDF } from "npm:jspdf@2.5.1";
+import "./partage/cli-calcul.js"; // copies de js/ (même contenu, vérifié par tests/clients.test.mjs)
+import "./partage/cli-pdf.js";
+import { composerMessageClient } from "./message.mjs";
+import { LOGO } from "./logo.ts";
+
+// deno-lint-ignore no-explicit-any
+const G = globalThis as any;
+const C = G.GT_CLI, PDF = G.GT_CLI_PDF;
+
+const ORIGINE = "https://hympyr-energies.github.io";
+const ORIGINES = new Set([ORIGINE, ...(Deno.env.get("GT_ALLOWED_ORIGIN") ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean)]);
+const ENV = {
+  url: (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, ""),
+  anon: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+  serveur: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+  msTenant: Deno.env.get("MS_TENANT_ID") ?? "",
+  msClient: Deno.env.get("MS_CLIENT_ID") ?? "",
+  msSecret: Deno.env.get("MS_CLIENT_SECRET") ?? "",
+  expediteur: (Deno.env.get("GT_EXPEDITEUR") ?? "appro@hympyr.fr").toLowerCase(),
+};
+const TENTATIVES_MAX = 3;
+const POLICES = "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/poppins/";
+const INTERNE = /^[^@\s,;]+@hympyr\.fr$/i;
+
+type Bareme = { ok: boolean; raison?: string; releve_le: string; lundi: string; ttc: Record<string, number>; precedent: { releve_le: string; ttc: Record<string, number> } | null };
+type Client = { id: number; slug: string; nom: string; actif: boolean; mode: string; config: Record<string, unknown>; destinataires: string[]; copies: string[]; test_a: string };
+type Envoi = { a: string[]; cc: string[]; cible: "client" | "test" | "equipe"; declencheur: "auto" | "admin"; motif?: string; par?: string };
+
+const rest = (chemin: string, init: RequestInit = {}) =>
+  fetch(`${ENV.url}/rest/v1${chemin}`, {
+    ...init,
+    headers: { apikey: ENV.serveur, Authorization: "Bearer " + ENV.serveur, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+
+/* ---------- PDF ---------- */
+let polices: (string | null)[] | null = null;
+async function chargerPolices() {
+  if (polices) return polices;
+  const b64 = (buf: ArrayBuffer) => { let s = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+  polices = await Promise.all(["Poppins-Regular.ttf", "Poppins-SemiBold.ttf", "Poppins-Bold.ttf"].map(async (f) => {
+    try { const r = await fetch(POLICES + f); return r.ok ? b64(await r.arrayBuffer()) : null; } catch { return null; } // sinon Helvetica
+  }));
+  return polices;
+}
+async function fabriquerPdf(cl: Client, b: Bareme, calcul: unknown, basesPrec: unknown): Promise<string> {
+  const doc = PDF.dessiner(jsPDF, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, tva: 20 }, { polices: await chargerPolices(), logo: LOGO });
+  const uri: string = doc.output("datauristring");
+  return uri.slice(uri.indexOf(",") + 1);
+}
+
+/* ---------- Microsoft 365 ---------- */
+let jetonMs: { v: string; exp: number } | null = null;
+async function envoyerMail(sujet: string, html: string, a: string[], cc: string[], pdf: string, nom: string): Promise<string> {
+  if (!ENV.msTenant || !ENV.msClient || !ENV.msSecret) return "Secrets Microsoft 365 absents (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).";
+  if (!jetonMs || jetonMs.exp < Date.now()) {
+    const t = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(ENV.msTenant)}/oauth2/v2.0/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: ENV.msClient, client_secret: ENV.msSecret, scope: "https://graph.microsoft.com/.default", grant_type: "client_credentials" }),
+    });
+    if (!t.ok) return `Microsoft 365 refuse la connexion de l'application (${t.status}) : secret expiré ou identifiants faux.`;
+    const j = await t.json();
+    jetonMs = { v: j.access_token, exp: Date.now() + (Number(j.expires_in || 3600) - 120) * 1000 };
+  }
+  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(ENV.expediteur)}/sendMail`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + jetonMs.v, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: {
+        subject: sujet,
+        body: { contentType: "HTML", content: html },
+        toRecipients: a.map((address) => ({ emailAddress: { address } })),
+        ccRecipients: cc.map((address) => ({ emailAddress: { address } })),
+        attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: nom, contentType: "application/pdf", contentBytes: pdf }],
+      },
+      saveToSentItems: true,
+    }),
+  });
+  if (r.status === 202) return "";
+  return `Microsoft 365 a refusé l'envoi (${r.status}) : ${(await r.text()).slice(0, 300)}`;
+}
+
+/* ---------- un envoi : réserver la ligne du journal, composer, envoyer, noter ---------- */
+async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, unknown>> {
+  const ttcPrec = b.precedent?.ttc ?? null;
+  const calcul = C.calculer(cl.config, b.ttc, 20);
+  const basesPrec = ttcPrec ? C.bases(ttcPrec, 20) : null;
+  const res = await rest("/gt_clients_envois", {
+    method: "POST", headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ client_id: cl.id, releve_le: b.releve_le, lundi: b.lundi, cible: e.cible, declencheur: e.declencheur, statut: "en_cours",
+      destinataires: e.a, copies: e.cc, ttc: b.ttc, prix: calcul, motif: e.motif ?? null, par_email: e.par ?? null }),
+  });
+  if (res.status === 409) return { client: cl.nom, statut: e.cible === "client" ? "deja_envoye" : "en_cours_ailleurs" };
+  if (!res.ok) return { client: cl.nom, statut: "echec", message: "Journal illisible : " + (await res.text()).slice(0, 200) };
+  const ligne = (await res.json())[0];
+  let erreur = "", sujet = "";
+  try {
+    const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, cible: e.cible,
+      variation: C.variationGnr(b.ttc, ttcPrec), destinataires: cl.destinataires });
+    sujet = m.sujet;
+    const pdf = await fabriquerPdf(cl, b, calcul, basesPrec);
+    erreur = await envoyerMail(m.sujet, m.html, e.a, e.cc, pdf, C.nomFichier(cl, b.lundi));
+  } catch (x) {
+    erreur = "Erreur pendant la préparation : " + String((x as Error).message ?? x).slice(0, 200);
+  }
+  await rest(`/gt_clients_envois?id=eq.${ligne.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ statut: erreur ? "echec" : "envoye", message: erreur || null, sujet, traite_le: new Date().toISOString() }),
+  });
+  return { client: cl.nom, cible: e.cible, statut: erreur ? "echec" : "envoye", message: erreur || undefined, destinataires: e.a.length, copies: e.cc.length };
+}
+
+/* dernier barème signalé à l'équipe, et celui de la semaine précédente */
+async function dernierBareme(): Promise<Bareme> {
+  const r = await rest("/gt_tp_alertes?mode=eq.auto&statut=eq.envoye&select=releve_le,lundi,ttc&order=releve_le.desc&limit=2");
+  const l = r.ok ? await r.json() as { releve_le: string; lundi: string; ttc: Record<string, number> }[] : [];
+  if (!l.length) return { ok: false, raison: "Aucun barème DIREM signalé pour le moment (alerte gt-direm-alerte).", releve_le: "", lundi: "", ttc: {}, precedent: null };
+  let precedent = l[1] ? { releve_le: l[1].releve_le, ttc: l[1].ttc } : null;
+  if (!precedent) {
+    const g = await rest(`/gt_tp_grilles?lundi=lt.${l[0].lundi}&select=releve_le,lundi,gnr_ttc,gazole_ttc,fod_ttc&order=lundi.desc&limit=1`);
+    const x = g.ok ? (await g.json())[0] : null;
+    if (x) precedent = { releve_le: x.releve_le ?? x.lundi, ttc: { gnr: +x.gnr_ttc, gazole: +x.gazole_ttc, fod: +x.fod_ttc } };
+  }
+  return { ok: true, releve_le: l[0].releve_le, lundi: l[0].lundi, ttc: l[0].ttc, precedent };
+}
+
+const propres = (l: string[] | null | undefined) => [...new Set((l ?? []).map((m) => String(m).trim().toLowerCase()).filter(Boolean))];
+
+/* A. passage planifié */
+async function planifie(): Promise<Record<string, unknown>> {
+  const r = await rest("/gt_clients?actif=is.true&mode=in.(test,auto)&select=*&order=ordre");
+  if (!r.ok) return { ok: false, message: "Grilles clients illisibles : exécuter le script SQL 36." };
+  const clients = await r.json() as Client[];
+  if (!clients.length) return { ok: true, statut: "aucun_client" };
+  const b = await dernierBareme();
+  if (!b.ok) return { ok: false, statut: "illisible", message: b.raison };
+  // une réservation restée « en_cours » plus de 10 minutes (fonction interrompue) est rendue à l'essai suivant
+  await rest(`/gt_clients_envois?statut=eq.en_cours&cree_le=lt.${new Date(Date.now() - 6e5).toISOString()}`, {
+    method: "PATCH", body: JSON.stringify({ statut: "echec", message: "Interrompu avant la fin." }),
+  });
+  const horsNorme = C.horsNorme(b.ttc, b.precedent?.ttc ?? null);
+  const resultats = [];
+  for (const cl of clients) {
+    // déjà traité pour ce relevé (ou un relevé plus récent) ? trop d'échecs ?
+    const j = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&declencheur=eq.auto&select=releve_le,statut,cible&releve_le=gte.${b.releve_le}`);
+    const lignes = j.ok ? await j.json() as { releve_le: string; statut: string; cible: string }[] : [];
+    const c2 = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&cible=eq.client&statut=eq.envoye&releve_le=gte.${b.releve_le}&select=id`);
+    if (c2.ok && (await c2.json()).length) { resultats.push({ client: cl.nom, statut: "deja_envoye" }); continue; }
+    if (lignes.some((l) => l.statut === "envoye" && (cl.mode === "test" ? l.cible === "test" : l.cible !== "test"))) { resultats.push({ client: cl.nom, statut: "deja_traite" }); continue; }
+    if (lignes.filter((l) => l.statut === "echec" && l.releve_le === b.releve_le).length >= TENTATIVES_MAX) { resultats.push({ client: cl.nom, statut: "abandon" }); continue; }
+
+    const copies = propres(cl.copies).filter((m) => INTERNE.test(m));
+    const test = [cl.test_a].map((m) => String(m || "").toLowerCase()).filter((m) => INTERNE.test(m));
+    if (cl.mode === "test") {
+      if (!test.length) { resultats.push({ client: cl.nom, statut: "pas_d_adresse_de_test" }); continue; }
+      resultats.push(await traiter(cl, b, { a: test, cc: [], cible: "test", declencheur: "auto" }));
+    } else if (horsNorme) {
+      const equipe = copies.length ? copies : test;
+      resultats.push(await traiter(cl, b, { a: equipe, cc: [], cible: "equipe", declencheur: "auto", motif: "variation_hors_norme" }));
+    } else {
+      const a = propres(cl.destinataires).filter((m) => C.estMail(m));
+      if (!a.length) { resultats.push({ client: cl.nom, statut: "aucun_destinataire" }); continue; }
+      resultats.push(await traiter(cl, b, { a, cc: copies.filter((m) => !a.includes(m)), cible: "client", declencheur: "auto" }));
+    }
+  }
+  return { ok: true, releve_le: b.releve_le, hors_norme: horsNorme, resultats };
+}
+
+/* B. depuis l'outil (administrateur) */
+async function depuisOutil(req: Request, corps: Record<string, unknown>): Promise<[Record<string, unknown>, number]> {
+  const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!jeton || !ENV.anon) return [{ ok: false, message: "Connexion requise." }, 401];
+  const u = await fetch(`${ENV.url}/auth/v1/user`, { headers: { apikey: ENV.anon, Authorization: "Bearer " + jeton } });
+  if (!u.ok) return [{ ok: false, message: "Session expirée : reconnectez-vous au portail." }, 401];
+  const email = String((await u.json()).email ?? "").toLowerCase();
+  const adm = await fetch(`${ENV.url}/rest/v1/rpc/gt_est_admin`, { method: "POST", headers: { apikey: ENV.anon, Authorization: "Bearer " + jeton, "Content-Type": "application/json" }, body: "{}" });
+  if (!adm.ok || (await adm.json()) !== true) return [{ ok: false, message: "Réservé aux administrateurs de la grille tarifaire." }, 403];
+
+  const id = Number(corps.client_id), action = corps.action;
+  if (!Number.isInteger(id) || id <= 0 || (action !== "test" && action !== "client")) return [{ ok: false, message: "Requête invalide." }, 400];
+  const r = await rest(`/gt_clients?id=eq.${id}&select=*`);
+  const cl = r.ok ? (await r.json())[0] as Client : null;
+  if (!cl) return [{ ok: false, message: "Grille client introuvable." }, 404];
+  const b = await dernierBareme();
+  if (!b.ok) return [{ ok: false, message: b.raison ?? "Barème du ministère illisible." }, 502];
+
+  let e: Envoi;
+  if (action === "test") {
+    const a = INTERNE.test(email) ? [email] : [cl.test_a].filter((m) => INTERNE.test(m));
+    if (!a.length) return [{ ok: false, message: "Aucune adresse @hympyr.fr pour le test." }, 400];
+    e = { a, cc: [], cible: "test", declencheur: "admin", par: email };
+  } else {
+    const a = propres(cl.destinataires).filter((m) => C.estMail(m));
+    if (!a.length) return [{ ok: false, message: "Aucun destinataire client enregistré." }, 400];
+    const cc = propres(cl.copies).filter((m) => INTERNE.test(m) && !a.includes(m));
+    e = { a, cc, cible: "client", declencheur: "admin", par: email };
+  }
+  const res = await traiter(cl, b, e);
+  if (res.statut === "deja_envoye") return [{ ok: false, statut: "deja_envoye", message: `Les tarifs de la semaine du ${C.dateFr(b.lundi)} sont déjà partis chez ${cl.nom}.` }, 409];
+  if (res.statut !== "envoye") return [{ ok: false, ...res }, 502];
+  return [{ ok: true, ...res, a: e.a, cc: e.cc, lundi: b.lundi, releve_le: b.releve_le }, 200];
+}
+
+Deno.serve(async (req) => {
+  const o = req.headers.get("origin") ?? "";
+  const cors = { "Access-Control-Allow-Origin": ORIGINES.has(o) ? o : ORIGINE, "Access-Control-Allow-Headers": "content-type, authorization, apikey, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" };
+  const json = (corps: unknown, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { ...cors, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return json({ ok: false, message: "Méthode non autorisée." }, 405);
+  if (!ENV.url || !ENV.serveur) return json({ ok: false, message: "Fonction mal configurée." }, 500);
+  let corps: Record<string, unknown> = {};
+  try { corps = await req.json(); } catch { /* appel planifié : corps vide */ }
+
+  const cron = req.headers.get("x-gt-cron");
+  if (cron) {
+    const v = await rest("/rpc/gt_tp_alerte_jeton_valide", { method: "POST", body: JSON.stringify({ p_jeton: cron }) });
+    if (!v.ok || (await v.json()) !== true) return json({ ok: false, message: "Appel non autorisé." }, 401);
+    return json(await planifie());
+  }
+  const [corpsRep, statut] = await depuisOutil(req, corps);
+  return json(corpsRep, statut);
+});

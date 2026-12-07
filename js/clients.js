@@ -1,0 +1,332 @@
+/* =====================================================================
+   Grille tarifaire · Chantiers TP, vue « Clients » (grilles propres à un client : Sablières Malet, NGE…)
+   Chargé après tp.js : utilise ses outils (ST, tpSel, tpPrec, transitionTP) et ceux d'app.js.
+   - Chaque grille client se calcule sur le barème DIREM de la semaine affichée (mêmes bases PGNRD, PGOD, PFODD).
+   - PDF au gabarit Hympyr Energies, destiné au client (js/cli-pdf.js, le même que l'e-mail automatique).
+   - Envoi : automatique après chaque barème (fonction Edge gt-clients-envoi), ou depuis cette page (test, client).
+   - Modification : sections, colonnes produit, paliers, ajouts en € HT par m³ (mode de calcul par grille),
+     destinataires, copies internes, mode d'envoi. Réservée aux administrateurs ; contrôlée par la base (SQL 36).
+   ===================================================================== */
+'use strict';
+const CLI = window.GT_CLI;
+I.users = '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.6.7 2.7 2.2 3 4.6"/>';
+I.send = '<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>';
+I.flask = '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>';
+
+const CL = { liste: [], envois: [], absent: false, sel: store.get('gt-cli-sel', null), edit: null };
+const MODE_CHIP = { arret: ['wait', 'Envoi suspendu'], test: ['warn', 'Mode test'], auto: ['', 'Envoi automatique'] };
+
+async function chargerClients() {
+  const r = await sb.from('gt_clients').select('*').order('ordre').order('id');
+  if (r.error) { CL.absent = true; CL.liste = []; return; }
+  CL.absent = false; CL.liste = r.data || [];
+  if (S.admin) {
+    const e = await sb.from('gt_clients_envois').select('id,client_id,releve_le,lundi,cible,declencheur,statut,destinataires,copies,motif,sujet,message,par_email,cree_le,traite_le').order('id', { ascending: false }).limit(300);
+    CL.envois = e.error ? [] : e.data || [];
+  }
+}
+const clientSel = () => CL.liste.find(c => c.id === CL.sel) || CL.liste[0] || null;
+const ttcDe = g => g ? { gnr: +g.gnr_ttc, gazole: +g.gazole_ttc, fod: +g.fod_ttc } : null;
+const listeMails = l => (l || []).map(esc).join(', ');
+
+/* ---------- consultation (corps de la vue « Clients » de l'onglet Chantiers TP) ---------- */
+function panneauClients(g, p) {
+  if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase, puis recharge la page.</p></div>`;
+  if (!CL.liste.length) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille client</h3><p>${S.admin ? 'Créez la première : sections, paliers et mode de calcul sur le barème DIREM.' : 'Les grilles propres à un client apparaîtront ici.'}</p>
+    ${S.admin ? `<div class="btn-row" style="justify-content:center;margin-top:16px"><button class="btn mag" data-cl="nouvelle">${ic('plus')}Nouvelle grille client</button></div>` : ''}</div>`;
+  const c = clientSel();
+  const calc = g ? CLI.calculer(c.config, ttcDe(g), tvaTP()) : null;
+  const avant = p ? CLI.calculer(c.config, ttcDe(p), tvaTP()) : null;
+  const [mc, ml] = MODE_CHIP[c.mode] || MODE_CHIP.arret;
+  const envois = CL.envois.filter(e => e.client_id === c.id).slice(0, 6);
+  return `
+    <div class="cl-choix" data-st>
+      <div class="seg glass glide" id="clSel" aria-label="Client"></div>
+      ${S.admin ? `<button class="btn ghost sm mag" data-cl="nouvelle">${ic('plus')}Nouvelle grille client</button>` : ''}</div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div><h2>${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:3px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
+        <p>${g ? `Prix HT en euros par m³, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
+        ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Copie :</b> ${listeMails(c.copies)}` : ''}${c.mode === 'test' ? ` · <b>Test :</b> ${esc(c.test_a)}` : ''}</span></p>` : ''}</div>
+        <div class="btn-row">
+          ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button>` : ''}
+          ${S.admin ? `<button class="btn ghost sm mag" data-cl="test">${ic('flask')}Envoyer un test</button>
+            <button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
+            <button class="btn sm mag" data-cl="modifier">${ic('sliders')}Modifier</button>` : ''}</div></div>
+      <div class="cl-secs">${(calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
+      ${(c.config.mentions || []).length ? `<ul class="cl-mentions">${c.config.mentions.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+      ${S.admin ? `<div class="cl-envois"><span class="label">Derniers envois</span>${envois.length ? `<div class="list">${envois.map(ligneEnvoi).join('')}</div>` : `<p class="muted">Aucun envoi pour le moment. ${c.mode === 'arret' ? 'Envoi automatique suspendu.' : `Le prochain part dès la publication du barème DIREM${c.mode === 'test' ? `, à ${esc(c.test_a)} seulement (mode test)` : ''}.`}</p>`}</div>` : ''}
+    </div>`;
+}
+function tableSection(s, avant, conf) {
+  const prev = {}; if (avant) avant.lignes.forEach(l => { prev[l.id] = l.prix; });
+  return `<div class="cl-sec"><h3>${esc(s.titre)}${s.sous_titre ? ` <small>${esc(s.sous_titre)}</small>` : ''}</h3>
+    <div class="tp-table"><table class="g tp cl"><thead><tr><th>Quantité livrée</th>${s.colonnes.map(k => `<th class="c"><span class="prodtag ${k.produit}">${esc(k.libelle)}</span></th>`).join('')}</tr></thead>
+    <tbody>${s.lignes.map((l, li) => `<tr><td class="pal"><b>${esc(l.palier)}</b></td>${s.colonnes.map(k => {
+      const v = l.prix[k.id], a = conf.lignes[li].ajouts ? conf.lignes[li].ajouts[k.id] : null, pv = prev[l.id] ? prev[l.id][k.id] : null;
+      return `<td class="ttc prixp" title="${esc(CLI.decrire(k, a))}">${v === null || v === undefined ? `<span class="chip wait">${a === null || a === undefined ? 'Sur demande' : '—'}</span>` : `<span class="pp ${k.produit}">${CLI.format(v)} €</span>${pv !== null && pv !== undefined ? deltaTP(v - pv) : ''}`}<small class="mcx">${esc(CLI.decrire(k, a))}</small></td>`;
+    }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+}
+function ligneEnvoi(e) {
+  const quand = dateHeure(e.traite_le || e.cree_le);
+  const cible = e.cible === 'test' ? 'Test' : e.cible === 'equipe' ? 'À vérifier (bloqué)' : 'Client';
+  const st = e.statut === 'envoye' ? ['', 'Envoyé'] : e.statut === 'echec' ? ['err', 'Échec'] : ['wait', 'En cours'];
+  return `<div class="tile row cl-env"><div><b>${cible} · semaine du ${TP.dateFr(e.lundi)}</b>
+    <small>${quand.j} à ${quand.h} · ${e.declencheur === 'auto' ? 'automatique' : 'depuis l\'outil' + (e.par_email ? ' par ' + esc(e.par_email) : '')} · à ${listeMails(e.destinataires)}${e.copies && e.copies.length ? ` (copie ${listeMails(e.copies)})` : ''}${e.message ? `<br><span style="color:var(--err)">${esc(e.message)}</span>` : ''}</small></div>
+    <span class="chip ${st[0]}">${st[1]}</span></div>`;
+}
+/* appelé par tp.js après chaque rendu du corps */
+function apresCorpsClients() {
+  const box = $('#clSel'); if (!box) return;
+  const c = clientSel();
+  seg(box, CL.liste.map(x => [String(x.id), x.nom]), String(c.id), async k => { CL.sel = +k; store.set('gt-cli-sel', CL.sel); await majCorps(); });
+}
+
+/* ---------- PDF (navigateur) : mêmes polices et logo que les autres PDF ---------- */
+async function pdfClient(c, g, p) {
+  const O = GT_PDF.outils; await O.charger();
+  const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
+  const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
+  const doc = GT_CLI_PDF.dessiner(window.jspdf.jsPDF, { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le, tva: tvaTP() }, { polices, logo });
+  return { blob: doc.output('blob'), nom: CLI.nomFichier(c, g.lundi) };
+}
+
+/* ---------- envois depuis l'outil ---------- */
+async function envoyerClient(c, action, btn) {
+  btn.disabled = true; const html = btn.innerHTML; btn.innerHTML = `${ic('send')}Envoi…`;
+  let res = { ok: false, message: 'Envoi impossible. Vérifiez votre connexion puis réessayez.' };
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/gt-clients-envoi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
+      body: JSON.stringify({ client_id: c.id, action })
+    });
+    res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-clients-envoi absente).' : `Erreur ${r.status}.` }));
+  } catch (e) { /* message par défaut */ }
+  btn.disabled = false; btn.innerHTML = html;
+  if (res.ok) toast(action === 'test' ? `Test envoyé à ${res.a.join(', ')}` : `Tarifs envoyés à ${c.nom} (${res.a.length} destinataire${res.a.length > 1 ? 's' : ''})`, 'send');
+  else toast(res.message || 'L\'e-mail n\'est pas parti', 'alert');
+  await chargerClients(); if (!ST.edit && !CL.edit && ST.vue === 'clients') majCorps();
+  return res.ok;
+}
+function demanderEnvoiClient(c) {
+  fermerToutes();
+  const g = tpCourante();
+  $('#clEnvTexte').innerHTML = `Tarifs de la semaine en cours${g ? ` (barème du lundi ${TP.dateFr(g.lundi)})` : ''}, calculés sur le dernier barème DIREM signalé à l'équipe.<br><b>À :</b> ${listeMails(c.destinataires)}${c.copies.length ? `<br><b>Copie :</b> ${listeMails(c.copies)}` : ''}`;
+  $('#clEnvTitre').textContent = `Envoyer ses tarifs à ${c.nom} ?`;
+  $('#clEnvOk').dataset.id = c.id;
+  ouvrir($('#clEnvoiOverlay'));
+}
+
+/* =====================================================================
+   MODIFICATION D'UNE GRILLE CLIENT (mode de calcul par grille)
+   ===================================================================== */
+const montantTxt = v => v === null || v === undefined ? '' : CLI.format(v, 2).replace(/\s/g, '');
+function ouvrirEditionClient(c) {
+  if (!S.admin) return;
+  const base = c || { id: null, nom: '', mode: 'test', actif: true, destinataires: [], copies: [...CLI.COPIES_DEFAUT], test_a: (S.user && S.user.email) || '',
+    config: { titre: '', mentions: [], sections: [{ id: 's1', titre: 'Chantiers', sous_titre: '', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l1', palier: '< 500 L', ajouts: { k1: 0 } }] }] } };
+  CL.edit = {
+    id: base.id, nom: base.nom, mode: base.mode, actif: base.actif, titre: base.config.titre || '', test_a: base.test_a || '',
+    destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
+    sections: clone(base.config.sections).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
+    origine: ''
+  };
+  // référence pour « modifications non enregistrées » : même transformation que l'enregistrement
+  if (c) CL.edit.origine = JSON.stringify(versClient(CL.edit));
+  transitionTP();
+}
+/* forme envoyée à la base (et comparée pour savoir s'il y a des modifications) */
+function versClient(ed) {
+  const sections = ed.sections.map(s => ({ id: s.id, titre: s.titre.trim(), sous_titre: (s.sous_titre || '').trim(), colonnes: s.colonnes.map(k => ({ id: k.id, libelle: k.libelle.trim(), base: k.base, produit: k.produit })),
+    lignes: s.lignes.map(l => ({ id: l.id, palier: l.palier.trim(), ajouts: Object.fromEntries(s.colonnes.map(k => { const t = String(l.ajouts[k.id] ?? '').trim(); return [k.id, t === '' ? null : (TP.lireMontant(t) ?? NaN)]; })) })) }));
+  return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, test_a: ed.test_a.trim().toLowerCase(), destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
+    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean) } };
+}
+function problemes(x) {
+  const pbs = CLI.verifier(x);
+  x.config.sections.forEach((s, i) => s.lignes.forEach(l => s.colonnes.forEach(k => { if (Number.isNaN(l.ajouts[k.id])) pbs.push(`Section ${i + 1}, ${l.palier || 'palier'} : montant illisible (ex. -15 ou 20,5).`); })));
+  return [...new Set(pbs)];
+}
+const optBasesCl = sel => CLI.BASES.map(b => `<option value="${b.k}" ${b.k === sel ? 'selected' : ''}>${b.k} · ${b.nom.replace('Barème ', '')}</option>`).join('');
+const optProduitsCl = sel => CLI.PRODUITS.map(p => `<option value="${p.k}" ${p.k === sel ? 'selected' : ''}>${p.nom}</option>`).join('');
+function renderEditionClient(box) {
+  const ed = CL.edit;
+  box.innerHTML = `
+    <div class="head glass" data-st>
+      <div class="txt"><span class="label">${ed.id ? 'Modifier la grille client' : 'Nouvelle grille client'}</span>
+        <h1 style="margin-top:8px">${esc(ed.nom || 'Nouveau client')}</h1>
+        <p>Chaque case = base de sa colonne (barème DIREM GNR, gazole ou fioul, HT par m³) + le montant ajouté en euros par m³ (négatif pour une remise). Une case vide affiche « Sur demande ». Les prix se recalculent chaque semaine.</p></div>
+      ${ed.id ? `<div class="btn-row"><button class="btn ghost sm mag danger" data-cl="supprimer">${ic('trash')}Supprimer la grille</button></div>` : ''}
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec le PDF. Les copies sont internes (@hympyr.fr).</p></div></div>
+      <div class="fields cl-fields">
+        <label class="field"><span>Nom du client</span><input class="in" data-cf="nom" value="${esc(ed.nom)}" maxlength="80"></label>
+        <label class="field"><span>Titre du PDF <em class="opt">facultatif</em></span><input class="in" data-cf="titre" value="${esc(ed.titre)}" maxlength="80" placeholder="Tarifs ${esc(ed.nom || 'du client')}"></label>
+        <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-cf="destinataires" value="${esc(ed.destinataires)}" inputmode="email"></label>
+        <label class="field wide"><span>Copies internes</span><input class="in" data-cf="copies" value="${esc(ed.copies)}" inputmode="email"></label>
+        <label class="field"><span>Adresse de test</span><input class="in" data-cf="test_a" value="${esc(ed.test_a)}" inputmode="email"></label>
+        <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
+        <label class="field wide"><span>Conditions en bas de grille <em class="opt">une par ligne</em></span><textarea class="in" data-cf="mentions" rows="3">${esc(ed.mentions)}</textarea></label>
+      </div>
+    </div>
+    <div class="tp-ed" id="clSecs">${ed.sections.map((s, si) => editeurSection(s, si)).join('')}
+      <button class="btn ghost mag tp-ajout" data-cle="ajout-s" ${ed.sections.length >= CLI.LIMITES.sections ? 'disabled' : ''}>${ic('plus')}Ajouter une section</button></div>
+    <div class="calc-bar glass" id="clEdBar"><span id="clEdTxt"></span>
+      <div class="btn-row"><button class="btn ghost sm mag" data-cl="ed-annuler">Annuler</button><button class="btn sm mag" id="clEdSave">Enregistrer</button></div></div>`;
+  seg($('#clMode'), CLI.MODES.map(m => [m.k, m.nom]), ed.mode, k => { ed.mode = k; majEditionClient(); });
+  $('#clEdSave').onclick = enregistrerClient;
+  majEditionClient();
+}
+function editeurSection(s, si) {
+  const ed = CL.edit;
+  return `<article class="tp-card glass cl-card" data-s="${si}" data-st>
+    <div class="tp-card-h"><input class="in nom" data-sf="titre" value="${esc(s.titre)}" maxlength="80" placeholder="Titre de la section (ex. Chantiers BAB)" aria-label="Titre de la section">
+      <input class="in" data-sf="sous_titre" value="${esc(s.sous_titre || '')}" maxlength="90" placeholder="Précision (facultatif)" aria-label="Précision" style="flex:1;min-width:0">
+      <div class="btn-row">
+        <button class="icon-btn sm mag" data-cle="haut" aria-label="Monter" title="Monter" ${si === 0 ? 'disabled' : ''}>${ic('up')}</button>
+        <button class="icon-btn sm mag" data-cle="bas" aria-label="Descendre" title="Descendre" ${si === ed.sections.length - 1 ? 'disabled' : ''}>${ic('dn')}</button>
+        <button class="icon-btn sm mag danger" data-cle="suppr-s" aria-label="Supprimer la section" title="Supprimer la section" ${ed.sections.length === 1 ? 'disabled' : ''}>${ic('trash')}</button></div></div>
+    <div class="cl-grid" style="--n:${s.colonnes.length}">
+      <div class="cl-hd"><span class="label">Colonnes produit</span></div>
+      ${s.colonnes.map((k, ki) => `<div class="cl-col" data-k="${ki}">
+        <input class="in xs" data-kf="libelle" value="${esc(k.libelle)}" maxlength="30" aria-label="Libellé de la colonne" placeholder="Libellé">
+        <div class="cl-col2"><select class="in xs" data-kf="base" aria-label="Base de calcul">${optBasesCl(k.base)}</select>
+          <select class="in xs prodsel ${esc(k.produit)}" data-kf="produit" aria-label="Produit (couleur du prix)">${optProduitsCl(k.produit)}</select>
+          <button class="icon-btn sm mag danger" data-cle="suppr-k" aria-label="Supprimer la colonne" title="Supprimer la colonne" ${s.colonnes.length === 1 ? 'disabled' : ''}>${ic('x')}</button></div></div>`).join('')}
+      <div></div>
+      ${s.lignes.map((l, li) => `<div class="cl-pal" data-l="${li}"><input class="in xs" data-lf="palier" value="${esc(l.palier)}" maxlength="40" placeholder="Palier (ex. < 500 L)" aria-label="Palier"></div>
+        ${s.colonnes.map((k, ki) => `<div class="cl-cell" data-l="${li}" data-k="${ki}"><div class="money"><input class="in xs r aj" data-af="${esc(k.id)}" inputmode="decimal" value="${esc(l.ajouts[k.id] ?? '')}" placeholder="vide = sur demande" aria-label="Montant ajouté, ${esc(k.libelle)}, ${esc(l.palier)}"><em>€ / m³</em></div><span class="res"></span></div>`).join('')}
+        <div class="cl-x" data-l="${li}"><button class="icon-btn sm mag danger" data-cle="suppr-l" aria-label="Supprimer le palier" title="Supprimer le palier" ${s.lignes.length === 1 ? 'disabled' : ''}>${ic('x')}</button></div>`).join('')}
+    </div>
+    <div class="tp-card-f"><button type="button" class="lien" data-cle="ajout-l" ${s.lignes.length >= CLI.LIMITES.lignes ? 'disabled' : ''}>${ic('plus')}Ajouter un palier</button>
+      <button type="button" class="lien" data-cle="ajout-k" style="margin-left:18px" ${s.colonnes.length >= CLI.LIMITES.colonnes ? 'disabled' : ''}>${ic('plus')}Ajouter une colonne produit</button></div>
+  </article>`;
+}
+function majEditionClient() {
+  const ed = CL.edit, x = versClient(ed), g = tpCourante(), ttc = ttcDe(g);
+  const m = CLI.MODES.find(z => z.k === ed.mode);
+  $('#clModeAide').textContent = m.aide + (ed.mode === 'auto' ? ' Si les tarifs de la semaine en cours ne sont pas encore partis chez le client, ils partent au prochain passage (15 minutes au plus).' : '');
+  const b = ttc ? CLI.bases(ttc, tvaTP()) : null;
+  $$('.cl-card').forEach(card => {
+    const s = x.config.sections[+card.dataset.s];
+    $$('.cl-cell', card).forEach(cell => {
+      const l = s.lignes[+cell.dataset.l], k = s.colonnes[+cell.dataset.k], a = l.ajouts[k.id], res = $('.res', cell);
+      $('.aj', cell).classList.toggle('bad', Number.isNaN(a));
+      res.textContent = a === null ? 'Sur demande' : !b || Number.isNaN(a) || b[k.base] === null ? '—' : `${CLI.format(CLI.arr(b[k.base] + a, 2))} € · S${g.semaine}`;
+    });
+  });
+  const pbs = problemes(x), chg = JSON.stringify(x) !== ed.origine;
+  $('#clEdTxt').innerHTML = pbs.length ? `<span style="color:var(--err)">${esc(pbs[0])}</span>` : chg ? 'Modifications non enregistrées' : 'Aucune modification';
+  $('#clEdSave').disabled = !!pbs.length || !chg;
+}
+async function enregistrerClient() {
+  const ed = CL.edit, x = versClient(ed); if (problemes(x).length) { majEditionClient(); return; }
+  const btn = $('#clEdSave'); btn.disabled = true; btn.textContent = 'Enregistrement';
+  const { data, error } = await sb.rpc('gt_cli_enregistrer', { p_id: ed.id, p_client: x });
+  btn.disabled = false; btn.textContent = 'Enregistrer';
+  if (error || !data) { toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
+  const c = Array.isArray(data) ? data[0] : data;
+  CL.sel = c.id; store.set('gt-cli-sel', c.id); CL.edit = null;
+  await chargerClients(); ST.vue = 'clients'; store.set('gt-tp-vue', 'clients');
+  await transitionTP();
+  toast(ed.id ? 'Grille client enregistrée' : 'Grille client créée');
+  chargerJournal();
+}
+async function supprimerClient(btn) {
+  const id = CL.edit && CL.edit.id; if (!id) return;
+  btn.disabled = true;
+  const { error } = await sb.rpc('gt_cli_supprimer', { p_id: id });
+  btn.disabled = false;
+  if (error) { toast(msgErreur(error, 'Suppression impossible.'), 'alert'); return; }
+  await fermer($('#clSupprOverlay'));
+  CL.edit = null; CL.sel = null; await chargerClients(); await transitionTP();
+  toast('Grille client supprimée : une copie reste dans l\'historique');
+  chargerJournal();
+}
+
+/* saisie dans l'éditeur */
+$('#v-tp').addEventListener('input', e => {
+  if (!CL.edit) return;
+  const t = e.target, ed = CL.edit, card = t.closest('[data-s]');
+  if (t.dataset.cf) { ed[t.dataset.cf] = t.value; if (t.dataset.cf === 'nom') $('#v-tp h1').textContent = t.value || 'Nouveau client'; }
+  else if (card) {
+    const s = ed.sections[+card.dataset.s];
+    if (t.dataset.sf) s[t.dataset.sf] = t.value;
+    else if (t.dataset.kf) s.colonnes[+t.closest('[data-k]').dataset.k][t.dataset.kf] = t.value;
+    else if (t.dataset.lf) s.lignes[+t.closest('[data-l]').dataset.l][t.dataset.lf] = t.value;
+    else if (t.dataset.af) s.lignes[+t.closest('[data-l]').dataset.l].ajouts[t.dataset.af] = t.value;
+  }
+  majEditionClient();
+});
+$('#v-tp').addEventListener('change', e => {
+  if (!CL.edit || !e.target.dataset.kf) return;
+  const t = e.target, s = CL.edit.sections[+t.closest('[data-s]').dataset.s], k = s.colonnes[+t.closest('[data-k]').dataset.k];
+  k[t.dataset.kf] = t.value;
+  // un barème choisi entraîne son produit (PGOD -> gazole…) ; le produit reste modifiable ensuite
+  if (t.dataset.kf === 'base') { k.produit = { PGNRD: 'gnr', PGOD: 'gazole', PFODD: 'fod' }[t.value]; }
+  const ps = $('[data-kf="produit"]', t.closest('[data-k]')); ps.value = k.produit; ps.className = `in xs prodsel ${k.produit}`;
+  majEditionClient();
+});
+/* structure : sections, colonnes, paliers ; la carte concernée se redessine en douceur */
+async function structureClient(action, card, el) {
+  const ed = CL.edit, si = card ? +card.dataset.s : -1, s = si >= 0 ? ed.sections[si] : null;
+  const ids = (l, p) => CLI.nouvelId(p, l.map(x => x.id));
+  switch (action) {
+    case 'ajout-s': { const k = { id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }; ed.sections.push({ id: ids(ed.sections, 's'), titre: '', sous_titre: '', colonnes: [k], lignes: [{ id: 'l1', palier: '', ajouts: { k1: '0' } }] }); break; }
+    case 'suppr-s': ed.sections.splice(si, 1); break;
+    case 'haut': case 'bas': { const j = action === 'haut' ? si - 1 : si + 1; [ed.sections[si], ed.sections[j]] = [ed.sections[j], ed.sections[si]]; break; }
+    case 'ajout-l': { const l = { id: ids(s.lignes, 'l'), palier: '', ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, '0'])) }; s.lignes.push(l); break; }
+    case 'suppr-l': s.lignes.splice(+el.closest('[data-l]').dataset.l, 1); break;
+    case 'ajout-k': { const k = { id: ids(s.colonnes, 'k'), libelle: '', base: 'PGNRD', produit: 'gnr' }; s.colonnes.push(k); s.lignes.forEach(l => { l.ajouts[k.id] = '0'; }); break; }
+    case 'suppr-k': { const k = s.colonnes.splice(+el.closest('[data-k]').dataset.k, 1)[0]; s.lignes.forEach(l => { delete l.ajouts[k.id]; }); break; }
+  }
+  const zone = $('#clSecs'); await animOut(zone, -4, 140); zone.getAnimations().forEach(a => a.cancel());
+  zone.innerHTML = ed.sections.map((x, i) => editeurSection(x, i)).join('') + `<button class="btn ghost mag tp-ajout" data-cle="ajout-s" ${ed.sections.length >= CLI.LIMITES.sections ? 'disabled' : ''}>${ic('plus')}Ajouter une section</button>`;
+  zone.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 6}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 320, easing: EASE });
+  majEditionClient();
+}
+
+document.addEventListener('click', async e => {
+  const se = e.target.closest('[data-cle]');
+  if (se && CL.edit) { structureClient(se.dataset.cle, se.closest('[data-s]'), se); return; }
+  const b = e.target.closest('[data-cl]'); if (!b) return;
+  const c = b.dataset.id ? CL.liste.find(x => x.id === +b.dataset.id) : clientSel();
+  switch (b.dataset.cl) {
+    case 'nouvelle': ouvrirEditionClient(null); break;
+    case 'modifier': if (c) ouvrirEditionClient(c); break;
+    case 'ed-annuler': CL.edit = null; transitionTP(); toast('Modifications annulées', 'undo'); break;
+    case 'supprimer': fermerToutes(); $('#clSupprTexte').textContent = `${CL.edit.nom} : la grille, ses destinataires et son journal d'envois disparaissent. Une copie de la grille reste dans l'historique.`; ouvrir($('#clSupprOverlay')); break;
+    case 'supprimer-ok': supprimerClient(b); break;
+    case 'test': if (c) envoyerClient(c, 'test', b); break;
+    case 'client': if (c) demanderEnvoiClient(c); break;
+    case 'client-ok': if (c && await envoyerClient(c, 'client', b)) fermer($('#clEnvoiOverlay')); break;
+    case 'pdf': {
+      const g = tpSel(); if (!c || !g) break;
+      b.disabled = true;
+      try { GT_PDF.telecharger(await pdfClient(c, g, tpPrec(g))); }
+      catch (err) { console.error(err); toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
+      b.disabled = false; break;
+    }
+  }
+});
+
+/* ---------- historique ---------- */
+function decrireJournalCli(e) {
+  const d = e.detail || {};
+  if (e.action === 'cli_grille_supprimee') return { t: `Grille client supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
+  const l = [], a = d.avant, n = d.apres || {};
+  if (!a) l.push('Grille créée');
+  else {
+    if (a.mode !== d.mode) l.push(`Envoi : ${(CLI.MODES.find(m => m.k === a.mode) || {}).nom} → ${(CLI.MODES.find(m => m.k === d.mode) || {}).nom}`);
+    if (JSON.stringify(a.destinataires) !== JSON.stringify(n.destinataires)) l.push(`Destinataires : ${(n.destinataires || []).join(', ') || 'aucun'}`);
+    if (JSON.stringify(a.copies) !== JSON.stringify(n.copies)) l.push(`Copies : ${(n.copies || []).join(', ') || 'aucune'}`);
+    (n.config && n.config.sections || []).forEach(s => {
+      const av = ((a.config && a.config.sections) || []).find(x => x.id === s.id);
+      const desc = x => x.lignes.map(li => `${li.palier} : ${x.colonnes.map(k => CLI.decrire(k, li.ajouts[k.id])).join(' / ')}`).join(' ; ');
+      if (!av) l.push(`Section ajoutée : ${s.titre}`);
+      else if (desc(av) !== desc(s) || av.titre !== s.titre) l.push(`${s.titre} : ${desc(s)}`);
+    });
+  }
+  return { t: `Grille client ${a ? 'modifiée' : 'créée'} : ${d.nom}`, i: 'users', c: '', p: CLI.MODES.find(m => m.k === d.mode) ? `Envoi ${CLI.MODES.find(m => m.k === d.mode).nom.toLowerCase()}` : '', l };
+}
