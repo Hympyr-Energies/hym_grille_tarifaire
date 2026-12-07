@@ -81,6 +81,15 @@
     fill(K.accent); doc.circle(M + lw + 9.2, M + 5.5, .9, 'F');
     doc.text(badge, M + lw + 11.4, M + 6.6, { charSpace: .28 });
 
+    // logo du client (facultatif, PNG) : aligné à droite, juste avant l'encadré de la semaine, 13 mm de haut au plus
+    const lc = d.client.logo;
+    if (lc && lc.data && +lc.r > 0) {
+      const xFin = W - M - 74 - 7, xDebut = M + lw + 6 + bw + 6;
+      let ch = 13, cw = ch * lc.r;
+      if (cw > xFin - xDebut) { cw = Math.max(0, xFin - xDebut); ch = cw / lc.r; }
+      if (cw > 8) { try { doc.addImage(lc.data, 'PNG', xFin - cw, M + (13 - ch) / 2, cw, ch); } catch (e) { /* logo illisible : PDF sans logo */ } }
+    }
+
     const tw = W - 2 * M - 74 - 8;
     font('bold', ajuste(titre, tw, 17, 12, 'bold'), K.deep); doc.text(txt(titre), M, M + 22);
     font('semibold', 8.6, K.action); doc.text('TARIFS HT · INDEXÉS CHAQUE SEMAINE SUR LE BARÈME DIREM', M, M + 27.6, { charSpace: .2 });
@@ -93,7 +102,7 @@
     fill(K.action); doc.roundedRect(px, py + ph - 9.5, pw, 9.5, 4, 4, 'F'); doc.rect(px, py + ph - 9.5, pw, 4, 'F');
     font('semibold', 6.4, K.accent); doc.text('TARIFS VALABLES', px + pw / 2, py + 6.8, { align: 'center', charSpace: .45 });
     font('bold', 15, K.blanc); doc.text(`Semaine ${semaine} · ${annee}`, px + pw / 2, py + 14.6, { align: 'center' });
-    font('normal', 6.8, K.sauge); doc.text((P => `Du vendredi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`)(C.periode(d.lundi, d.releve_le)), px + pw / 2, py + 19.4, { align: 'center' });
+    font('normal', 6.8, K.sauge); doc.text((P => `Du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`)(C.periode(d.lundi)), px + pw / 2, py + 19.4, { align: 'center' });
     font('normal', 6.4, K.blanc); doc.text(txt(`Barème DIREM publié le lundi ${C.dateFr(d.lundi)}`), px + pw / 2, py + ph - 3.7, { align: 'center' });
 
     /* ---------- bandeau : barèmes utilisés par la grille + contact ---------- */

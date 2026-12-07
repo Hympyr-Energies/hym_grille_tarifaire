@@ -23,12 +23,14 @@
 import { jsPDF } from "npm:jspdf@2.5.1";
 import "./partage/cli-calcul.js"; // copies de js/ (même contenu, vérifié par tests/clients.test.mjs)
 import "./partage/cli-pdf.js";
+import "./partage/cli-xlsx.js";
+import { zipSync, strToU8 } from "npm:fflate@0.8.2";
 import { composerMessageClient } from "./message.mjs";
 import { LOGO } from "./logo.ts";
 
 // deno-lint-ignore no-explicit-any
 const G = globalThis as any;
-const C = G.GT_CLI, PDF = G.GT_CLI_PDF;
+const C = G.GT_CLI, PDF = G.GT_CLI_PDF, XLSX = G.GT_CLI_XLSX;
 
 const ORIGINE = "https://hympyr-energies.github.io";
 const ORIGINES = new Set([ORIGINE, ...(Deno.env.get("GT_ALLOWED_ORIGIN") ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean)]);
@@ -71,9 +73,12 @@ async function fabriquerPdf(cl: Client, b: Bareme, calcul: unknown, basesPrec: u
   return uri.slice(uri.indexOf(",") + 1);
 }
 
+const enBase64 = (o: Uint8Array) => { let s = ""; for (let i = 0; i < o.length; i += 32768) s += String.fromCharCode(...o.subarray(i, i + 32768)); return btoa(s); };
+
 /* ---------- Microsoft 365 ---------- */
 let jetonMs: { v: string; exp: number } | null = null;
-async function envoyerMail(sujet: string, html: string, a: string[], cc: string[], pdf: string, nom: string): Promise<string> {
+type PieceJointe = { nom: string; type: string; base64: string };
+async function envoyerMail(sujet: string, html: string, a: string[], cc: string[], pieces: PieceJointe[]): Promise<string> {
   if (!ENV.msTenant || !ENV.msClient || !ENV.msSecret) return "Secrets Microsoft 365 absents (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).";
   if (!jetonMs || jetonMs.exp < Date.now()) {
     const t = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(ENV.msTenant)}/oauth2/v2.0/token`, {
@@ -95,7 +100,7 @@ async function envoyerMail(sujet: string, html: string, a: string[], cc: string[
         toRecipients: a.map((address) => ({ emailAddress: { address } })),
         // collaborateurs Hympyr toujours en copie cachée : le client ne voit jamais les adresses internes
         bccRecipients: cc.map((address) => ({ emailAddress: { address } })),
-        attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: nom, contentType: "application/pdf", contentBytes: pdf }],
+        attachments: pieces.map((p) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type, contentBytes: p.base64 })),
       },
       saveToSentItems: true,
     }),
@@ -122,8 +127,13 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
     const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, cible: e.cible,
       variation: C.variationGnr(b.ttc, ttcPrec), destinataires: cl.destinataires });
     sujet = m.sujet;
+    // deux pièces jointes : le PDF (au gabarit Hympyr Energies) et le même tableau en Excel
     const pdf = await fabriquerPdf(cl, b, calcul, basesPrec);
-    erreur = await envoyerMail(m.sujet, m.html, e.a, e.cc, pdf, C.nomFichier(cl, b.lundi));
+    const xlsx = enBase64(XLSX.construire({ zipSync, strToU8 }, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le }));
+    erreur = await envoyerMail(m.sujet, m.html, e.a, e.cc, [
+      { nom: C.nomFichier(cl, b.lundi), type: "application/pdf", base64: pdf },
+      { nom: XLSX.nomFichierXlsx(cl, b.lundi), type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: xlsx },
+    ]);
   } catch (x) {
     erreur = "Erreur pendant la préparation : " + String((x as Error).message ?? x).slice(0, 200);
   }

@@ -44,11 +44,11 @@ function panneauClients(g, p) {
       <div class="seg glass glide" id="clSel" aria-label="Client"></div>
       ${S.admin ? `<button class="btn ghost sm mag" data-cl="nouvelle">${ic('plus')}Nouvelle grille client</button>` : ''}</div>
     <div class="panel glass" data-st>
-      <div class="panel-h"><div><h2>${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:3px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
+      <div class="panel-h"><div>${c.logo && c.logo.data ? `<img class="cl-logo" src="${esc(c.logo.data)}" alt="Logo ${esc(c.nom)}">` : ''}<h2>${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:3px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
         <p>${g ? `Prix HT en euros par m³, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
         ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Cci :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
         <div class="btn-row">
-          ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button>` : ''}
+          ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button><button class="btn ghost sm mag" data-cl="xlsx">${ic('down')}Excel</button>` : ''}
           ${S.admin ? `<button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
             <button class="btn sm mag" data-cl="modifier">${ic('sliders')}Modifier</button>` : ''}</div></div>
       <div class="cl-secs">${(calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
@@ -87,6 +87,37 @@ async function pdfClient(c, g, p) {
   const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
   const doc = GT_CLI_PDF.dessiner(window.jspdf.jsPDF, { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le, tva: tvaTP() }, { polices, logo });
   return { blob: doc.output('blob'), nom: CLI.nomFichier(c, g.lundi) };
+}
+
+/* fichier Excel : même contenu que la pièce jointe de l'e-mail (js/cli-xlsx.js), fflate chargé à la demande */
+const FFLATE = 'https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js';
+const chargerFflate = () => new Promise((ok, ko) => { if (window.fflate) return ok(); const s = document.createElement('script'); s.src = FFLATE; s.onload = ok; s.onerror = () => ko(new Error('fflate')); document.head.appendChild(s); });
+async function xlsxClient(c, g, p) {
+  await chargerFflate();
+  const octets = GT_CLI_XLSX.construire(window.fflate, { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le });
+  return { blob: new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nom: GT_CLI_XLSX.nomFichierXlsx(c, g.lundi) };
+}
+
+/* logo client : image choisie (PNG, JPG ou SVG) -> PNG de 120 px de haut au plus, fond transparent conservé */
+function lireLogo(fichier) {
+  return new Promise((ok, ko) => {
+    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(fichier.type)) return ko(new Error('Format accepté : PNG, JPG, SVG ou WebP.'));
+    if (fichier.size > 5e6) return ko(new Error('Image trop lourde (5 Mo au plus).'));
+    const url = URL.createObjectURL(fichier), img = new Image();
+    img.onload = () => {
+      const w0 = img.naturalWidth || 600, h0 = img.naturalHeight || 200;
+      const h = Math.min(120, h0), w = Math.round(w0 * h / h0);
+      if (w / h > 12 || h / w > 3) { URL.revokeObjectURL(url); return ko(new Error('Logo trop étiré : choisissez une image plus proche d\'un bandeau horizontal.')); }
+      const cv = document.createElement('canvas'); cv.width = Math.min(w, 1200); cv.height = Math.round(cv.width * h / w);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      const data = cv.toDataURL('image/png');
+      if (data.length > 280000) return ko(new Error('Logo trop détaillé : choisissez une image plus simple.'));
+      ok({ data, r: +(cv.width / cv.height).toFixed(4) });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('Image illisible.')); };
+    img.src = url;
+  });
 }
 
 /* ---------- envois depuis l'outil ---------- */
@@ -130,6 +161,7 @@ function ouvrirEditionClient(c) {
     adblue_cond: (base.config.adblue && base.config.adblue.condition) || '',
     destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
     sections: clone(base.config.sections).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
+    logo: base.logo && base.logo.data ? { data: base.logo.data, r: +base.logo.r } : null, logo_change: false,
     origine: ''
   };
   // référence pour « modifications non enregistrées » : même transformation que l'enregistrement
@@ -162,12 +194,16 @@ function renderEditionClient(box) {
       ${ed.id ? `<div class="btn-row"><button class="btn ghost sm mag danger" data-cl="supprimer">${ic('trash')}Supprimer la grille</button></div>` : ''}
     </div>
     <div class="panel glass" data-st>
-      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec le PDF. Les collaborateurs (@hympyr.fr) sont toujours en copie cachée (Cci) : le client ne voit pas leurs adresses.</p></div></div>
+      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec la grille en PDF et en Excel. Les collaborateurs (@hympyr.fr) sont toujours en copie cachée (Cci) : le client ne voit pas leurs adresses.</p></div></div>
       <div class="fields cl-fields">
         <label class="field"><span>Nom du client</span><input class="in" data-cf="nom" value="${esc(ed.nom)}" maxlength="80"></label>
         <label class="field"><span>Titre du PDF <em class="opt">facultatif</em></span><input class="in" data-cf="titre" value="${esc(ed.titre)}" maxlength="80" placeholder="Tarifs ${esc(ed.nom || 'du client')}"></label>
         <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-cf="destinataires" value="${esc(ed.destinataires)}" inputmode="email"></label>
         <label class="field wide"><span>Copies cachées (Cci) <em class="opt">collaborateurs @hympyr.fr</em></span><input class="in" data-cf="copies" value="${esc(ed.copies)}" inputmode="email"></label>
+        <div class="field wide"><span>Logo du client <em class="opt">facultatif · PNG, JPG ou SVG · affiché sur le PDF et l'Excel</em></span>
+          <div class="cl-logo-ed"><div class="cl-logo-apercu" id="clLogoApercu">${logoApercu(ed)}</div>
+            <label class="btn ghost sm mag">${ic('plus')}Choisir une image<input type="file" id="clLogoFichier" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></label>
+            <button class="btn ghost sm mag" data-cle="logo-retirer" ${ed.logo ? '' : 'disabled'}>${ic('trash')}Retirer</button></div></div>
         <label class="field"><span>Prix AdBlue vrac <em class="opt">vide = non affiché</em></span><div class="money"><input class="in r" data-cf="adblue_prix" value="${esc(ed.adblue_prix)}" inputmode="decimal" placeholder="0,470"><em>€ HT / L</em></div></label>
         <label class="field"><span>Condition AdBlue <em class="opt">facultatif</em></span><input class="in" data-cf="adblue_cond" value="${esc(ed.adblue_cond)}" maxlength="60" placeholder="à partir de 600 litres"></label>
         <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
@@ -220,7 +256,7 @@ function majEditionClient() {
       res.textContent = a === null ? 'Sur demande' : !b || Number.isNaN(a) || b[k.base] === null ? '—' : `${CLI.format(CLI.arr(b[k.base] + a, 2))} € · S${g.semaine}`;
     });
   });
-  const pbs = problemes(x), chg = JSON.stringify(x) !== ed.origine;
+  const pbs = problemes(x), chg = JSON.stringify(x) !== ed.origine || ed.logo_change;
   $('#clEdTxt').innerHTML = pbs.length ? `<span style="color:var(--err)">${esc(pbs[0])}</span>` : chg ? 'Modifications non enregistrées' : 'Aucune modification';
   $('#clEdSave').disabled = !!pbs.length || !chg;
 }
@@ -231,6 +267,10 @@ async function enregistrerClient() {
   btn.disabled = false; btn.textContent = 'Enregistrer';
   if (error || !data) { toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
   const c = Array.isArray(data) ? data[0] : data;
+  if (ed.logo_change) {
+    const r = await sb.rpc('gt_cli_logo', { p_id: c.id, p_logo: ed.logo });
+    if (r.error) toast(msgErreur(r.error, 'Grille enregistrée, mais le logo n\'a pas pu l\'être. Réessayez depuis Modifier.'), 'alert');
+  }
   CL.sel = c.id; store.set('gt-cli-sel', c.id); CL.edit = null;
   await chargerClients(); ST.vue = 'clients'; store.set('gt-tp-vue', 'clients');
   await transitionTP();
@@ -263,7 +303,20 @@ $('#v-tp').addEventListener('input', e => {
   }
   majEditionClient();
 });
-$('#v-tp').addEventListener('change', e => {
+const logoApercu = ed => ed.logo ? `<img src="${esc(ed.logo.data)}" alt="Logo">` : '<span class="muted">Aucun logo</span>';
+function majLogo() {
+  const a = $('#clLogoApercu'); if (!a) return;
+  a.style.opacity = 0;
+  setTimeout(() => { a.innerHTML = logoApercu(CL.edit); a.style.opacity = 1; const r = $('[data-cle="logo-retirer"]'); if (r) r.disabled = !CL.edit.logo; majEditionClient(); }, 160);
+}
+$('#v-tp').addEventListener('change', async e => {
+  if (CL.edit && e.target.id === 'clLogoFichier') {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { CL.edit.logo = await lireLogo(f); CL.edit.logo_change = true; majLogo(); }
+    catch (err) { toast(err.message || 'Image illisible.', 'alert'); }
+    return;
+  }
   if (!CL.edit || !e.target.dataset.kf) return;
   const t = e.target, s = CL.edit.sections[+t.closest('[data-s]').dataset.s], k = s.colonnes[+t.closest('[data-k]').dataset.k];
   k[t.dataset.kf] = t.value;
@@ -293,6 +346,7 @@ async function structureClient(action, card, el) {
 
 document.addEventListener('click', async e => {
   const se = e.target.closest('[data-cle]');
+  if (se && CL.edit && se.dataset.cle === 'logo-retirer') { CL.edit.logo = null; CL.edit.logo_change = true; majLogo(); return; }
   if (se && CL.edit) { structureClient(se.dataset.cle, se.closest('[data-s]'), se); return; }
   const b = e.target.closest('[data-cl]'); if (!b) return;
   const c = b.dataset.id ? CL.liste.find(x => x.id === +b.dataset.id) : clientSel();
@@ -304,6 +358,13 @@ document.addEventListener('click', async e => {
     case 'supprimer-ok': supprimerClient(b); break;
     case 'client': if (c) demanderEnvoiClient(c); break;
     case 'client-ok': if (c && await envoyerClient(c, 'client', b)) fermer($('#clEnvoiOverlay')); break;
+    case 'xlsx': {
+      const g = tpSel(); if (!c || !g) break;
+      b.disabled = true;
+      try { GT_PDF.telecharger(await xlsxClient(c, g, tpPrec(g))); }
+      catch (err) { console.error(err); toast('Fichier Excel impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
+      b.disabled = false; break;
+    }
     case 'pdf': {
       const g = tpSel(); if (!c || !g) break;
       b.disabled = true;
@@ -317,6 +378,7 @@ document.addEventListener('click', async e => {
 /* ---------- historique ---------- */
 function decrireJournalCli(e) {
   const d = e.detail || {};
+  if (e.action === 'cli_logo_modifie') return { t: `Logo ${d.logo ? 'modifié' : 'retiré'} : ${d.nom}`, i: 'users', c: '', p: 'Grille client', l: [] };
   if (e.action === 'cli_grille_supprimee') return { t: `Grille client supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
   const l = [], a = d.avant, n = d.apres || {};
   if (!a) l.push('Grille créée');

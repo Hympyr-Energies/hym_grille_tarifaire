@@ -67,9 +67,9 @@ test('e-mail : un seul client, ses prix, le bon objet selon la cible', () => {
   assert.match(e.html, /−72,92 €/);
   assert.doesNotMatch(e.html, /Malet|malet/);
   assert.doesNotMatch(e.html, /Envoi de test/);
-  assert.match(e.html, /du vendredi 04\/12\/2026 au vendredi 11\/12\/2026/);
-  assert.match(e.texte, /du 04\/12\/2026 au 11\/12\/2026/);
-  assert.deepEqual(C.periode('2026-12-07', null), { debut: '2026-12-04', fin: '2026-12-11' });
+  assert.match(e.html, /du lundi 07\/12\/2026 au vendredi 11\/12\/2026/);
+  assert.match(e.texte, /du 07\/12\/2026 au 11\/12\/2026/);
+  assert.deepEqual(C.periode('2026-12-07'), { debut: '2026-12-07', fin: '2026-12-11' });
   assert.match(e.html, /AdBlue vrac : 0,470 € HT \/ litre\./);
   const v = composerMessageClient(C, { ...d, cible: 'equipe', variation: -0.11 });
   assert.match(v.sujet, /^\[À VÉRIFIER\] /);
@@ -91,13 +91,31 @@ test('plus de mode test : Suspendu et Automatique seulement', () => {
   assert.match(C.verifier({ ...C.MODELES.nge, mode: 'test', copies: [] }).join(), /Mode d'envoi inconnu/);
 });
 
+test('Excel : une feuille avec les prix en nombres, la période et le logo du client', async () => {
+  const { createRequire } = await import('node:module');
+  const X = createRequire(import.meta.url)('../js/cli-xlsx.js');
+  // fflate simulé : on lit les fichiers du classeur sans les zipper
+  const faux = { strToU8: t => Buffer.from(t, 'utf8'), zipSync: f => f };
+  const g = { ...C.MODELES.nge, logo: { data: 'data:image/png;base64,iVBORw0KGgo=', r: 3.1 } };
+  const f = X.construire(faux, { client: g, calcul: C.calculer(g.config, { gnr: 1.6003 }), bases_prec: C.bases(S49), lundi: '2026-12-07', releve_le: '2026-12-04' });
+  const feuille = f['xl/worksheets/sheet1.xml'].toString();
+  assert.match(feuille, /<v>1393\.58<\/v>/);
+  assert.match(feuille, /du lundi 07\/12\/2026 au vendredi 11\/12\/2026/);
+  assert.match(feuille, /AdBlue vrac : 0,470/);
+  assert.doesNotMatch(feuille, /Malet/);
+  assert.ok(f['xl/media/logo.png'] && f['xl/drawings/drawing1.xml']);
+  assert.equal(X.nomFichierXlsx({ slug: 'nge' }, '2026-12-07'), 'tarifs_nge_S50_2026.xlsx');
+  const sans = X.construire(faux, { client: C.MODELES.malet, calcul: C.calculer(C.MODELES.malet.config, { gnr: 1.6003 }), lundi: '2026-12-07' });
+  assert.equal(sans['xl/media/logo.png'], undefined);
+});
+
 test('nom du fichier PDF', () => {
   assert.equal(C.nomFichier({ slug: 'malet' }, '2026-12-14'), 'tarifs_malet_S51_2026.pdf');
 });
 
 test('la fonction Edge embarque les mêmes modules que la page', async () => {
   const fs = await import('node:fs');
-  for (const f of ['cli-calcul.js', 'cli-pdf.js']) {
+  for (const f of ['cli-calcul.js', 'cli-pdf.js', 'cli-xlsx.js']) {
     assert.equal(fs.readFileSync(new URL('../supabase/functions/gt-clients-envoi/partage/' + f, import.meta.url), 'utf8'),
       fs.readFileSync(new URL('../js/' + f, import.meta.url), 'utf8'), `copie de ${f} à refaire (cp js/${f} supabase/functions/gt-clients-envoi/partage/)`);
   }
