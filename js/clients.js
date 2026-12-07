@@ -3,7 +3,7 @@
    Chargé après tp.js : utilise ses outils (ST, tpSel, tpPrec, transitionTP) et ceux d'app.js.
    - Chaque grille client se calcule sur le barème DIREM de la semaine affichée (mêmes bases PGNRD, PGOD, PFODD).
    - PDF au gabarit Hympyr Energies, destiné au client (js/cli-pdf.js, le même que l'e-mail automatique).
-   - Envoi : automatique après chaque barème (fonction Edge gt-clients-envoi), ou depuis cette page (test, client).
+   - Envoi : automatique après chaque barème (fonction Edge gt-clients-envoi), ou depuis cette page (« Envoyer au client »).
    - Modification : sections, colonnes produit, paliers, ajouts en € HT par m³ (mode de calcul par grille),
      destinataires, copies internes, mode d'envoi. Réservée aux administrateurs ; contrôlée par la base (SQL 36).
    ===================================================================== */
@@ -14,7 +14,7 @@ I.send = '<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>';
 I.flask = '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>';
 
 const CL = { liste: [], envois: [], absent: false, sel: store.get('gt-cli-sel', null), edit: null };
-const MODE_CHIP = { arret: ['wait', 'Envoi suspendu'], test: ['warn', 'Mode test'], auto: ['', 'Envoi automatique'] };
+const MODE_CHIP = { arret: ['wait', 'Envoi suspendu'], auto: ['', 'Envoi automatique'] };
 
 async function chargerClients() {
   const r = await sb.from('gt_clients').select('*').order('ordre').order('id');
@@ -46,15 +46,14 @@ function panneauClients(g, p) {
     <div class="panel glass" data-st>
       <div class="panel-h"><div><h2>${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:3px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
         <p>${g ? `Prix HT en euros par m³, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
-        ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Copie :</b> ${listeMails(c.copies)}` : ''}${c.mode === 'test' ? ` · <b>Test :</b> ${esc(c.test_a)}` : ''}</span></p>` : ''}</div>
+        ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Copie :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
         <div class="btn-row">
           ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button>` : ''}
-          ${S.admin ? `<button class="btn ghost sm mag" data-cl="test">${ic('flask')}Envoyer un test</button>
-            <button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
+          ${S.admin ? `<button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
             <button class="btn sm mag" data-cl="modifier">${ic('sliders')}Modifier</button>` : ''}</div></div>
       <div class="cl-secs">${(calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
-      ${(c.config.mentions || []).length ? `<ul class="cl-mentions">${c.config.mentions.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
-      ${S.admin ? `<div class="cl-envois"><span class="label">Derniers envois</span>${envois.length ? `<div class="list">${envois.map(ligneEnvoi).join('')}</div>` : `<p class="muted">Aucun envoi pour le moment. ${c.mode === 'arret' ? 'Envoi automatique suspendu.' : `Le prochain part dès la publication du barème DIREM${c.mode === 'test' ? `, à ${esc(c.test_a)} seulement (mode test)` : ''}.`}</p>`}</div>` : ''}
+      ${CLI.mentions(c.config).length ? `<ul class="cl-mentions">${CLI.mentions(c.config).map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+      ${S.admin ? `<div class="cl-envois"><span class="label">Derniers envois</span>${envois.length ? `<div class="list">${envois.map(ligneEnvoi).join('')}</div>` : `<p class="muted">Aucun envoi pour le moment. ${c.mode === 'arret' ? 'Envoi automatique suspendu.' : 'Le prochain part dès la publication du barème DIREM.'}</p>`}</div>` : ''}
     </div>`;
 }
 function tableSection(s, avant, conf) {
@@ -123,10 +122,12 @@ function demanderEnvoiClient(c) {
 const montantTxt = v => v === null || v === undefined ? '' : CLI.format(v, 2).replace(/\s/g, '');
 function ouvrirEditionClient(c) {
   if (!S.admin) return;
-  const base = c || { id: null, nom: '', mode: 'test', actif: true, destinataires: [], copies: [...CLI.COPIES_DEFAUT], test_a: (S.user && S.user.email) || '',
+  const base = c || { id: null, nom: '', mode: 'arret', actif: true, destinataires: [], copies: [...CLI.COPIES_DEFAUT],
     config: { titre: '', mentions: [], sections: [{ id: 's1', titre: 'Chantiers', sous_titre: '', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l1', palier: '< 500 L', ajouts: { k1: 0 } }] }] } };
   CL.edit = {
-    id: base.id, nom: base.nom, mode: base.mode, actif: base.actif, titre: base.config.titre || '', test_a: base.test_a || '',
+    id: base.id, nom: base.nom, mode: base.mode, actif: base.actif, titre: base.config.titre || '',
+    adblue_prix: base.config.adblue && base.config.adblue.prix !== null && base.config.adblue.prix !== undefined ? String(base.config.adblue.prix).replace('.', ',') : '',
+    adblue_cond: (base.config.adblue && base.config.adblue.condition) || '',
     destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
     sections: clone(base.config.sections).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
     origine: ''
@@ -139,8 +140,10 @@ function ouvrirEditionClient(c) {
 function versClient(ed) {
   const sections = ed.sections.map(s => ({ id: s.id, titre: s.titre.trim(), sous_titre: (s.sous_titre || '').trim(), colonnes: s.colonnes.map(k => ({ id: k.id, libelle: k.libelle.trim(), base: k.base, produit: k.produit })),
     lignes: s.lignes.map(l => ({ id: l.id, palier: l.palier.trim(), ajouts: Object.fromEntries(s.colonnes.map(k => { const t = String(l.ajouts[k.id] ?? '').trim(); return [k.id, t === '' ? null : (TP.lireMontant(t) ?? NaN)]; })) })) }));
-  return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, test_a: ed.test_a.trim().toLowerCase(), destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
-    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean) } };
+  const ap = String(ed.adblue_prix || '').trim();
+  const adblue = { prix: ap === '' ? null : (TP.lireMontant(ap, 3) ?? NaN), condition: String(ed.adblue_cond || '').trim() };
+  return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
+    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue } };
 }
 function problemes(x) {
   const pbs = CLI.verifier(x);
@@ -165,7 +168,8 @@ function renderEditionClient(box) {
         <label class="field"><span>Titre du PDF <em class="opt">facultatif</em></span><input class="in" data-cf="titre" value="${esc(ed.titre)}" maxlength="80" placeholder="Tarifs ${esc(ed.nom || 'du client')}"></label>
         <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-cf="destinataires" value="${esc(ed.destinataires)}" inputmode="email"></label>
         <label class="field wide"><span>Copies internes</span><input class="in" data-cf="copies" value="${esc(ed.copies)}" inputmode="email"></label>
-        <label class="field"><span>Adresse de test</span><input class="in" data-cf="test_a" value="${esc(ed.test_a)}" inputmode="email"></label>
+        <label class="field"><span>Prix AdBlue vrac <em class="opt">vide = non affiché</em></span><div class="money"><input class="in r" data-cf="adblue_prix" value="${esc(ed.adblue_prix)}" inputmode="decimal" placeholder="0,470"><em>€ HT / L</em></div></label>
+        <label class="field"><span>Condition AdBlue <em class="opt">facultatif</em></span><input class="in" data-cf="adblue_cond" value="${esc(ed.adblue_cond)}" maxlength="60" placeholder="à partir de 600 litres"></label>
         <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
         <label class="field wide"><span>Conditions en bas de grille <em class="opt">une par ligne</em></span><textarea class="in" data-cf="mentions" rows="3">${esc(ed.mentions)}</textarea></label>
       </div>
@@ -298,7 +302,6 @@ document.addEventListener('click', async e => {
     case 'ed-annuler': CL.edit = null; transitionTP(); toast('Modifications annulées', 'undo'); break;
     case 'supprimer': fermerToutes(); $('#clSupprTexte').textContent = `${CL.edit.nom} : la grille, ses destinataires et son journal d'envois disparaissent. Une copie de la grille reste dans l'historique.`; ouvrir($('#clSupprOverlay')); break;
     case 'supprimer-ok': supprimerClient(b); break;
-    case 'test': if (c) envoyerClient(c, 'test', b); break;
     case 'client': if (c) demanderEnvoiClient(c); break;
     case 'client-ok': if (c && await envoyerClient(c, 'client', b)) fermer($('#clEnvoiOverlay')); break;
     case 'pdf': {

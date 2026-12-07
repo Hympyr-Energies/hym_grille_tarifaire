@@ -124,7 +124,7 @@
     }
 
     /* ---------- sections : deux par rangée ---------- */
-    const secs = d.calcul.sections, men = (cfg.mentions || []).filter(m => String(m).trim());
+    const secs = d.calcul.sections, men = C.mentions(cfg);
     const top = by + bh + 6, piedH = 8, menH = men.length ? 6 + men.length * 3.9 : 0;
     const zone = H - M - piedH - (menH ? menH + 4 : 0) - top;
     const parRangee = secs.length > 1 ? 2 : 1, rangees = Math.ceil(secs.length / parRangee);
