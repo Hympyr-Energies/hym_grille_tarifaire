@@ -4,7 +4,7 @@
 // Deux façons de l'appeler :
 //   A. Supabase Cron (script SQL 36), toutes les 15 minutes en journée, en-tête x-gt-cron (jeton du coffre, le même que
 //      gt-direm-alerte). Pour chaque grille client active :
-//        - mode « auto » : l'e-mail part au client (À) avec les copies internes (Cc), une fois par relevé ;
+//        - mode « auto » : l'e-mail part au client (À) avec les copies internes en copie cachée (Cci, toujours), une fois par relevé ;
 //          garde-fou : si le barème GNR varie de plus de 8 % en une semaine, rien ne part chez le client, l'équipe
 //          (copies) reçoit l'e-mail « [À VÉRIFIER] » et l'envoie ensuite depuis l'outil ;
 //        - mode « arret » (Suspendu, par défaut) : rien.
@@ -93,7 +93,8 @@ async function envoyerMail(sujet: string, html: string, a: string[], cc: string[
         subject: sujet,
         body: { contentType: "HTML", content: html },
         toRecipients: a.map((address) => ({ emailAddress: { address } })),
-        ccRecipients: cc.map((address) => ({ emailAddress: { address } })),
+        // collaborateurs Hympyr toujours en copie cachée : le client ne voit jamais les adresses internes
+        bccRecipients: cc.map((address) => ({ emailAddress: { address } })),
         attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: nom, contentType: "application/pdf", contentBytes: pdf }],
       },
       saveToSentItems: true,

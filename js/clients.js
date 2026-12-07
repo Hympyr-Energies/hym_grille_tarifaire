@@ -46,7 +46,7 @@ function panneauClients(g, p) {
     <div class="panel glass" data-st>
       <div class="panel-h"><div><h2>${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:3px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
         <p>${g ? `Prix HT en euros par m³, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
-        ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Copie :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
+        ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Cci :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
         <div class="btn-row">
           ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button>` : ''}
           ${S.admin ? `<button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
@@ -110,7 +110,7 @@ async function envoyerClient(c, action, btn) {
 function demanderEnvoiClient(c) {
   fermerToutes();
   const g = tpCourante();
-  $('#clEnvTexte').innerHTML = `Tarifs de la semaine en cours${g ? ` (barème du lundi ${TP.dateFr(g.lundi)})` : ''}, calculés sur le dernier barème DIREM signalé à l'équipe.<br><b>À :</b> ${listeMails(c.destinataires)}${c.copies.length ? `<br><b>Copie :</b> ${listeMails(c.copies)}` : ''}`;
+  $('#clEnvTexte').innerHTML = `Tarifs de la semaine en cours${g ? ` (barème du lundi ${TP.dateFr(g.lundi)})` : ''}, calculés sur le dernier barème DIREM signalé à l'équipe.<br><b>À :</b> ${listeMails(c.destinataires)}${c.copies.length ? `<br><b>Cci :</b> ${listeMails(c.copies)}` : ''}`;
   $('#clEnvTitre').textContent = `Envoyer ses tarifs à ${c.nom} ?`;
   $('#clEnvOk').dataset.id = c.id;
   ouvrir($('#clEnvoiOverlay'));
@@ -162,12 +162,12 @@ function renderEditionClient(box) {
       ${ed.id ? `<div class="btn-row"><button class="btn ghost sm mag danger" data-cl="supprimer">${ic('trash')}Supprimer la grille</button></div>` : ''}
     </div>
     <div class="panel glass" data-st>
-      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec le PDF. Les copies sont internes (@hympyr.fr).</p></div></div>
+      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec le PDF. Les collaborateurs (@hympyr.fr) sont toujours en copie cachée (Cci) : le client ne voit pas leurs adresses.</p></div></div>
       <div class="fields cl-fields">
         <label class="field"><span>Nom du client</span><input class="in" data-cf="nom" value="${esc(ed.nom)}" maxlength="80"></label>
         <label class="field"><span>Titre du PDF <em class="opt">facultatif</em></span><input class="in" data-cf="titre" value="${esc(ed.titre)}" maxlength="80" placeholder="Tarifs ${esc(ed.nom || 'du client')}"></label>
         <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-cf="destinataires" value="${esc(ed.destinataires)}" inputmode="email"></label>
-        <label class="field wide"><span>Copies internes</span><input class="in" data-cf="copies" value="${esc(ed.copies)}" inputmode="email"></label>
+        <label class="field wide"><span>Copies cachées (Cci) <em class="opt">collaborateurs @hympyr.fr</em></span><input class="in" data-cf="copies" value="${esc(ed.copies)}" inputmode="email"></label>
         <label class="field"><span>Prix AdBlue vrac <em class="opt">vide = non affiché</em></span><div class="money"><input class="in r" data-cf="adblue_prix" value="${esc(ed.adblue_prix)}" inputmode="decimal" placeholder="0,470"><em>€ HT / L</em></div></label>
         <label class="field"><span>Condition AdBlue <em class="opt">facultatif</em></span><input class="in" data-cf="adblue_cond" value="${esc(ed.adblue_cond)}" maxlength="60" placeholder="à partir de 600 litres"></label>
         <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>

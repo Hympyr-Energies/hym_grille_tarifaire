@@ -31,7 +31,7 @@
   const COULEUR_PRODUIT = { gnr: { fond: '#E07A12', texte: '#1C1206' }, fod: { fond: '#C62828', texte: '#FFFFFF' }, gazole: { fond: '#E3B505', texte: '#1C1806' } };
   const MODES = [
     { k: 'arret', nom: 'Suspendu', aide: 'Aucun envoi automatique (mode par défaut).' },
-    { k: 'auto', nom: 'Automatique', aide: 'Après chaque barème, l\'e-mail part au client, avec les copies internes.' }
+    { k: 'auto', nom: 'Automatique', aide: 'Après chaque barème, l\'e-mail part au client, avec les collaborateurs en copie cachée (Cci).' }
   ];
   /* Garde-fou : au-delà de cette variation du barème GNR d'une semaine à l'autre, l'envoi automatique au client
      est bloqué et l'équipe reçoit l'e-mail pour vérification (envoi au client ensuite depuis l'outil). */
@@ -193,7 +193,7 @@
       destinataires: ['pamartinod@nge.fr', 'lrotsaert@nge.fr']
     }
   };
-  const COPIES_DEFAUT = ['romain.b@hympyr.fr', 'marie.c@hympyr.fr', 'quentin.d@hympyr.fr'];
+  const COPIES_DEFAUT = ['romain.b@hympyr.fr', 'marie.c@hympyr.fr', 'andrea.d@hympyr.fr'];
 
   return {
     BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT,
