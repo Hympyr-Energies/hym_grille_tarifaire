@@ -10,7 +10,7 @@
 --   2. crée gt_tp_alerte (configuration : active ou non, destinataires @hympyr.fr) et gt_tp_alertes (journal :
 --      un envoi par relevé du ministère, jamais deux) ;
 --   3. crée un jeton secret dans le coffre Supabase (Vault) : seule la planification peut déclencher l'envoi ;
---   4. planifie l'appel de gt-direm-alerte toutes les heures, du lundi au mercredi, de 8 h à 17 h (heure d'hiver ;
+--   4. planifie l'appel de gt-direm-alerte toutes les 15 minutes, tous les jours, de 7 h à 19 h 45 (heure d'hiver ;
 --      Supabase Cron compte en UTC). La fonction n'envoie que lorsqu'un nouveau relevé est paru.
 --
 -- Destinataire au départ : quentin.d@hympyr.fr (pour la phase de test). Pour passer à Andréa :
@@ -100,8 +100,9 @@ revoke all on function public.gt_tp_alerte_declencher(boolean) from public, anon
 
 commit;
 
--- ---------- 4. planification : toutes les heures, lundi à mercredi, 7 h à 16 h UTC ----------
-select cron.schedule('gt-direm-alerte', '0 7-16 * * 1-3', 'select public.gt_tp_alerte_declencher(false)');
+-- ---------- 4. planification : toutes les 15 minutes, tous les jours, 6 h à 18 h 45 UTC ----------
+-- (même nom de tâche : rejouer le script remplace la planification existante)
+select cron.schedule('gt-direm-alerte', '*/15 6-18 * * *', 'select public.gt_tp_alerte_declencher(false)');
 
 -- Vérification (lecture seule) : configuration, planification
 select actif, destinataires from public.gt_tp_alerte;

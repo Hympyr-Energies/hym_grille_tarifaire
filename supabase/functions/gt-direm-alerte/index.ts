@@ -1,7 +1,7 @@
 // Fonction Edge « gt-direm-alerte » : envoie un e-mail dès que le ministère publie un nouveau barème DIREM.
 //
-// Appelée par Supabase Cron (script SQL 35) toutes les heures, du lundi au mercredi en journée : le ministère met
-// son fichier à jour le lundi. À chaque appel :
+// Appelée par Supabase Cron (script SQL 35) toutes les 15 minutes, tous les jours en journée : le ministère met
+// son fichier à jour le lundi, parfois plus tard. À chaque appel :
 //   1. vérifie le jeton de planification (secret « gt_direm_alerte_jeton » du coffre Supabase, contrôlé par la RPC
 //      gt_tp_alerte_jeton_valide, réservée au rôle service) : personne d'autre ne peut déclencher un envoi ;
 //   2. lit la configuration gt_tp_alerte (active ou non, destinataires @hympyr.fr fixés en base, jamais par l'appelant) ;
@@ -9,7 +9,7 @@
 //   4. si ce relevé n'a pas encore été signalé, le réserve dans gt_tp_alertes (index unique : jamais deux envois
 //      pour le même relevé, même si deux appels se croisent), envoie l'e-mail depuis appro@hympyr.fr par
 //      Microsoft 365 (mêmes secrets et même autorisation que gt-envoi), puis note le résultat.
-//      En cas d'échec, la ligne passe en « echec » et l'heure suivante réessaie (3 tentatives par relevé).
+//      En cas d'échec, la ligne passe en « echec » et l'appel suivant réessaie (3 tentatives par relevé).
 // Mode test ({ "test": true }, lancé par « select public.gt_tp_alerte_declencher(true) ») : envoie le dernier barème,
 // objet préfixé [TEST], sans compter comme envoi du relevé.
 //
