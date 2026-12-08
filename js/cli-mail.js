@@ -5,7 +5,7 @@
    Le texte est modifiable par grille client (config.mail = { objet, corps }) avec des balises remplacées à l'envoi :
      {semaine} 50 · {annee} 2026 · {lundi} 07/12/2026 · {vendredi} 11/12/2026
      {periode} « du lundi 07/12/2026 au vendredi 11/12/2026 » · {client} nom du client
-     {releve} vendredi des prix moyens du ministère · {grille} barèmes + tableaux de prix + conditions (obligatoire)
+     {releve} vendredi des prix moyens du ministère · {pieces} « en pièces jointes, en PDF et en fichier Excel » · {grille} barèmes + tableaux de prix + conditions (obligatoire)
    Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne simple conservé, **texte** en gras.
    Le pied (contact appro@, mention de désinscription, source du barème) est fixe.
 
@@ -32,7 +32,7 @@
       '',
       '{grille}',
       '',
-      `Vous trouverez la grille en pièces jointes, en PDF et en fichier Excel. Pour commander ou demander une cotation, répondez simplement à cet e-mail ou appelez le ${TEL}.`,
+      `Vous trouverez la grille {pieces}. Pour commander ou demander une cotation, répondez simplement à cet e-mail ou appelez le ${TEL}.`,
       '',
       'Bien cordialement,',
       "**L'équipe approvisionnement**",
@@ -46,6 +46,7 @@
     { k: 'vendredi', aide: 'Dernier jour de validité (vendredi)' },
     { k: 'periode', aide: '« du lundi … au vendredi … »' },
     { k: 'client', aide: 'Nom du client' },
+    { k: 'pieces', aide: '« en pièces jointes, en PDF et en fichier Excel » selon les formats choisis' },
     { k: 'releve', aide: 'Vendredi des prix moyens du ministère' },
     { k: 'grille', aide: 'Barèmes, tableaux de prix et conditions (obligatoire, une fois)' },
   ];
@@ -81,7 +82,7 @@
     const valeurs = {
       semaine: String(semaine), annee: String(annee), lundi: C.dateFr(P.debut), vendredi: C.dateFr(P.fin),
       periode: `du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`, client: d.client.nom,
-      releve: d.releve_le ? C.dateFr(d.releve_le) : '',
+      releve: d.releve_le ? C.dateFr(d.releve_le) : '', pieces: C.phrasePieces(d.client.config),
     };
     const remplir = (t) => String(t).replace(/\{([a-z]+)\}/g, (x, k) => (k in valeurs ? valeurs[k] : x));
     const m = modele(d.client.config);

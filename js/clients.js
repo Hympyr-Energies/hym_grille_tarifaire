@@ -49,7 +49,7 @@ function panneauClients(g, p) {
         <p>${g ? `Prix HT en euros par m³, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
         ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Cci :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
         <div class="btn-row">
-          ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button><button class="btn ghost sm mag" data-cl="xlsx">${ic('down')}Excel</button>` : ''}
+          ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button><button class="btn ghost sm mag" data-cl="xlsx">${ic('down')}Excel</button><button class="btn ghost sm mag" data-cl="csv">${ic('down')}CSV</button>` : ''}
           ${S.admin ? `<button class="btn ghost sm mag" data-cl="essai" title="Le même e-mail, seulement à ${esc(CLI.ESSAI_A.join(', '))}">${ic('flask')}Envoyer un essai</button>
             <button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
             <button class="btn sm mag" data-cl="modifier">${ic('sliders')}Modifier</button>` : ''}</div></div>
@@ -98,6 +98,11 @@ async function xlsxClient(c, g, p) {
   await chargerFflate();
   const octets = GT_CLI_XLSX.construire(window.fflate, { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le });
   return { blob: new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nom: GT_CLI_XLSX.nomFichierXlsx(c, g.lundi) };
+}
+/* fichier CSV : une ligne par prix (point-virgule, virgule décimale), même contenu que la pièce jointe */
+function csvClient(c, g, p) {
+  const t = GT_CLI_XLSX.construireCsv({ client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le });
+  return { blob: new Blob([t], { type: 'text/csv;charset=utf-8' }), nom: GT_CLI_XLSX.nomFichierCsv(c, g.lundi) };
 }
 
 /* logo client : image choisie (PNG, JPG ou SVG) -> PNG de 120 px de haut au plus, fond transparent conservé */
@@ -164,6 +169,7 @@ function ouvrirEditionClient(c) {
     destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
     sections: clone(base.config.sections).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
     logo: base.logo && base.logo.data ? { data: base.logo.data, r: +base.logo.r } : null, logo_change: false,
+    formats: CLI.formats(base.config),
     mail_objet: MAILCLI.modele(base.config).objet, mail_corps: MAILCLI.modele(base.config).corps,
     origine: ''
   };
@@ -178,7 +184,7 @@ function versClient(ed) {
   const ap = String(ed.adblue_prix || '').trim();
   const adblue = { prix: ap === '' ? null : (TP.lireMontant(ap, 3) ?? NaN), condition: String(ed.adblue_cond || '').trim() };
   return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
-    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, mail: versMail(ed) } };
+    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), mail: versMail(ed) } };
 }
 /* texte de l'e-mail : vide en base quand il est identique au modèle par défaut (il suit alors les évolutions du modèle) */
 function versMail(ed) {
@@ -202,7 +208,7 @@ function renderEditionClient(box) {
       ${ed.id ? `<div class="btn-row"><button class="btn ghost sm mag danger" data-cl="supprimer">${ic('trash')}Supprimer la grille</button></div>` : ''}
     </div>
     <div class="panel glass" data-st>
-      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec la grille en PDF et en Excel. Les collaborateurs (@hympyr.fr) sont toujours en copie cachée (Cci) : le client ne voit pas leurs adresses.</p></div></div>
+      <div class="panel-h"><div><h2>Client et envoi</h2><p>Un e-mail par client, depuis appro@hympyr.fr, avec la grille dans les formats choisis (PDF, Excel, CSV). Les collaborateurs (@hympyr.fr) sont toujours en copie cachée (Cci) : le client ne voit pas leurs adresses.</p></div></div>
       <div class="fields cl-fields">
         <label class="field"><span>Nom du client</span><input class="in" data-cf="nom" value="${esc(ed.nom)}" maxlength="80"></label>
         <label class="field"><span>Titre du PDF <em class="opt">facultatif</em></span><input class="in" data-cf="titre" value="${esc(ed.titre)}" maxlength="80" placeholder="Tarifs ${esc(ed.nom || 'du client')}"></label>
@@ -214,6 +220,8 @@ function renderEditionClient(box) {
             <button class="btn ghost sm mag" data-cle="logo-retirer" ${ed.logo ? '' : 'disabled'}>${ic('trash')}Retirer</button></div></div>
         <label class="field"><span>Prix AdBlue vrac <em class="opt">vide = non affiché</em></span><div class="money"><input class="in r" data-cf="adblue_prix" value="${esc(ed.adblue_prix)}" inputmode="decimal" placeholder="0,470"><em>€ HT / L</em></div></label>
         <label class="field"><span>Condition AdBlue <em class="opt">facultatif</em></span><input class="in" data-cf="adblue_cond" value="${esc(ed.adblue_cond)}" maxlength="60" placeholder="à partir de 600 litres"></label>
+        <div class="field"><span>Fichiers joints à l'e-mail <em class="opt">au moins un</em></span>
+          <div class="cl-formats" role="group" aria-label="Fichiers joints">${CLI.FORMATS.map(f => `<button type="button" class="cl-format" data-cle="format" data-f="${f.k}" aria-pressed="${ed.formats.includes(f.k)}">${ic('check')}${f.nom}</button>`).join('')}</div></div>
         <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
         <label class="field wide"><span>Conditions en bas de grille <em class="opt">une par ligne</em></span><textarea class="in" data-cf="mentions" rows="3">${esc(ed.mentions)}</textarea></label>
       </div>
@@ -391,6 +399,12 @@ async function structureClient(action, card, el) {
 document.addEventListener('click', async e => {
   const se = e.target.closest('[data-cle]');
   if (se && CL.edit && se.dataset.cle === 'logo-retirer') { CL.edit.logo = null; CL.edit.logo_change = true; majLogo(); return; }
+  if (se && CL.edit && se.dataset.cle === 'format') {
+    const f = se.dataset.f, l = CL.edit.formats, on = l.includes(f);
+    if (on && l.length === 1) { toast('Gardez au moins un format de fichier', 'alert'); return; }
+    CL.edit.formats = on ? l.filter(x => x !== f) : [...l, f];
+    se.setAttribute('aria-pressed', String(!on)); majEditionClient(); return;
+  }
   if (se && CL.edit && se.dataset.cle === 'balise') { insererBalise(se.dataset.balise); return; }
   if (se && CL.edit && se.dataset.cle === 'mail-defaut') {
     CL.edit.mail_objet = MAILCLI.MODELE.objet; CL.edit.mail_corps = MAILCLI.MODELE.corps;
@@ -409,6 +423,10 @@ document.addEventListener('click', async e => {
     case 'client': if (c) demanderEnvoiClient(c); break;
     case 'essai': if (c) envoyerClient(c, 'essai', b); break;
     case 'client-ok': if (c && await envoyerClient(c, 'client', b)) fermer($('#clEnvoiOverlay')); break;
+    case 'csv': {
+      const g = tpSel(); if (!c || !g) break;
+      GT_PDF.telecharger(csvClient(c, g, tpPrec(g))); break;
+    }
     case 'xlsx': {
       const g = tpSel(); if (!c || !g) break;
       b.disabled = true;
@@ -437,6 +455,7 @@ function decrireJournalCli(e) {
     if (a.mode !== d.mode) l.push(`Envoi : ${(CLI.MODES.find(m => m.k === a.mode) || {}).nom} → ${(CLI.MODES.find(m => m.k === d.mode) || {}).nom}`);
     if (JSON.stringify(a.destinataires) !== JSON.stringify(n.destinataires)) l.push(`Destinataires : ${(n.destinataires || []).join(', ') || 'aucun'}`);
     if (JSON.stringify(a.copies) !== JSON.stringify(n.copies)) l.push(`Copies : ${(n.copies || []).join(', ') || 'aucune'}`);
+    if (JSON.stringify((a.config && a.config.formats) || []) !== JSON.stringify((n.config && n.config.formats) || [])) l.push(`Fichiers joints : ${CLI.formats(n.config).map(k => CLI.FORMATS.find(f => f.k === k).nom).join(', ')}`);
     if (JSON.stringify((a.config && a.config.mail) || {}) !== JSON.stringify((n.config && n.config.mail) || {})) l.push(`Texte de l'e-mail ${n.config && n.config.mail && (n.config.mail.objet || n.config.mail.corps) ? 'modifié' : 'remis par défaut'}`);
     (n.config && n.config.sections || []).forEach(s => {
       const av = ((a.config && a.config.sections) || []).find(x => x.id === s.id);

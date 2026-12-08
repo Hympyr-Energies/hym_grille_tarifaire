@@ -604,3 +604,14 @@ table.tp.cl tr:hover .mcx{opacity:1;max-height:20px}
 .cl-mail-html table{max-width:100%}
 @media (max-width:900px){.cl-mail{grid-template-columns:1fr}.cl-mail-apercu{position:static}}
 .cl-mail-html p{margin:0 0 12px}
+/* GNR TP Esso Motor Plus : marron foncé (GNR TP = orange) */
+.pp.gnr_plus{background:#5C3A1E;color:#fff}
+.prodtag.gnr_plus{background:color-mix(in srgb,#5C3A1E 16%,transparent);color:#5C3A1E}
+:root[data-theme="dark"] .prodtag.gnr_plus{background:color-mix(in srgb,#C08A5C 22%,transparent);color:#E2B78F}
+.in.prodsel.gnr_plus{--prodc:#5C3A1E}
+/* formats des fichiers joints */
+.cl-formats{display:flex;gap:8px;flex-wrap:wrap}
+.cl-format{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:100px;border:1px solid var(--line,rgba(0,0,0,.12));background:transparent;color:inherit;font:600 13px/1 inherit;cursor:pointer;transition:background-color .18s ease,color .18s ease,border-color .18s ease}
+.cl-format svg{width:14px;height:14px;opacity:0;transform:scale(.6);transition:opacity .18s ease,transform .18s ease}
+.cl-format[aria-pressed="true"]{background:#073D27;border-color:#073D27;color:#fff}
+.cl-format[aria-pressed="true"] svg{opacity:1;transform:none}

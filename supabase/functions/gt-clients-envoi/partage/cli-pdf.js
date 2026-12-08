@@ -23,7 +23,7 @@
   const K = { deep: '#073D27', action: '#1F704F', accent: '#28CB88', sauge: '#D5E7DC', graphite: '#1D2226', gris: '#5B636A', filet: '#DEDCD5', craie: '#F5F4F0', blanc: '#FFFFFF',
     hausse: '#1E9E5A', baisse: '#D93B3B', neutre: '#8A9096' };
   const W = 297, H = 210, M = 12;
-  const TEXTE_ETIQUETTE = { gnr: '#B85F0A', fod: '#A11F1F', gazole: '#7A5F00' };
+  const TEXTE_ETIQUETTE = { gnr: '#B85F0A', gnr_plus: '#5C3A1E', fod: '#A11F1F', gazole: '#7A5F00' };
   const CONTACT = 'Commandes et cotations : appro@hympyr.fr · 05 61 70 03 27';
   const rgb = h => h.replace('#', '').match(/../g).map(x => parseInt(x, 16));
   const teinte = (h, p) => '#' + rgb(h).map(v => Math.round(255 - (255 - v) * p).toString(16).padStart(2, '0')).join('');
