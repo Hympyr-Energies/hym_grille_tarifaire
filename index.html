@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=16">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -297,6 +297,41 @@
   </div>
 </div>
 
+<!-- Grilles PRO spécifiques : fiche d'un client (js/clients.js) -->
+<div class="overlay" id="clFicheOverlay" hidden>
+  <div class="modal wide glass cl-fiche" role="dialog" aria-modal="true" aria-labelledby="clFicheTitre"><div id="clFicheCorps"></div></div>
+</div>
+
+<!-- Fichiers d'une grille client : trois cartes au centre, fond flouté -->
+<div class="overlay fichiers-ov" id="clFichiersOverlay" hidden>
+  <div class="modal fichiers" role="dialog" aria-modal="true" aria-labelledby="clFichiersTitre">
+    <div class="fichiers-h"><h2 id="clFichiersTitre">Fichiers</h2><p id="clFichiersSous"></p></div>
+    <div class="fichiers-cartes">
+      <button type="button" class="fichier-carte glass mag" data-cl="pdf"><span class="fc-ic"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><b>PDF</b><small>La grille mise en page, à transmettre au client</small></button>
+      <button type="button" class="fichier-carte glass mag" data-cl="xlsx"><span class="fc-ic"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 9h16M4 15h16M10 3v18"/></svg></span><b>Excel</b><small>Les prix en nombres, prêts pour un tableur</small></button>
+      <button type="button" class="fichier-carte glass mag" data-cl="csv"><span class="fc-ic"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 13h.01M8.5 17h.01M12 13h3.5M12 17h3.5"/></svg></span><b>CSV</b><small>Une ligne par prix, pour un import dans un logiciel</small></button>
+    </div>
+    <button class="btn ghost mag fichiers-fermer" data-close><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>Fermer</button>
+  </div>
+</div>
+
+<!-- Réglages généraux des grilles spécifiques -->
+<div class="overlay" id="clReglagesOverlay" hidden>
+  <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="clRegTitre">
+    <div class="mhead"><div><span class="label">Grilles PRO spécifiques</span><h2 id="clRegTitre" style="margin-top:6px">Réglages</h2>
+      <p>S'appliquent à toutes les grilles spécifiques.</p></div>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="form">
+      <label>Destinataires du bouton Test <span class="muted" style="font-weight:400">Adresses @hympyr.fr, séparées par des virgules, 10 au plus</span>
+        <textarea class="in" id="clRegEssai" rows="3" style="min-height:88px" spellcheck="false"></textarea></label>
+      <p class="muted" id="clRegNote" style="font-size:13px"></p>
+    </div>
+    <div class="btn-row" style="justify-content:flex-end;margin-top:22px">
+      <button class="btn ghost mag" data-close>Annuler</button>
+      <button class="btn mag" id="clRegSave">Enregistrer les réglages</button></div>
+  </div>
+</div>
+
 <div class="overlay" id="clEnvoiOverlay" hidden>
   <div class="modal glass" role="alertdialog" aria-modal="true" aria-labelledby="clEnvTitre" aria-describedby="clEnvTexte">
     <div class="mhead"><div><span class="label">E-mail externe</span><h2 id="clEnvTitre" style="margin-top:6px">Envoyer ses tarifs au client ?</h2>
@@ -339,8 +374,8 @@
 <script src="js/cli-xlsx.js?v=2"></script>
 <script src="js/cli-mail.js?v=2"></script>
 <script src="js/app.js?v=10"></script>
-<script src="js/tp.js?v=6"></script>
-<script src="js/clients.js?v=7"></script>
-<script src="js/nav.js?v=1"></script>
+<script src="js/tp.js?v=7"></script>
+<script src="js/clients.js?v=8"></script>
+<script src="js/nav.js?v=2"></script>
 </body>
 </html>

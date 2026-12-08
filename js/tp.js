@@ -110,13 +110,11 @@ function renderConsultation(box) {
     </div>
     <div id="tpCorps">${corpsVue(g, p)}</div>`;
   seg($('#tpUnite'), [['m3', '€ / m³'], ['l', '€ / litre']], ST.unite, k => { ST.unite = k; majCorps(); });
-  if (typeof apresCorpsClients === 'function') apresCorpsClients();
 }
 async function majCorps() {
   const c = $('#tpCorps'), g = tpSel();
   await animOut(c, -4, 140); c.getAnimations().forEach(a => a.cancel());
   c.innerHTML = corpsVue(g, tpPrec(g));
-  if (typeof apresCorpsClients === 'function') apresCorpsClients();
   if (g) $$('.tp-bareme').forEach((t, i) => { t.outerHTML = tuileBareme(TP.BAREMES[i], g, tpPrec(g)); });
   c.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, easing: EASE });
 }

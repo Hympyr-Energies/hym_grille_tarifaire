@@ -205,7 +205,7 @@ function indexRecherche() {
   (typeof CL !== 'undefined' ? CL.liste : []).forEach(c => L.push({
     t: 'client', titre: c.nom, sous: `Grille spécifique · ${c.mode === 'auto' ? 'envoi automatique' : 'envoi suspendu'}${(c.destinataires || []).length ? ' · ' + c.destinataires.join(', ') : ''}`, ic: 'building',
     mots: `client ${c.slug || ''} ${(c.destinataires || []).join(' ')}`,
-    faire: async () => { CL.sel = c.id; store.set('gt-cli-sel', c.id); if (S.route === 'grilles/pro-specifiques' && !enEdition()) await majCorps(); else await naviguer('grilles/pro-specifiques'); }
+    faire: async () => { if (S.route === 'grilles/pro-specifiques' && !enEdition()) ouvrirFiche(c); else apres('grilles/pro-specifiques', () => { if (!enEdition()) ouvrirFiche(c); }); }
   }));
   ((ST.params && ST.params.chantiers) || []).forEach(c => L.push({
     t: 'chantier', titre: c.nom, sous: 'Grille PRO générale', ic: 'pin', mots: 'chantier ' + (c.lignes || []).map(l => l.palier || '').join(' '),
@@ -229,6 +229,7 @@ function indexRecherche() {
   act('Créer une grille produits', 'Nouvelle grille fioul et GNR', 'plus', 'nouvelle ajouter enregistrer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="nouvelle"]'); if (b) b.click(); }), true);
   act('Enregistrer une nouvelle semaine PRO', 'Barème DIREM de la semaine', 'plus', 'nouvelle semaine direm bareme', () => apres('grilles/pro-generale', () => { const b = $('#v-tp [data-tp="nouvelle"]'); if (b) b.click(); }), true);
   act('Créer une grille client', 'Grilles PRO spécifiques', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
+  act('Réglages des grilles spécifiques', 'Destinataires du bouton Test', 'sliders', 'parametres configuration essai test destinataires', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
   act(root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre', 'Affichage', 'moon', 'theme sombre clair nuit jour', () => basculerTheme());
   act('Envoyer un ticket', 'Support', 'ticket', 'aide probleme erreur suggestion', () => ouvrir($('#ticketOverlay')));
   act('Retour aux outils Hympyr', 'Portail', 'apps', 'portail accueil outils', () => { location.href = 'https://hympyr-energies.github.io/portail/'; });

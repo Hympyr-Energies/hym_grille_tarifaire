@@ -11,7 +11,7 @@
 //      Un client = un e-mail : jamais les adresses de deux clients dans le même envoi.
 //   B. La page (onglet Grilles clients), avec le jeton de session d'un administrateur de l'outil :
 //        { client_id, action: "client" } -> e-mail au client avec les copies, une seule fois par relevé ;
-//        { client_id, action: "essai" }  -> le même e-mail, objet « [ESSAI] », seulement à C.ESSAI_A (Quentin, Andréa).
+//        { client_id, action: "essai" }  -> le même e-mail, objet « [ESSAI] », seulement aux destinataires du Test (réglages, SQL 42).
 //
 // Barème utilisé : le dernier relevé du ministère signalé par l'alerte interne gt-direm-alerte (journal gt_tp_alertes,
 // envois automatiques réussis). Les clients reçoivent donc exactement le barème annoncé à l'équipe, après elle
@@ -220,8 +220,11 @@ async function depuisOutil(req: Request, corps: Record<string, unknown>): Promis
   if (!b.ok) return [{ ok: false, message: b.raison ?? "Barème du ministère illisible." }, 502];
 
   if (action === "essai") {
-    // essai : exactement le message du client, mais seulement à l'équipe (C.ESSAI_A), objet « [ESSAI] » ; rejouable
-    const e: Envoi = { a: C.ESSAI_A, cc: [], cible: "test", declencheur: "admin", par: email };
+    // essai (bouton « Test ») : exactement le message du client, objet « [ESSAI] », seulement aux destinataires
+    // des réglages (gt_cli_reglages, SQL 42, adresses @hympyr.fr) ; sans réglage lisible : C.ESSAI_A. Rejouable.
+    const rg = await rest("/gt_cli_reglages?id=eq.1&select=essai_a");
+    const reglage = rg.ok ? propres(((await rg.json())[0] ?? {}).essai_a).filter((m) => INTERNE.test(m)) : [];
+    const e: Envoi = { a: reglage.length ? reglage : C.ESSAI_A, cc: [], cible: "test", declencheur: "admin", par: email };
     const res = await traiter(cl, b, e);
     if (res.statut !== "envoye") return [{ ok: false, ...res }, 502];
     return [{ ok: true, ...res, a: e.a, cc: [], lundi: b.lundi, releve_le: b.releve_le }, 200];
