@@ -73,7 +73,7 @@ function panneauClients() {
   return `
     <div class="cl-choix" data-st><p class="muted">${CL.liste.length ? `${CL.liste.length} grille${CL.liste.length > 1 ? 's' : ''} spécifique${CL.liste.length > 1 ? 's' : ''}, indexée${CL.liste.length > 1 ? 's' : ''} sur le barème DIREM de la semaine affichée${clientsJour().length ? ' ou, pour les grilles journalières, sur le prix de base du jour' : ''}. Cliquez sur un client pour ouvrir sa fiche.` : 'Aucune grille spécifique pour le moment.'}</p>
       ${S.admin ? `<button class="btn ghost sm mag" data-cl="reglages">${ic('gear')}Réglages</button>` : ''}</div>
-    ${S.admin && clientsJour().length ? `<div id="clJour" data-st>${panneauPrixJour()}</div>` : ''}
+    ${S.admin ? (clientsJour().length ? `<div id="clJour" data-st>${panneauPrixJour()}</div>` : `<p class="cl-jour-vide muted" data-st>${ic('alert')}<span>La saisie du prix du jour apparaît ici dès qu'un client est en fréquence <b>Journalière</b> (fiche › Modifier › Fréquence).</span></p>`) : ''}
     <div class="cl-cartes" data-st>
       ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-cl="nouvelle"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouvelle grille</b><small>Classique ou par lots, hebdomadaire ou journalière</small></button>` : ''}
       ${CL.liste.map(carteClient).join('')}

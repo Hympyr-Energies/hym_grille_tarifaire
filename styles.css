@@ -845,6 +845,8 @@ body:has(#v-tp .calc-bar) .ticket-fab{opacity:0;pointer-events:none;transform:tr
 
 /* ---------- Grilles journalières (lot 4) : prix du jour ---------- */
 .cl-jour{margin-bottom:14px}
+.cl-jour-vide{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px}
+.cl-jour-vide svg{flex:none;width:16px;height:16px}
 .cl-jour h2 .chip{margin-left:10px;vertical-align:4px;font-family:inherit}
 .cl-jour-f{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;align-items:start}
 .cl-jour-f .field .hint{display:block;margin-top:6px;font-size:12.5px;color:var(--muted)}
