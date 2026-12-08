@@ -56,6 +56,9 @@
     { k: 'lots', nom: 'Grille par lots', aide: 'Un prix par lot (produit, désignation, ville), comme l\'accord-cadre SMDEA. Prix en € HT par litre.' }
   ];
   const estLots = config => !!config && config.type === 'lots';
+  /* Prix de base visible dans les documents client ? Hebdo : oui (barème DIREM public). Journalière : non, sauf grille
+     par lots (prix net = base ± ajustement) ou case « Afficher le prix de base » cochée (décision Quentin, 08/12) */
+  const baseVisible = (config, jour) => !jour || estLots(config) || !!(config && config.afficher_base === true);
   // produit par défaut d'une base (le produit reste modifiable : GNR TP Esso Motor Plus…)
   const PRODUIT_DE_BASE = { PGNRD: 'gnr', PGOD: 'gazole', PFODD: 'fod' };
   /* Fréquence d'envoi (refonte, lot 4) :
@@ -347,7 +350,7 @@
   return {
     FREQUENCES, frequence, estJour, HEURE_DEFAUT, heureValide, heureFr, minutes, PRIX_JOUR, BASES_JOUR, nettoyerBases, variationBases, ecartsBases, horsNormeBases,
     verifierPrixJour, basesDeGrille, jourFr, lundiDe, estOuvre, maintenantParis,
-    TYPES, estLots, PRODUIT_DE_BASE, verifierLots, basesLitre, basesUtilisees, lotDepuisSmdea, MENTIONS_SMDEA,
+    TYPES, estLots, baseVisible, PRODUIT_DE_BASE, verifierLots, basesLitre, basesUtilisees, lotDepuisSmdea, MENTIONS_SMDEA,
     BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, FORMATS, FORMATS_DEFAUT, formats, phrasePieces, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
     arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
     ajouterJours, periode, nomFichier, nouvelId, estMail, estInterne, nettoyerListe

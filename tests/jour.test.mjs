@@ -94,3 +94,20 @@ test('journalière : GNR et gazole saisis chaque matin, garde-fou 8 % sur les de
   assert.deepEqual(C.ecartsBases({ PGNRD: 1300, PGOD: 1700 }, { PGNRD: 1290, PGOD: 1500 }).map(x => x.k), ['PGOD']);
   assert.equal(C.horsNormeBases({ PGNRD: 1300, PGOD: 1510 }, { PGNRD: 1290, PGOD: 1500 }), false);
 });
+
+test('journalière : prix de base masqué dans les documents client, sauf case cochée ou grille par lots', () => {
+  const M = require('../js/cli-mail.js'), Xl = require('../js/cli-xlsx.js');
+  const cfg = { frequence: 'journaliere', type: 'classique', sections: [{ id: 's', titre: 'T', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l', palier: 'a', ajouts: { k1: 10 } }] }] };
+  assert.equal(C.baseVisible(cfg, '2026-12-08'), false);
+  assert.equal(C.baseVisible({ ...cfg, afficher_base: true }, '2026-12-08'), true);
+  assert.equal(C.baseVisible({ ...cfg, type: 'lots' }, '2026-12-08'), true);
+  assert.equal(C.baseVisible(cfg, null), true);
+  const d = c => ({ client: { nom: 'X', slug: 'x', config: c }, calcul: C.calculer(c, null, 20, { PGNRD: 1333.58 }), bases_prec: null, lundi: '2026-12-07', jour: '2026-12-08' });
+  const masque = M.composer(C, d(cfg)), vu = M.composer(C, d({ ...cfg, afficher_base: true }));
+  assert.ok(!/1 333,58/.test(masque.html) && !/Prix de base/.test(masque.html) && !/1 333,58/.test(masque.texte));
+  assert.ok(/1 343,58/.test(masque.html));
+  assert.ok(/Prix de base GNR HT/.test(vu.html) && /1 333,58/.test(vu.html));
+  const csv = Xl.construireCsv(d(cfg));
+  assert.ok(!/Prix de base/.test(csv) && !/1333,58/.test(csv) && /1343,58/.test(csv));
+  assert.ok(/1333,58/.test(Xl.construireCsv(d({ ...cfg, afficher_base: true }))));
+});

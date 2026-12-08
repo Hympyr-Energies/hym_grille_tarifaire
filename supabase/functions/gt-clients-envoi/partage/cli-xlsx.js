@@ -103,7 +103,7 @@
     ajoute([texte(`Hympyr Energies · offre réservée à ${d.client.nom}`, X.sous)]);
     ajoute([texte(jour ? `Tarifs valables le ${C.jourFr(jour)}` : `Tarifs valables semaine ${semaine} ${annee} : du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`, X.gras)]);
     ajoute([]);
-    const utilisees = C.basesUtilisees(d.calcul), dec = lots ? 5 : 2;
+    const voirBase = C.baseVisible(cfg, jour), utilisees = voirBase ? C.basesUtilisees(d.calcul) : [], dec = lots ? 5 : 2;
     const enUnite = v => v === null || v === undefined ? null : lots ? C.arr(v / 1000, 5) : v;
     utilisees.forEach(b => {
       const v = enUnite(d.calcul.bases[b]), avant = d.bases_prec ? enUnite(d.bases_prec[b]) : null;
@@ -111,7 +111,7 @@
       ajoute([texte(`${lib} ${NOMS[b]} HT`, X.palier), v === null ? texte('—', X.note) : nombre(v, lots ? X.bareme_l : X.bareme),
         ecart === null ? texte('', 0) : texte(ecart === 0 ? 'inchangé' : `${C.signe(ecart, dec)} € vs ${jour ? 'prix précédent' : 'semaine précédente'}`, X.note)]);
     });
-    ajoute([texte(jour ? `Prix de base fixés par Hympyr Energies le ${C.dateFr(jour)}.` : `Barème publié par le ministère le lundi ${C.dateFr(d.lundi)}${d.releve_le ? ` (prix moyens du vendredi ${C.dateFr(d.releve_le)})` : ''}.`, X.note)]);
+    if (voirBase) ajoute([texte(jour ? `Prix de base fixés par Hympyr Energies le ${C.dateFr(jour)}.` : `Barème publié par le ministère le lundi ${C.dateFr(d.lundi)}${d.releve_le ? ` (prix moyens du vendredi ${C.dateFr(d.releve_le)})` : ''}.`, X.note)]);
     ajoute([texte(lots ? `Prix en euros hors taxes par litre, livrés : prix net = ${jour ? 'prix de base HT du jour' : 'barème DIREM HT de la semaine'} + majoration ou remise.` : 'Prix en euros hors taxes par m³ (1 000 litres), livrés.', X.note)]);
 
     if (lots) {
@@ -137,7 +137,7 @@
     if (mentions.length) { ajoute([]); ajoute([texte('Conditions', X.gras)]); mentions.forEach(m => ajoute([texte('• ' + m, 0)])); }
     ajoute([]);
     ajoute([texte('Commandes et cotations : appro@hympyr.fr · 05 61 70 03 27', X.sous)]);
-    ajoute([texte(jour ? 'Prix de base fixés chaque matin par Hympyr Energies.' : 'Source du barème : ministère de la Transition écologique (DGEC).', X.note)]);
+    ajoute([texte(jour ? (voirBase ? 'Prix de base fixés chaque matin par Hympyr Energies.' : 'Prix révisés chaque jour ouvré.') : 'Source du barème : ministère de la Transition écologique (DGEC).', X.note)]);
 
     const rows = lignes.map((l, i) => {
       const r = i + 1;
@@ -239,13 +239,15 @@ ${logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="applicatio
       C.mentions(d.client.config).forEach(m => L.push([d.client.nom, '', '', '', 'Conditions', '', '', '', '', '', '', '', '', '', '', m]));
       return '\uFEFF' + L.map(l => l.map(champ).join(';')).join('\r\n') + '\r\n';
     }
-    const lignes = [['Client', colQuand, 'Du', 'Au', 'Section', 'Livraison', 'Quantité livrée', 'Produit', 'Barème de référence', `${lib} HT (€/m³)`, 'Prix HT (€/m³)', 'Remarque']];
+    // journalière sans « Afficher le prix de base » : pas de colonnes de référence ni de prix de base
+    const voirBase = C.baseVisible(d.client.config, jour), ref = r => voirBase ? r : [];
+    const lignes = [['Client', colQuand, 'Du', 'Au', 'Section', 'Livraison', 'Quantité livrée', 'Produit', ...ref(['Barème de référence', `${lib} HT (€/m³)`]), 'Prix HT (€/m³)', 'Remarque']];
     d.calcul.sections.forEach(s => s.lignes.forEach(l => s.colonnes.forEach(k => {
       const v = l.prix[k.id];
-      lignes.push([d.client.nom, quand, C.dateFr(P.debut), C.dateFr(P.fin), s.titre, s.sous_titre || '', l.palier, k.libelle, `${lib} ${NOMS[k.base]}`,
-        nombre(d.calcul.bases[k.base]), nombre(v), v === null || v === undefined ? 'Sur demande' : '']);
+      lignes.push([d.client.nom, quand, C.dateFr(P.debut), C.dateFr(P.fin), s.titre, s.sous_titre || '', l.palier, k.libelle,
+        ...ref([`${lib} ${NOMS[k.base]}`, nombre(d.calcul.bases[k.base])]), nombre(v), v === null || v === undefined ? 'Sur demande' : '']);
     })));
-    C.mentions(d.client.config).forEach(m => lignes.push([d.client.nom, '', '', '', 'Conditions', '', '', '', '', '', '', m]));
+    C.mentions(d.client.config).forEach(m => lignes.push([d.client.nom, '', '', '', 'Conditions', '', '', '', ...ref(['', '']), '', m]));
     return '\uFEFF' + lignes.map(l => l.map(champ).join(';')).join('\r\n') + '\r\n';
   }
 

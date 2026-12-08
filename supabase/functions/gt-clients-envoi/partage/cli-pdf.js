@@ -101,8 +101,10 @@
     font('bold', ajuste(titre, tw, 17, 12, 'bold'), K.deep); doc.text(txt(titre), M, M + 22);
     font('semibold', 8.6, K.action); doc.text(jour ? 'TARIFS HT DU JOUR · RÉVISÉS CHAQUE JOUR OUVRÉ' : 'TARIFS HT · INDEXÉS CHAQUE SEMAINE SUR LE BARÈME DIREM', M, M + 27.6, { charSpace: .2 });
     font('normal', 7.8, K.gris);
+    const voirBase = C.baseVisible(cfg, jour);
     doc.text(txt(jour ? (lots ? 'Prix en euros hors taxes par litre, livrés · prix net = prix de base HT du jour + majoration ou remise'
-      : 'Prix en euros hors taxes par m³ (1 000 litres), livrés · prix de base du jour fixé par Hympyr Energies')
+      : voirBase ? 'Prix en euros hors taxes par m³ (1 000 litres), livrés · prix de base du jour fixé par Hympyr Energies'
+      : 'Prix en euros hors taxes par m³ (1 000 litres), livrés')
       : lots ? `Prix en euros hors taxes par litre, livrés · prix net = barème DIREM HT de la semaine (prix moyen TTC du ministère ÷ ${C.format(1 + d.tva / 100, 1)}) + majoration ou remise`
       : `Prix en euros hors taxes par m³ (1 000 litres), livrés · barème DIREM HT = prix moyen TTC publié par le ministère ÷ ${C.format(1 + d.tva / 100, 1)}`), M, M + 32);
 
@@ -115,7 +117,7 @@
       const nomJour = C.jourFr(jour).split(' ')[0];
       font('bold', 15, K.blanc); doc.text(C.dateFr(jour), px + pw / 2, py + 14.6, { align: 'center' });
       font('normal', 6.8, K.sauge); doc.text(`${nomJour.charAt(0).toUpperCase() + nomJour.slice(1)} · semaine ${semaine}`, px + pw / 2, py + 19.4, { align: 'center' });
-      font('normal', 6.4, K.blanc); doc.text(txt(`Prix de base du ${C.dateFr(jour)}`), px + pw / 2, py + ph - 3.7, { align: 'center' });
+      font('normal', 6.4, K.blanc); doc.text(txt(voirBase ? `Prix de base du ${C.dateFr(jour)}` : 'Prix révisés chaque jour ouvré'), px + pw / 2, py + ph - 3.7, { align: 'center' });
     } else {
       font('bold', 15, K.blanc); doc.text(`Semaine ${semaine} · ${annee}`, px + pw / 2, py + 14.6, { align: 'center' });
       font('normal', 6.8, K.sauge); doc.text((P => `Du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`)(C.periode(d.lundi)), px + pw / 2, py + 19.4, { align: 'center' });
@@ -123,7 +125,8 @@
     }
 
     /* ---------- bandeau : barèmes utilisés par la grille + contact ---------- */
-    const utilisees = C.basesUtilisees(d.calcul);
+    // grille journalière sans « Afficher le prix de base » : pas de carte de prix de base, le contact prend la largeur
+    const utilisees = voirBase ? C.basesUtilisees(d.calcul) : [];
     const by = py + ph + 5, bh = 15, gap = 4;
     const cartes = utilisees.length + 1, cw = (W - 2 * M - (cartes - 1) * gap) / cartes;
     const NOMS = { PGNRD: ['GNR', 'gnr'], PGOD: ['GAZOLE ROUTIER', 'gazole'], PFODD: ['FIOUL DOMESTIQUE', 'fod'] };
@@ -284,7 +287,7 @@
     font('normal', 6.6, K.gris);
     if (jour) {
       doc.text(txt(`Hympyr Energies · tarifs ${d.client.nom} du ${C.jourFr(jour)} · prix révisés chaque jour ouvré`), M, H - M - .3);
-      doc.text(txt('Prix de base fixés chaque matin par Hympyr Energies'), W - M, H - M - .3, { align: 'right' });
+      doc.text(txt(voirBase ? 'Prix de base fixés chaque matin par Hympyr Energies' : 'Commandes et cotations : appro@hympyr.fr'), W - M, H - M - .3, { align: 'right' });
     } else {
       doc.text(txt(`Hympyr Energies · tarifs ${d.client.nom}, semaine ${semaine} ${annee} · prix révisés chaque lundi selon le barème DIREM`), M, H - M - .3);
       doc.text(txt(`Source : ministère de la Transition écologique (DGEC)${d.releve_le ? `, prix moyens du vendredi ${C.dateFr(d.releve_le)}` : ''}`), W - M, H - M - .3, { align: 'right' });
