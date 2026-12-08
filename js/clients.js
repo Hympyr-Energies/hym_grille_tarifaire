@@ -47,7 +47,7 @@ const saisieAvant = jour => CL.jour.find(x => x.jour < jour && aDesPrix(x)) || n
 const heureJour = () => (CL.reglages && CLI.heureValide(CL.reglages.heure_jour) ? CL.reglages.heure_jour : CLI.HEURE_DEFAUT);
 const clientsJour = () => CL.liste.filter(c => c.actif && CLI.estJour(c.config));
 // bases à saisir chaque matin : celles des grilles journalières actives (GNR par défaut)
-const basesJour = () => { const b = new Set(clientsJour().flatMap(c => CLI.basesDeGrille(c.config))); return CLI.BASES.map(x => x.k).filter(k => b.has(k)).length ? CLI.BASES.map(x => x.k).filter(k => b.has(k)) : ['PGNRD']; };
+const basesJour = () => { const b = new Set([...CLI.BASES_JOUR, ...clientsJour().flatMap(c => CLI.basesDeGrille(c.config))]); return CLI.BASES.map(x => x.k).filter(k => b.has(k)); };
 const nomPrix = k => CLI.BASE[k].nom.replace('Barème ', 'Prix ');
 /* données d'un document (PDF, Excel, CSV, aperçu) : semaine affichée (hebdo) ou prix du jour, sinon dernière saisie (journalière) */
 function donneesDoc(c, g, p) {
@@ -108,10 +108,10 @@ async function enregistrerPrixJour(btn) {
   const pbs = CLI.verifierPrixJour(b, basesJour());
   if (pbs.length) { toast(pbs[0], 'alert'); return; }
   // garde-fou : plus de 8 % d'écart avec la saisie précédente -> confirmation (l'envoi partira à l'équipe, « À vérifier »)
-  const prec = saisieAvant(aujourdhui()), v = CLI.variationBases(b, prec && prec.bases), cle = JSON.stringify(b);
-  if (CLI.horsNormeBases(b, prec && prec.bases) && CL.confirmeJour !== cle) {
+  const prec = saisieAvant(aujourdhui()), ecarts = CLI.ecartsBases(b, prec && prec.bases), cle = JSON.stringify(b);
+  if (ecarts.length && CL.confirmeJour !== cle) {
     CL.confirmeJour = cle;
-    note.innerHTML = `<span style="color:var(--err)"><b>Prix GNR ${v > 0 ? '+' : '−'}${CLI.format(Math.abs(v * 100), 1)} % depuis le ${CLI.dateFr(prec.jour)}.</b> Au-delà de ${CLI.format(CLI.VARIATION_MAX * 100, 0)} %, l'envoi automatique part seulement à l'équipe, avec « [À VÉRIFIER] ». Vérifiez le montant, puis cliquez à nouveau pour confirmer.</span>`;
+    note.innerHTML = `<span style="color:var(--err)"><b>${ecarts.map(({ k, v }) => `${nomPrix(k)} ${v > 0 ? '+' : '−'}${CLI.format(Math.abs(v * 100), 1)} %`).join(', ')} depuis le ${CLI.dateFr(prec.jour)}.</b> Au-delà de ${CLI.format(CLI.VARIATION_MAX * 100, 0)} %, l'envoi automatique part seulement à l'équipe, avec « [À VÉRIFIER] ». Vérifiez le montant, puis cliquez à nouveau pour confirmer.</span>`;
     btn.innerHTML = `${ic('check')}Confirmer ce prix`; return;
   }
   btn.disabled = true;

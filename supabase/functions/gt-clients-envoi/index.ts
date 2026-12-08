@@ -9,7 +9,7 @@
 //   A. Supabase Cron (script SQL 36), toutes les 15 minutes en journée, en-tête x-gt-cron (jeton du coffre, le même que
 //      gt-direm-alerte). Pour chaque grille client active :
 //        - mode « auto » : l'e-mail part au client (À) avec les copies internes en copie cachée (Cci, toujours), une fois par relevé ;
-//          garde-fou : si le barème GNR varie de plus de 8 % en une semaine, rien ne part chez le client, l'équipe
+//          garde-fou : si le barème GNR (ou, en journalière, le GNR ou le gazole) varie de plus de 8 %, rien ne part chez le client, l'équipe
 //          (copies) reçoit l'e-mail « [À VÉRIFIER] » et l'envoie ensuite depuis l'outil ;
 //        - mode « arret » (Suspendu, par défaut) : rien.
 //      Un client = un e-mail : jamais les adresses de deux clients dans le même envoi.
@@ -267,7 +267,8 @@ async function planifieJour(clients: Client[]): Promise<Record<string, unknown>>
 /* rappel « prix du jour à saisir » aux destinataires du Test (adresses @hympyr.fr) */
 const echapper = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 async function envoyerRappel(rg: { essai_a: string[]; heure: string }, jour: string, clients: Client[]): Promise<string> {
-  const bases = [...new Set(clients.flatMap((c) => C.basesDeGrille(c.config) as string[]))].map((k) => C.BASE[k]?.nom?.replace("Barème ", "") ?? k);
+  const voulues = new Set([...(C.BASES_JOUR as string[]), ...clients.flatMap((c) => C.basesDeGrille(c.config) as string[])]);
+  const bases = (C.BASES as { k: string; nom: string }[]).filter((x) => voulues.has(x.k)).map((x) => x.nom.replace("Barème ", ""));
   const lien = `${ORIGINE}/hym_grille_tarifaire/#grilles/pro-specifiques`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1D2226;font-size:14px;line-height:1.5">
 <p><b>Prix du jour à saisir.</b> Les grilles journalières partent aujourd'hui (${echapper(C.jourFr(jour))}) à ${echapper(C.heureFr(rg.heure))}, mais aucun prix de base n'est encore saisi.</p>
