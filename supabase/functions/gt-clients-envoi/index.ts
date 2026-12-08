@@ -122,7 +122,10 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
   const ttcPrec = b.precedent?.ttc ?? null;
   const calcul = b.jour ? C.calculer(cl.config, null, 20, b.bases) : C.calculer(cl.config, b.ttc, 20);
   const basesPrec = b.jour ? (b.basesPrec ? C.nettoyerBases(b.basesPrec) : null) : ttcPrec ? C.bases(ttcPrec, 20) : null;
-  const variation = b.jour ? C.variationBases(b.bases, b.basesPrec) : C.variationGnr(b.ttc, ttcPrec);
+  // journalière : la variation affichée est celle du prix (GNR ou gazole) qui a déclenché le garde-fou, sinon celle du GNR
+  const ecart = b.jour ? (C.ecartsBases(b.bases, b.basesPrec) as { k: string; v: number }[]).sort((x, y) => Math.abs(y.v) - Math.abs(x.v))[0] : undefined;
+  const variation = b.jour ? (ecart ? ecart.v : C.variationBases(b.bases, b.basesPrec)) : C.variationGnr(b.ttc, ttcPrec);
+  const variation_base = ecart ? ecart.k : "PGNRD";
   const res = await rest("/gt_clients_envois", {
     method: "POST", headers: { Prefer: "return=representation" },
     body: JSON.stringify({ client_id: cl.id, frequence: b.jour ? "journaliere" : "hebdo", releve_le: b.releve_le, lundi: b.lundi, cible: e.cible, declencheur: e.declencheur, statut: "en_cours",
@@ -134,7 +137,7 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
   let erreur = "", sujet = "";
   try {
     const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour, cible: e.cible,
-      variation, essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
+      variation, variation_base, essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
     sujet = m.sujet;
     // deux pièces jointes : le PDF (au gabarit Hympyr Energies) et le même tableau en Excel
     // fichiers joints selon la grille (config.formats : PDF, Excel, CSV ; PDF + Excel par défaut)

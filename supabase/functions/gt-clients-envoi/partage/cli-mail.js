@@ -122,7 +122,8 @@
     const dec = lots ? 5 : 2, unite = lots ? '€ / l' : '€ / m³';
     const enUnite = (v) => (v === null || v === undefined ? null : lots ? C.arr(v / 1000, 5) : v);
     const utilisees = C.basesUtilisees ? C.basesUtilisees(d.calcul) : [...new Set(d.calcul.sections.flatMap((s) => s.colonnes.map((k) => k.base)))];
-    const baremes = utilisees.map((b) => {
+    // journalière sans « Afficher le prix de base » : aucun prix de base dans l'e-mail client
+    const baremes = (C.baseVisible && !C.baseVisible(d.client.config, jour) ? [] : utilisees).map((b) => {
       const v = enUnite(d.calcul.bases[b]), avant = d.bases_prec ? enUnite(d.bases_prec[b]) : null;
       return { b, v, delta: v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, dec) : null };
     });
@@ -131,7 +132,7 @@
       : ` <span style="color:${x > 0 ? '#13774A' : '#B42318'};font-weight:600">${x > 0 ? '▲' : '▼'} ${C.signe(x, dec)} €</span>`;
 
     const bandeau = cible === 'equipe'
-      ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> ${jour ? 'Le prix de base GNR varie' : 'Le barème GNR varie'} de ${nb(Math.abs((d.variation || 0) * 100), 1)} % ${jour ? 'depuis le prix précédent' : 'en une semaine'} (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (Grilles PRO spécifiques, fiche du client, « Envoyer au client »).</p>`
+      ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> ${jour ? `Le prix de base ${NOM_BASE[d.variation_base] || 'GNR'} varie` : 'Le barème GNR varie'} de ${nb(Math.abs((d.variation || 0) * 100), 1)} % ${jour ? 'depuis le prix précédent' : 'en une semaine'} (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (Grilles PRO spécifiques, fiche du client, « Envoyer au client »).</p>`
       : cible === 'test'
         ? `<p style="padding:10px 14px;background:#E8F1FB;border-radius:6px;color:#1B4F8A;font-size:13px"><b>Envoi d'essai.</b> Ce message n'est parti qu'à ${echapper((d.essai_a || []).join(', ') || "l'équipe")} : ${echapper(d.client.nom)} ne l'a pas reçu. Voici exactement ce que le client recevra.</p>`
         : '';
@@ -158,7 +159,7 @@ ${s.lignes.map((l) => `<tr><td style="${td};font-weight:600;color:#073D27">${ech
 </table>`).join('\n');
     const mentions = C.mentions(d.client.config);
     const libBase = (b) => `${jour ? 'Prix de base' : 'Barème DIREM'} ${NOM_BASE[b]} HT`;
-    const grilleHtml = `<p style="margin:0">${baremes.map((x) => `${libBase(x.b)} : <b>${x.v === null ? '—' : nb(x.v, dec) + ' ' + unite}</b>${varHtml(x.delta)}`).join('<br>')}</p>
+    const grilleHtml = `${baremes.length ? `<p style="margin:0">${baremes.map((x) => `${libBase(x.b)} : <b>${x.v === null ? '—' : nb(x.v, dec) + ' ' + unite}</b>${varHtml(x.delta)}`).join('<br>')}</p>` : ''}
 <p style="color:#5B636A;font-size:13px;margin-top:4px">${lots ? `Prix en euros hors taxes par litre, livrés : prix net = ${jour ? 'prix de base HT du jour' : 'barème DIREM HT de la semaine'} + majoration ou remise.` : 'Prix en euros hors taxes par m³ (1 000 litres), livrés.'}${jour ? ` Tarifs valables le ${valeurs.jour}.` : ''}</p>
 ${tables}
 ${mentions.length ? `<ul style="margin:18px 0;padding-left:18px;color:#1D2226;font-size:13.5px">${mentions.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul>` : ''}`;
@@ -174,7 +175,7 @@ ${bandeau}
 ${corpsHtml}
 <p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>
 <p style="color:#8A9096;font-size:11.5px;margin-top:22px">Vous recevez ce message chaque ${jour ? 'jour ouvré' : 'semaine'} en tant que contact de ${echapper(d.client.nom)} pour les tarifs Hympyr Energies. Pour ne plus le recevoir ou changer de destinataire, répondez à cet e-mail.
-${jour ? 'Prix de base fixés chaque matin par Hympyr Energies.' : `Source du barème : ministère de la Transition écologique (DGEC), prix moyens${d.releve_le ? ` du vendredi ${C.dateFr(d.releve_le)}` : ''}.`}</p>
+${jour ? (baremes.length ? 'Prix de base fixés chaque matin par Hympyr Energies.' : 'Prix révisés chaque jour ouvré.') : `Source du barème : ministère de la Transition écologique (DGEC), prix moyens${d.releve_le ? ` du vendredi ${C.dateFr(d.releve_le)}` : ''}.`}</p>
 </div>`;
 
     const grilleTexte = [

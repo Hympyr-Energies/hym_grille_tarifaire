@@ -348,7 +348,7 @@ function ouvrirEditionClient(c, type = 'classique') {
     destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
     sections: clone(base.config.sections || []).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
     logo: base.logo && base.logo.data ? { data: base.logo.data, r: +base.logo.r } : null, logo_change: false,
-    formats: CLI.formats(base.config),
+    formats: CLI.formats(base.config), afficher_base: base.config.afficher_base === true,
     mail_objet: MAILCLI.modele(base.config).objet, mail_corps: MAILCLI.modele(base.config).corps,
     origine: ''
   };
@@ -366,7 +366,7 @@ function versClient(ed) {
   const ap = String(ed.adblue_prix || '').trim();
   const adblue = { prix: ap === '' ? null : (TP.lireMontant(ap, 3) ?? NaN), condition: String(ed.adblue_cond || '').trim() };
   return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
-    config: { type: ed.type, frequence: ed.frequence, titre: ed.titre.trim() || null, ...(ed.type === 'lots' ? { lots } : { sections }), mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), mail: versMail(ed) } };
+    config: { type: ed.type, frequence: ed.frequence, titre: ed.titre.trim() || null, ...(ed.type === 'lots' ? { lots } : { sections }), mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), afficher_base: !!ed.afficher_base, mail: versMail(ed) } };
 }
 /* texte de l'e-mail : vide en base quand il est identique au modèle par défaut (il suit alors les évolutions du modèle) */
 function versMail(ed) {
@@ -407,6 +407,9 @@ function renderEditionClient(box) {
         <div class="field"><span>Fichiers joints à l'e-mail <em class="opt">au moins un</em></span>
           <div class="cl-formats" role="group" aria-label="Fichiers joints">${CLI.FORMATS.map(f => `<button type="button" class="cl-format" data-cle="format" data-f="${f.k}" aria-pressed="${ed.formats.includes(f.k)}">${ic('check')}${f.nom}</button>`).join('')}</div></div>
         <div class="field"><span>Fréquence des tarifs</span><div class="seg glass glide" id="clFreq" aria-label="Fréquence des tarifs"></div><small class="hint" id="clFreqAide"></small></div>
+        <div class="field" id="clBaseF" hidden><span>Prix de base dans les documents client</span>
+          <div class="cl-formats"><button type="button" class="cl-format" data-cle="afficher-base" aria-pressed="${!!ed.afficher_base}">${ic('check')}Afficher le prix de base</button></div>
+          <small class="hint">Décoché : le client ne voit que les prix finaux. À cocher seulement si son contrat est rédigé en « prix de base ± X € ».</small></div>
         <div class="field"><span>Envoi automatique</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
         <label class="field wide"><span>Conditions en bas de grille <em class="opt">une par ligne</em></span><textarea class="in" data-cf="mentions" rows="3">${esc(ed.mentions)}</textarea></label>
       </div>
@@ -498,6 +501,7 @@ function editeurSection(s, si) {
 function majEditionClient() {
   const ed = CL.edit, x = versClient(ed), g = tpCourante(), ttc = ttcDe(g), jour = ed.frequence === 'journaliere';
   const m = CLI.MODES.find(z => z.k === ed.mode);
+  { const f = $('#clBaseF'); if (f) f.hidden = !(jour && ed.type !== 'lots'); }
   $('#clFreqAide').textContent = CLI.FREQUENCES.find(f => f.k === ed.frequence).aide + (jour ? ` Envoi à ${CLI.heureFr(heureJour())} (Réglages).` : '');
   $('#clModeAide').textContent = (jour ? m.aide.replace('Après chaque barème', `Chaque jour ouvré à ${CLI.heureFr(heureJour())}, une fois le prix du jour saisi`) : m.aide) + (ed.mode === 'auto' ? (jour ? ' Si les tarifs du jour ne sont pas encore partis et que l\'heure d\'envoi est passée, ils partent au prochain passage (15 minutes au plus).' : ' Si les tarifs de la semaine en cours ne sont pas encore partis chez le client, ils partent au prochain passage (15 minutes au plus).') : '');
   // résultats : prix du jour (ou dernière saisie) pour une grille journalière, barème de la semaine sinon
@@ -661,6 +665,10 @@ document.addEventListener('click', async e => {
     CL.edit.formats = on ? l.filter(x => x !== f) : [...l, f];
     se.setAttribute('aria-pressed', String(!on)); majEditionClient(); return;
   }
+  if (se && CL.edit && se.dataset.cle === 'afficher-base') {
+    CL.edit.afficher_base = !CL.edit.afficher_base;
+    se.setAttribute('aria-pressed', String(CL.edit.afficher_base)); majEditionClient(); return;
+  }
   if (se && CL.edit && se.dataset.cle === 'balise') { insererBalise(se.dataset.balise); return; }
   if (se && CL.edit && se.dataset.cle === 'mail-defaut') {
     const def = MAILCLI.modeleDefaut({ frequence: CL.edit.frequence });
@@ -822,6 +830,7 @@ function decrireJournalCli(e) {
   const l = [], a = d.avant, n = d.apres || {};
   if (!a) l.push(d.reprise ? 'Reprise de l\'ancien onglet SMDEA en grille par lots (12 lots, envoi suspendu)' : `Grille créée${d.apres && d.apres.config && d.apres.config.type === 'lots' ? ' (par lots)' : ''}`);
   else {
+    if (!!(a.config && a.config.afficher_base) !== !!(n.config && n.config.afficher_base)) l.push(`Prix de base dans les documents : ${n.config && n.config.afficher_base ? 'affiché' : 'masqué'}`);
     if (CLI.frequence(a.config) !== CLI.frequence(n.config)) l.push(`Fréquence : ${CLI.FREQUENCES.find(f => f.k === CLI.frequence(a.config)).nom} → ${CLI.FREQUENCES.find(f => f.k === CLI.frequence(n.config)).nom}`);
     if (a.mode !== d.mode) l.push(`Envoi : ${(CLI.MODES.find(m => m.k === a.mode) || {}).nom} → ${(CLI.MODES.find(m => m.k === d.mode) || {}).nom}`);
     if (JSON.stringify(a.destinataires) !== JSON.stringify(n.destinataires)) l.push(`Destinataires : ${(n.destinataires || []).join(', ') || 'aucun'}`);
