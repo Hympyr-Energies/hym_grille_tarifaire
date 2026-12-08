@@ -23,13 +23,13 @@ I.cal = '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10
 /* ---------- carte des écrans ---------- */
 // vue = section de la page ; tp = sous-vue de js/tp.js ; admin = réservé aux administrateurs
 const ROUTES = {
-  'grilles/produits': { vue: 'grille', groupe: 'grilles', nom: 'Produits', long: 'Grille tarifaire · Produits', mots: 'grille fioul gnr fod prfod prgnr en vigueur particuliers agricole' },
-  'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', nom: 'PRO · Générale', long: 'Grilles PRO · Grille générale', mots: 'chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
-  'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'PRO · Spécifiques', long: 'Grilles PRO · Grilles spécifiques', mots: 'clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
+  'grilles/produits': { vue: 'grille', groupe: 'grilles', nom: 'Grille interne', long: 'Grilles tarifaires · Grille interne', mots: 'produits grille interne fioul gnr fod prfod prgnr en vigueur particuliers agricole' },
+  'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', nom: 'Grille TP', long: 'Grilles tarifaires · Grille TP', mots: 'pro generale chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
+  'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'Grilles personnalisées', long: 'Grilles tarifaires · Grilles personnalisées', mots: 'pro specifiques personnalisees clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
   'tableau-de-bord': { vue: 'donnees', groupe: 'tdb', nom: 'Tableau de bord', long: 'Tableau de bord', mots: 'donnees courbe evolution prix graphique variations' },
-  'archives/produits': { vue: 'archives', groupe: 'archives', nom: 'Grilles produits', long: 'Archives · Grilles produits', mots: 'anciennes grilles date historique prix' },
-  'archives/pro-generale': { vue: 'tp', tp: 'semaines', groupe: 'archives', nom: 'Grilles PRO · Générale', long: 'Archives · Grilles PRO générales', mots: 'semaines chantiers anciennes' },
-  'archives/pro-specifiques': { vue: 'tp', tp: 'archives-cli', groupe: 'archives', nom: 'Grilles PRO · Spécifiques', long: 'Archives · Grilles PRO spécifiques', mots: 'clients envois anciennes semaines smdea malet nge hebdo journaliere' },
+  'archives/produits': { vue: 'archives', groupe: 'archives', nom: 'Grille interne', long: 'Archives · Grille interne', mots: 'produits anciennes grilles date historique prix' },
+  'archives/pro-generale': { vue: 'tp', tp: 'semaines', groupe: 'archives', nom: 'Grille TP', long: 'Archives · Grille TP', mots: 'pro generale tp semaines chantiers anciennes' },
+  'archives/pro-specifiques': { vue: 'tp', tp: 'archives-cli', groupe: 'archives', nom: 'Grilles personnalisées', long: 'Archives · Grilles personnalisées', mots: 'pro specifiques personnalisees clients envois anciennes semaines smdea malet nge hebdo journaliere' },
   'historique': { vue: 'historique', groupe: 'historique', nom: 'Historique', long: 'Historique des actions', mots: 'journal qui quoi quand modifications acces', admin: true }
 };
 const GROUPES = [
@@ -184,7 +184,7 @@ function ouvrirMenu() {
       <button type="button" class="menu-item" data-route="${g.route}">${ic(g.ic)}<span>${esc(g.nom)}</span>${ic('go', 'i go')}</button>
       ${subs.length > 1 ? `<div class="menu-subs">${subs.map(r => `<button type="button" class="menu-sub ${r === S.route ? 'on' : ''}" data-route="${r}">${esc(ROUTES[r].nom)}</button>`).join('')}</div>` : ''}</div>`;
   }).join('') + `<div class="menu-sep"></div>
-    <button type="button" class="menu-item" data-menu-act="calcul">${ic('sliders')}<span>Mode de calcul de la grille produits</span></button>
+    <button type="button" class="menu-item" data-menu-act="calcul">${ic('sliders')}<span>Mode de calcul de la grille interne</span></button>
     <button type="button" class="menu-item" data-menu-act="theme">${ic('moon')}<span>${root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}</span></button>
     <button type="button" class="menu-item" data-menu-act="ticket">${ic('ticket')}<span>Envoyer un ticket</span></button>
     <a class="menu-item" href="https://hympyr-energies.github.io/portail/">${ic('apps')}<span>Retour aux outils Hympyr</span></a>`;
@@ -197,19 +197,19 @@ const fermerMenu = () => fermer($('#menuOverlay'));
    ===================================================================== */
 const sansAccents = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const RCH = { liste: [], i: 0 };
-const TYPES = { onglet: 'Onglets', client: 'Clients', action: 'Actions', chantier: 'Chantiers', semaine: 'Semaines PRO', grille: 'Grilles produits' };
+const TYPES = { onglet: 'Onglets', client: 'Clients', action: 'Actions', chantier: 'Chantiers', semaine: 'Semaines PRO', grille: 'Grilles internes' };
 // Après un changement d'écran, attendre la fin du fondu avant d'agir sur la page (clic sur un bouton, défilement).
 const apres = async (route, f) => { await naviguer(route); setTimeout(f, RM ? 60 : 420); };
 function indexRecherche() {
   const L = [];
   Object.entries(ROUTES).forEach(([r, d]) => { if (routeValide(r)) L.push({ t: 'onglet', titre: d.long, sous: GROUPES.find(g => g.k === d.groupe).nom, ic: GROUPES.find(g => g.k === d.groupe).ic, mots: d.mots, faire: () => naviguer(r) }); });
   (typeof CL !== 'undefined' ? CL.liste : []).forEach(c => L.push({
-    t: 'client', titre: c.nom, sous: `Grille spécifique · ${c.mode === 'auto' ? 'envoi automatique' : 'envoi suspendu'}${(c.destinataires || []).length ? ' · ' + c.destinataires.join(', ') : ''}`, ic: 'building',
+    t: 'client', titre: c.nom, sous: `Grille personnalisée · ${c.mode === 'auto' ? 'envoi automatique' : 'envoi suspendu'}${(c.destinataires || []).length ? ' · ' + c.destinataires.join(', ') : ''}`, ic: 'building',
     mots: `client ${c.slug || ''} ${(c.destinataires || []).join(' ')}`,
     faire: async () => { if (S.route === 'grilles/pro-specifiques' && !enEdition()) ouvrirFiche(c); else apres('grilles/pro-specifiques', () => { if (!enEdition()) ouvrirFiche(c); }); }
   }));
   ((ST.params && ST.params.chantiers) || []).forEach(c => L.push({
-    t: 'chantier', titre: c.nom, sous: 'Grille PRO générale', ic: 'pin', mots: 'chantier ' + (c.lignes || []).map(l => l.palier || '').join(' '),
+    t: 'chantier', titre: c.nom, sous: 'Grille TP', ic: 'pin', mots: 'chantier ' + (c.lignes || []).map(l => l.palier || '').join(' '),
     faire: () => apres('grilles/pro-generale', () => {
       const td = $$('#v-tp td.ch').find(x => x.textContent.trim() === c.nom); if (!td) return;
       td.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' });
@@ -217,7 +217,7 @@ function indexRecherche() {
     })
   }));
   (ST.grilles || []).forEach(g => L.push({
-    t: 'semaine', titre: `Semaine ${g.semaine} · ${g.annee}`, sous: `Grille PRO générale · barème du lundi ${TP.dateFr(g.lundi)}`, ic: 'cal', mots: `s${g.semaine} ${TP.dateFr(g.lundi)}`,
+    t: 'semaine', titre: `Semaine ${g.semaine} · ${g.annee}`, sous: `Grille TP · barème du lundi ${TP.dateFr(g.lundi)}`, ic: 'cal', mots: `s${g.semaine} ${TP.dateFr(g.lundi)}`,
     faire: async () => { ST.selId = g.id; if (S.route === 'grilles/pro-generale' && !enEdition()) await transitionTP(); else await naviguer('grilles/pro-generale'); }
   }));
   S.grilles.forEach((g, n) => L.push({
@@ -225,12 +225,12 @@ function indexRecherche() {
     faire: async () => { S.archDate = g.debut; S.archAnnee = 'tout'; if (S.route === 'archives/produits') renderTab('archives'); else await naviguer('archives/produits'); }
   }));
   const act = (titre, sous, i, mots, faire, admin) => { if (!admin || S.admin) L.push({ t: 'action', titre, sous, ic: i, mots, faire }); };
-  act('Mode de calcul de la grille produits', 'Grilles tarifaires · Produits', 'sliders', 'formules tva ticpe calcul', () => ouvrirCalcul());
-  act('Télécharger le PDF de la grille en vigueur', 'Grilles tarifaires · Produits', 'down', 'pdf imprimer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="pdf"]'); if (b) b.click(); }));
-  act('Créer une grille produits', 'Nouvelle grille fioul et GNR', 'plus', 'nouvelle ajouter enregistrer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="nouvelle"]'); if (b) b.click(); }), true);
+  act('Mode de calcul de la grille interne', 'Grilles tarifaires · Grille interne', 'sliders', 'formules tva ticpe calcul', () => ouvrirCalcul());
+  act('Télécharger le PDF de la grille en vigueur', 'Grilles tarifaires · Grille interne', 'down', 'pdf imprimer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="pdf"]'); if (b) b.click(); }));
+  act('Créer une grille interne', 'Nouvelle grille fioul et GNR', 'plus', 'nouvelle ajouter enregistrer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="nouvelle"]'); if (b) b.click(); }), true);
   act('Enregistrer une nouvelle semaine PRO', 'Barème DIREM de la semaine', 'plus', 'nouvelle semaine direm bareme', () => apres('grilles/pro-generale', () => { const b = $('#v-tp [data-tp="nouvelle"]'); if (b) b.click(); }), true);
-  act('Créer une grille client', 'Grilles PRO spécifiques', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
-  act('Réglages des grilles spécifiques', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
+  act('Créer une grille personnalisée', 'Grilles personnalisées', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
+  act('Réglages des grilles personnalisées', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
   act('Saisir le prix du jour', 'Grilles journalières', 'plus', 'prix du jour journaliere saisie matin base', () => apres('grilles/pro-specifiques', () => { const i = $('#clJour [data-jour]'); if (i) i.focus(); else toast('Aucun client en journalière : passez-en un en Journalière dans sa fiche › Modifier', 'alert'); }), true);
   act(root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre', 'Affichage', 'moon', 'theme sombre clair nuit jour', () => basculerTheme());
   act('Envoyer un ticket', 'Support', 'ticket', 'aide probleme erreur suggestion', () => ouvrir($('#ticketOverlay')));

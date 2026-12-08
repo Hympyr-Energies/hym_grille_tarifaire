@@ -225,7 +225,7 @@
 <!-- Mode de calcul de la grille produits (ouvert depuis la grille, la recherche ou le menu) -->
 <div class="overlay" id="calcOverlay" hidden>
   <div class="modal wide glass calc-modal" role="dialog" aria-modal="true" aria-labelledby="calcTitre">
-    <div class="mhead"><div><span class="label">Grille tarifaire · Produits</span><h2 id="calcTitre" style="margin-top:6px">Mode de calcul</h2>
+    <div class="mhead"><div><span class="label">Grille tarifaire · Grille interne</span><h2 id="calcTitre" style="margin-top:6px">Mode de calcul</h2>
       <p id="calcIntro">Toute la grille découle des deux prix de référence PRFOD et PRGNR. Chaque ligne part d'une autre ligne et ajoute un montant en euros, et le montant TICPE pour le GNR TP.</p></div>
       <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <section class="view" id="v-calcul" data-view="calcul" style="margin-top:24px">
@@ -318,7 +318,7 @@
 <!-- Nouvelle grille spécifique : classique ou par lots (lot 3) -->
 <div class="overlay fichiers-ov" id="clTypeOverlay" hidden>
   <div class="modal fichiers types" role="dialog" aria-modal="true" aria-labelledby="clTypeTitre">
-    <div class="fichiers-h"><h2 id="clTypeTitre">Nouvelle grille spécifique</h2><p>Choisissez le gabarit. Il ne change plus ensuite.</p></div>
+    <div class="fichiers-h"><h2 id="clTypeTitre">Nouvelle grille personnalisée</h2><p>Choisissez le gabarit. Il ne change plus ensuite.</p></div>
     <div class="fichiers-cartes deux">
       <button type="button" class="fichier-carte glass mag" data-cl="type-classique"><span class="fc-ic"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9h17M3.5 14.5h17M9.5 9v11M15 9v11"/></svg></span><b>Grille classique</b><small>Sections, paliers de quantité et colonnes produit. Prix en € HT par m³, comme Malet et NGE.</small></button>
       <button type="button" class="fichier-carte glass mag" data-cl="type-lots"><span class="fc-ic"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg></span><b>Grille par lots</b><small>Un prix par lot (produit, désignation, ville). Prix en € HT par litre, comme l'accord-cadre SMDEA.</small></button>
@@ -330,8 +330,8 @@
 <!-- Réglages généraux des grilles spécifiques -->
 <div class="overlay" id="clReglagesOverlay" hidden>
   <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="clRegTitre">
-    <div class="mhead"><div><span class="label">Grilles PRO spécifiques</span><h2 id="clRegTitre" style="margin-top:6px">Réglages</h2>
-      <p>S'appliquent à toutes les grilles spécifiques.</p></div>
+    <div class="mhead"><div><span class="label">Grilles personnalisées</span><h2 id="clRegTitre" style="margin-top:6px">Réglages</h2>
+      <p>S'appliquent à toutes les grilles personnalisées.</p></div>
       <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div class="form">
       <label>Destinataires du bouton Test <span class="muted" style="font-weight:400">Adresses @hympyr.fr, séparées par des virgules, 10 au plus</span>
@@ -386,10 +386,10 @@
 <script src="js/tp-pdf.js?v=4"></script>
 <script src="js/cli-pdf.js?v=10"></script>
 <script src="js/cli-xlsx.js?v=6"></script>
-<script src="js/cli-mail.js?v=6"></script>
+<script src="js/cli-mail.js?v=7"></script>
 <script src="js/app.js?v=10"></script>
-<script src="js/tp.js?v=8"></script>
-<script src="js/clients.js?v=14"></script>
-<script src="js/nav.js?v=5"></script>
+<script src="js/tp.js?v=9"></script>
+<script src="js/clients.js?v=15"></script>
+<script src="js/nav.js?v=6"></script>
 </body>
 </html>

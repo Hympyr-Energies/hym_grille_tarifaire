@@ -132,7 +132,7 @@
       : ` <span style="color:${x > 0 ? '#13774A' : '#B42318'};font-weight:600">${x > 0 ? '▲' : '▼'} ${C.signe(x, dec)} €</span>`;
 
     const bandeau = cible === 'equipe'
-      ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> ${jour ? `Le prix de base ${NOM_BASE[d.variation_base] || 'GNR'} varie` : 'Le barème GNR varie'} de ${nb(Math.abs((d.variation || 0) * 100), 1)} % ${jour ? 'depuis le prix précédent' : 'en une semaine'} (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (Grilles PRO spécifiques, fiche du client, « Envoyer au client »).</p>`
+      ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> ${jour ? `Le prix de base ${NOM_BASE[d.variation_base] || 'GNR'} varie` : 'Le barème GNR varie'} de ${nb(Math.abs((d.variation || 0) * 100), 1)} % ${jour ? 'depuis le prix précédent' : 'en une semaine'} (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (Grilles personnalisées, fiche du client, « Envoyer au client »).</p>`
       : cible === 'test'
         ? `<p style="padding:10px 14px;background:#E8F1FB;border-radius:6px;color:#1B4F8A;font-size:13px"><b>Envoi d'essai.</b> Ce message n'est parti qu'à ${echapper((d.essai_a || []).join(', ') || "l'équipe")} : ${echapper(d.client.nom)} ne l'a pas reçu. Voici exactement ce que le client recevra.</p>`
         : '';

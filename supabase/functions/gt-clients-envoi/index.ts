@@ -277,7 +277,7 @@ async function envoyerRappel(rg: { essai_a: string[]; heure: string }, jour: str
 <p><b>Prix du jour à saisir.</b> Les grilles journalières partent aujourd'hui (${echapper(C.jourFr(jour))}) à ${echapper(C.heureFr(rg.heure))}, mais aucun prix de base n'est encore saisi.</p>
 <p>Clients concernés : ${clients.map((c) => echapper(c.nom)).join(", ")}.<br>Prix à saisir (€ HT par m³) : ${echapper(bases.join(", "))}.</p>
 <p>Sans saisie, rien ne part. Une saisie après ${echapper(C.heureFr(rg.heure))} part dans le quart d'heure qui suit.</p>
-<p><a href="${lien}" style="color:#073D27;font-weight:bold">Saisir le prix du jour</a> (Grilles PRO spécifiques).</p>
+<p><a href="${lien}" style="color:#073D27;font-weight:bold">Saisir le prix du jour</a> (Grilles personnalisées).</p>
 <p style="color:#8A9096;font-size:11.5px">Message automatique de l'outil Grille tarifaire, envoyé aux destinataires du Test (Réglages).</p></div>`;
   return await envoyerMail(`Grille tarifaire · Prix du jour à saisir avant ${C.heureFr(rg.heure)}`, html, rg.essai_a, [], []);
 }

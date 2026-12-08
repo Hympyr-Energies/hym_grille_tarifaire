@@ -69,9 +69,9 @@ const TYPE_GRILLE = { hebdo: 'Grille hebdomadaire', journaliere: 'Grille journal
 const libelleType = c => (TYPE_GRILLE[(c.config && c.config.frequence) || 'hebdo'] || TYPE_GRILLE.hebdo) + (CLI.estLots(c.config) ? ' · par lots' : '');
 function panneauClients() {
   if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase, puis recharge la page.</p></div>`;
-  if (!CL.liste.length && !S.admin) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille spécifique</h3><p>Les grilles propres à un client apparaîtront ici.</p></div>`;
+  if (!CL.liste.length && !S.admin) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille personnalisée</h3><p>Les grilles propres à un client apparaîtront ici.</p></div>`;
   return `
-    <div class="cl-choix" data-st>${CL.liste.length ? '' : '<p class="muted">Aucune grille spécifique pour le moment.</p>'}
+    <div class="cl-choix" data-st>${CL.liste.length ? '' : '<p class="muted">Aucune grille personnalisée pour le moment.</p>'}
       ${S.admin ? `<button class="btn ghost sm mag" data-cl="reglages">${ic('gear')}Réglages</button>` : ''}</div>
     ${S.admin ? (clientsJour().length ? `<div id="clJour" data-st>${panneauPrixJour()}</div>` : `<p class="cl-jour-vide muted" data-st>${ic('alert')}<span>La saisie du prix du jour apparaît ici dès qu'un client est en fréquence <b>Journalière</b> (fiche › Modifier › Fréquence).</span></p>`) : ''}
     <div class="cl-cartes" data-st>
@@ -739,7 +739,7 @@ const fermerFichiers = b => { if (b.closest('#clFichiersOverlay')) fermer($('#cl
 const ARCH = { type: store.get('gt-arch-cli-type', 'tout'), client: store.get('gt-arch-cli-client', 'tous') };
 const FREQ = c => (c.config && c.config.frequence) || 'hebdo';
 function renderArchivesCli(box) {
-  box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grilles PRO spécifiques</span>
+  box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grilles personnalisées</span>
       <h1 style="margin-top:8px">Toutes les grilles clients</h1>
       <p>Une grille par client et par barème DIREM (hebdomadaires) ou par jour de prix saisi (journalières). ${S.admin ? 'Quand les tarifs sont partis chez le client, le PDF reprend exactement les prix envoyés ; sinon, ils sont recalculés avec la grille actuelle du client.' : 'Prix recalculés avec la grille actuelle de chaque client.'}</p></div></div>
     <div class="tp-bar arch-cli-bar" data-st><div class="btn-row"><div class="seg glass glide" id="archCliType" aria-label="Type de grille"></div>
@@ -820,7 +820,7 @@ async function pdfArchiveCli(c, g, envId) {
 /* ---------- historique ---------- */
 function decrireJournalCli(e) {
   const d = e.detail || {};
-  if (e.action === 'cli_reglages_modifies') return { t: 'Réglages des grilles spécifiques modifiés', i: 'sliders', c: '', p: 'Grilles PRO spécifiques', l: [`Destinataires du Test : ${((d.apres && d.apres.essai_a) || []).join(', ')}`, ...(d.apres && d.apres.heure_jour ? [`Envoi des grilles journalières : ${CLI.heureFr(d.apres.heure_jour)}`] : [])] };
+  if (e.action === 'cli_reglages_modifies') return { t: 'Réglages des grilles personnalisées modifiés', i: 'sliders', c: '', p: 'Grilles personnalisées', l: [`Destinataires du Test : ${((d.apres && d.apres.essai_a) || []).join(', ')}`, ...(d.apres && d.apres.heure_jour ? [`Envoi des grilles journalières : ${CLI.heureFr(d.apres.heure_jour)}`] : [])] };
   if (e.action === 'cli_prix_jour_saisi') {
     const prix = x => CLI.BASES.filter(b => x && typeof x[b.k] === 'number').map(b => `${nomPrix(b.k)} ${CLI.format(x[b.k])} €`).join(', ');
     return { t: `Prix du jour ${d.avant ? 'corrigé' : 'saisi'} : ${CLI.jourFr(d.jour)}`, i: 'sliders', c: '', p: 'Grilles journalières · € HT par m³', l: [prix(d.apres), ...(d.avant ? [`Avant : ${prix(d.avant)}`] : [])] };
