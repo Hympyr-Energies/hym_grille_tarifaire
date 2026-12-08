@@ -79,18 +79,21 @@ function renderTP() {
   renderConsultation(box);
 }
 async function transitionTP() {
+  if (typeof syncRouteTP === 'function') syncRouteTP(); // js/nav.js : l'adresse et les sous-onglets suivent la vue affichée
   const v = $('#v-tp'); await animOut(v); v.getAnimations().forEach(a => a.cancel());
   renderTP(); scrollTo({ top: 0, behavior: 'instant' }); stagger(v);
 }
 
 /* ---------- consultation ---------- */
+const LIBELLE_VUE = { chantiers: 'Grille PRO générale', clients: 'Grilles PRO spécifiques', smdea: 'Grille PRO · SMDEA' };
 function renderConsultation(box) {
-  const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante();
+  if (ST.vue === 'semaines') return renderArchivesPro(box);
+  const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante(), lv = LIBELLE_VUE[ST.vue] || 'Grilles PRO';
   const modif = g && g.modifie_le ? ` Modifiée le ${dateHeure(g.modifie_le).j} par ${esc(g.modifie_par_email || '')}.` : '';
   const src = g ? (g.source === 'auto' ? 'récupéré automatiquement auprès du ministère' : 'saisi à la main') : '';
   box.innerHTML = `
     <div class="head glass" data-st>
-      <div class="txt"><span class="label">${g ? (cour ? 'Chantiers TP · semaine en cours' : 'Chantiers TP · archive') : 'Chantiers TP'}</span>
+      <div class="txt"><span class="label">${g ? `${lv} · ${cour ? 'semaine en cours' : 'archive'}` : lv}</span>
         <h1 style="margin-top:8px">${g ? `Semaine ${g.semaine}` : 'Aucune grille chantiers'}</h1>
         <p>${g ? `Barème DIREM du lundi ${TP.dateFr(g.lundi)}${g.releve_le ? ` (prix moyens du ${TP.dateFr(g.releve_le)})` : ''}, ${src}. Enregistrée le ${dateHeure(g.cree_le).j} par ${esc(g.cree_par_email)}.${modif}`
           : S.admin ? 'Enregistrez la première semaine : le barème DIREM est récupéré automatiquement, et toute la grille se calcule.' : 'La grille apparaîtra ici dès qu\'un administrateur aura enregistré la première semaine.'}</p>
@@ -101,30 +104,13 @@ function renderConsultation(box) {
         ${S.admin ? `<button class="btn mag" data-tp="nouvelle">${ic('plus')}Nouvelle semaine</button>` : ''}</div>
     </div>
     ${g ? `<div class="stats tp-stats" data-st>${TP.BAREMES.map(b => tuileBareme(b, g, p)).join('')}</div>` : ''}
-    <div class="tp-bar" data-st>
-      <div class="seg glass glide" id="tpVue" aria-label="Affichage"></div>
+    <div class="tp-bar" data-st ${ST.vue === 'clients' ? 'hidden' : ''}>
       <div class="btn-row"><div class="seg glass glide" id="tpUnite" aria-label="Unité de prix" ${ST.vue === 'semaines' || ST.vue === 'clients' ? 'hidden' : ''}></div>
         ${S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients' ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}${ST.vue === 'smdea' ? 'Modifier les lots' : 'Modifier les chantiers'}</button>` : ''}</div>
     </div>
     <div id="tpCorps">${corpsVue(g, p)}</div>`;
-  seg($('#tpVue'), [['chantiers', 'Chantiers'], ['clients', 'Clients'], ['smdea', 'SMDEA'], ['semaines', 'Semaines']], ST.vue, k => { ST.vue = k; store.set('gt-tp-vue', k); changerVue(); });
   seg($('#tpUnite'), [['m3', '€ / m³'], ['l', '€ / litre']], ST.unite, k => { ST.unite = k; majCorps(); });
   if (typeof apresCorpsClients === 'function') apresCorpsClients();
-}
-async function changerVue() {
-  // en-tête (bouton PDF, bouton d'édition) et corps changent : fondu court sur le corps seulement
-  const pdf = $('[data-tp="pdf"]'); if (pdf) { pdf.innerHTML = ic('down') + (ST.vue === 'smdea' ? 'PDF SMDEA' : 'PDF chantiers'); pdf.hidden = ST.vue === 'clients'; }
-  $('#tpUnite').hidden = ST.vue === 'semaines' || ST.vue === 'clients';
-  const ed = $('[data-tp="editer"]');
-  if ((ST.vue === 'semaines' || ST.vue === 'clients') && ed) ed.remove();
-  else if (S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients') {
-    const html = `${ic('sliders')}${ST.vue === 'smdea' ? 'Modifier les lots' : 'Modifier les chantiers'}`;
-    if (ed) ed.innerHTML = html; else $('#tpUnite').insertAdjacentHTML('afterend', `<button class="btn ghost sm mag" data-tp="editer">${html}</button>`);
-  }
-  const u = $('#tpUnite');
-  $$('button', u).forEach(x => { const on = x.dataset.k === ST.unite; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
-  if (!u.hidden && u._ind) requestAnimationFrame(() => place(u._ind, $('button.on', u), false));
-  await majCorps();
 }
 async function majCorps() {
   const c = $('#tpCorps'), g = tpSel();
@@ -146,6 +132,14 @@ function corpsVue(g, p) {
   if (ST.vue === 'smdea') return panneauSmdea(g);
   if (ST.vue === 'semaines') return panneauSemaines();
   return panneauChantiers(g, p);
+}
+
+/* ---------- archives des grilles PRO générales (une par semaine) ---------- */
+function renderArchivesPro(box) {
+  box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grilles PRO générales</span>
+      <h1 style="margin-top:8px">Toutes les semaines</h1>
+      <p>Une grille par barème DIREM publié le lundi. Les écarts affichés comparent chaque semaine à la précédente.</p></div></div>
+    <div id="tpCorps" data-st>${panneauSemaines()}</div>`;
 }
 
 /* ---------- grille chantiers ---------- */
