@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -336,6 +336,8 @@
     <div class="form">
       <label>Destinataires du bouton Test <span class="muted" style="font-weight:400">Adresses @hympyr.fr, séparées par des virgules, 10 au plus</span>
         <textarea class="in" id="clRegEssai" rows="3" style="min-height:88px" spellcheck="false"></textarea></label>
+      <label>Heure d'envoi des grilles journalières <span class="muted" style="font-weight:400">Heure de Paris, jours ouvrés ; rappel 30 minutes avant si le prix du jour n'est pas saisi</span>
+        <select class="in" id="clRegHeure"><option value="08:30">8 h 30</option><option value="08:45">8 h 45</option><option value="09:00">9 h</option><option value="09:15">9 h 15</option><option value="09:30">9 h 30</option><option value="09:45">9 h 45</option><option value="10:00">10 h</option><option value="10:15">10 h 15</option><option value="10:30">10 h 30</option><option value="10:45">10 h 45</option><option value="11:00">11 h</option><option value="11:15">11 h 15</option><option value="11:30">11 h 30</option><option value="11:45">11 h 45</option><option value="12:00">12 h</option><option value="12:15">12 h 15</option><option value="12:30">12 h 30</option><option value="12:45">12 h 45</option><option value="13:00">13 h</option><option value="13:15">13 h 15</option><option value="13:30">13 h 30</option><option value="13:45">13 h 45</option><option value="14:00">14 h</option><option value="14:15">14 h 15</option><option value="14:30">14 h 30</option><option value="14:45">14 h 45</option><option value="15:00">15 h</option><option value="15:15">15 h 15</option><option value="15:30">15 h 30</option><option value="15:45">15 h 45</option><option value="16:00">16 h</option><option value="16:15">16 h 15</option><option value="16:30">16 h 30</option><option value="16:45">16 h 45</option><option value="17:00">17 h</option><option value="17:15">17 h 15</option><option value="17:30">17 h 30</option><option value="17:45">17 h 45</option><option value="18:00">18 h</option><option value="18:15">18 h 15</option><option value="18:30">18 h 30</option></select></label>
       <p class="muted" id="clRegNote" style="font-size:13px"></p>
     </div>
     <div class="btn-row" style="justify-content:flex-end;margin-top:22px">
@@ -379,15 +381,15 @@
 
 <script src="js/calcul.js?v=3"></script>
 <script src="js/tp-calcul.js?v=3"></script>
-<script src="js/cli-calcul.js?v=8"></script>
+<script src="js/cli-calcul.js?v=9"></script>
 <script src="js/pdf.js?v=6"></script>
 <script src="js/tp-pdf.js?v=4"></script>
-<script src="js/cli-pdf.js?v=8"></script>
-<script src="js/cli-xlsx.js?v=4"></script>
-<script src="js/cli-mail.js?v=3"></script>
+<script src="js/cli-pdf.js?v=9"></script>
+<script src="js/cli-xlsx.js?v=5"></script>
+<script src="js/cli-mail.js?v=4"></script>
 <script src="js/app.js?v=10"></script>
 <script src="js/tp.js?v=8"></script>
-<script src="js/clients.js?v=9"></script>
-<script src="js/nav.js?v=3"></script>
+<script src="js/clients.js?v=10"></script>
+<script src="js/nav.js?v=4"></script>
 </body>
 </html>

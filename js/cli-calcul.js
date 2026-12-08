@@ -58,6 +58,24 @@
   const estLots = config => !!config && config.type === 'lots';
   // produit par défaut d'une base (le produit reste modifiable : GNR TP Esso Motor Plus…)
   const PRODUIT_DE_BASE = { PGNRD: 'gnr', PGOD: 'gazole', PFODD: 'fod' };
+  /* Fréquence d'envoi (refonte, lot 4) :
+     - hebdo       : chaque lundi, sur le barème DIREM publié par le ministère (Malet, NGE…) ;
+     - journaliere : chaque jour ouvré (lundi au vendredi) à l'heure des Réglages (10 h par défaut), sur le prix de base
+                     saisi le matin même par l'équipe (décision de Quentin du 08/12/2026) ; sans saisie, rien ne part. */
+  const FREQUENCES = [
+    { k: 'hebdo', nom: 'Hebdomadaire', court: 'Hebdo', aide: 'Chaque lundi, sur le barème DIREM publié par le ministère.' },
+    { k: 'journaliere', nom: 'Journalière', court: 'Journalière', aide: 'Chaque jour ouvré, sur le prix de base saisi le matin par l\'équipe.' }
+  ];
+  const frequence = config => (config && config.frequence === 'journaliere' ? 'journaliere' : 'hebdo');
+  const estJour = config => frequence(config) === 'journaliere';
+  const HEURE_DEFAUT = '10:00';
+  // heure d'envoi des grilles journalières : quart d'heure entre 8 h 30 et 18 h 30 (heure de Paris).
+  // L'envoi automatique passe toutes les 15 minutes (à :05, :20…) ; le rappel part 30 minutes avant.
+  const heureValide = h => /^(0[89]|1[0-8]):(00|15|30|45)$/.test(String(h || '')) && h >= '08:30' && h <= '18:30';
+  const minutes = h => { const [a, b] = String(h).split(':'); return +a * 60 + +b; };
+  const heureFr = h => { const [a, b] = String(h || HEURE_DEFAUT).split(':'); return `${+a} h${b === '00' ? '' : ' ' + b}`; };
+  // prix de base saisi chaque matin : € HT par m³, entre ces bornes (au-delà = erreur de frappe)
+  const PRIX_JOUR = { min: 300, max: 5000 };
 
   const arr = (x, d = 2) => { const p = 10 ** d; return Math.round((x + Math.sign(x) * Number.EPSILON * p) * p) / p; };
   const baseM3 = (ttc, tva = 20) => arr(arr(+ttc / (1 + tva / 100), 5) * 1000, 2);
@@ -81,6 +99,7 @@
     if (!String(g.nom || '').trim()) e.push('Le nom du client est obligatoire.');
     const c = g.config || {};
     if (c.type !== undefined && !TYPES.some(t => t.k === c.type)) e.push('Type de grille inconnu.');
+    if (c.frequence !== undefined && !FREQUENCES.some(f => f.k === c.frequence)) e.push('Fréquence d\'envoi inconnue.');
     if (estLots(c)) verifierLots(c.lots, e);
     const S = estLots(c) ? [] : Array.isArray(c.sections) ? c.sections : [];
     if (!estLots(c) && !S.length) e.push('Ajoutez au moins une section.');
@@ -145,9 +164,10 @@
   /* Barème HT par litre (5 décimales), le même que celui du bordereau SMDEA : TTC ÷ (1 + TVA) */
   const basesLitre = b => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v === null || v === undefined ? null : arr(v / 1000, 5)]));
 
-  /* Prix de chaque case. ttc = { gnr, gazole, fod } en € TTC par litre. */
-  function calculer(config, ttc, tva = 20) {
-    const b = bases(ttc, tva);
+  /* Prix de chaque case. ttc = { gnr, gazole, fod } en € TTC par litre (barème DIREM, grilles hebdomadaires).
+     basesDuJour = { PGNRD, PGOD, PFODD } en € HT par m³ (prix saisi le matin, grilles journalières) : remplace le barème. */
+  function calculer(config, ttc, tva = 20, basesDuJour = null) {
+    const b = basesDuJour ? nettoyerBases(basesDuJour) : bases(ttc, tva);
     if (estLots(config)) {
       const bl = basesLitre(b);
       return {
@@ -175,6 +195,34 @@
       }))
     };
   }
+
+  /* Prix de base du jour : seules les bases connues, nombres à 2 décimales, sinon null */
+  function nettoyerBases(x) {
+    const o = {};
+    BASES.forEach(b => { const v = x && x[b.k] !== undefined && x[b.k] !== null && x[b.k] !== '' ? +x[b.k] : NaN; o[b.k] = Number.isFinite(v) && v > 0 ? arr(v, 2) : null; });
+    return o;
+  }
+  /* Variation du prix de base GNR (relative) d'une saisie à la précédente ; même garde-fou de 8 % que l'hebdo */
+  function variationBases(b, precedent) {
+    const a = precedent && precedent.PGNRD !== undefined && precedent.PGNRD !== null ? +precedent.PGNRD : NaN, n = b && b.PGNRD !== null && b.PGNRD !== undefined ? +b.PGNRD : NaN;
+    return Number.isFinite(a) && a > 0 && Number.isFinite(n) ? (n - a) / a : null;
+  }
+  const horsNormeBases = (b, precedent) => { const v = variationBases(b, precedent); return v !== null && Math.abs(v) > VARIATION_MAX; };
+  /* Contrôle d'une saisie du prix du jour (mêmes règles que gt_cli_jour_saisir en base) */
+  function verifierPrixJour(b, requises = []) {
+    const e = [], x = b || {};
+    BASES.forEach(k => {
+      const v = x[k.k];
+      if (v === null || v === undefined || v === '') return;
+      if (typeof v !== 'number' || !Number.isFinite(v) || arr(v, 2) !== v) e.push(`${k.nom.replace('Barème ', 'Prix ')} : nombre à deux décimales au plus.`);
+      else if (v < PRIX_JOUR.min || v > PRIX_JOUR.max) e.push(`${k.nom.replace('Barème ', 'Prix ')} : entre ${format(PRIX_JOUR.min, 0)} et ${format(PRIX_JOUR.max, 0)} € HT par m³.`);
+    });
+    requises.forEach(k => { const v = x[k]; if (v === null || v === undefined || v === '') e.push(`${BASE[k].nom.replace('Barème ', 'Prix ')} : obligatoire pour les grilles journalières.`); });
+    if (!BASES.some(k => typeof x[k.k] === 'number')) e.push('Saisissez au moins un prix.');
+    return [...new Set(e)];
+  }
+  /* Bases dont une grille a besoin (pour savoir quels prix saisir chaque matin) */
+  const basesDeGrille = config => [...new Set(estLots(config) ? (config.lots || []).map(l => l.base) : (config.sections || []).flatMap(s => (s.colonnes || []).map(k => k.base)))];
 
   /* Variation du barème GNR (relative) entre deux relevés ; null sans référence */
   function variationGnr(ttc, precedent) {
@@ -214,7 +262,23 @@
   /* Période de validité des tarifs : du lundi de publication du barème au vendredi
      (semaine 50 : du 07/12 au 11/12, décision de Quentin du 07/12/2026). */
   const periode = lundi => ({ debut: String(lundi).slice(0, 10), fin: ajouterJours(lundi, 4) });
-  const nomFichier = (g, lundi) => { const { semaine, annee } = semaineIso(lundi); return `tarifs_${String(g.slug || 'client').replace(/[^a-z0-9-]/gi, '')}_S${String(semaine).padStart(2, '0')}_${annee}.pdf`; };
+  // grille journalière : tarifs_slug_2026-12-08.pdf ; hebdomadaire : tarifs_slug_S50_2026.pdf
+  const nomFichier = (g, lundi, jour = null) => {
+    const slug = String(g.slug || 'client').replace(/[^a-z0-9-]/gi, '');
+    if (jour) return `tarifs_${slug}_${String(jour).slice(0, 10)}.pdf`;
+    const { semaine, annee } = semaineIso(lundi); return `tarifs_${slug}_S${String(semaine).padStart(2, '0')}_${annee}.pdf`;
+  };
+  const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  // « mardi 08/12/2026 »
+  const jourFr = iso => iso ? `${JOURS[new Date(String(iso).slice(0, 10) + 'T12:00:00Z').getUTCDay()]} ${dateFr(iso)}` : '';
+  const lundiDe = iso => { const d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
+  const estOuvre = iso => { const j = new Date(String(iso).slice(0, 10) + 'T12:00:00Z').getUTCDay(); return j >= 1 && j <= 5; };
+  /* Date et heure de Paris (l'envoi automatique tourne en UTC) -> { jour: '2026-12-08', hm: '09:35', min: 575 } */
+  function maintenantParis(d = new Date()) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+    const hm = `${p.hour}:${p.minute}`;
+    return { jour: `${p.year}-${p.month}-${p.day}`, hm, min: minutes(hm) };
+  }
   const nouvelId = (pref, existants) => { let i = 1; const s = new Set(existants); while (s.has(pref + i)) i++; return pref + i; };
 
   /* Grilles de départ (message de Quentin du 07/12/2026, fichiers « sablière Malet 30.11.2026 » et
@@ -277,6 +341,8 @@
   const ESSAI_A = ['quentin.d@hympyr.fr', 'andrea.d@hympyr.fr'];
 
   return {
+    FREQUENCES, frequence, estJour, HEURE_DEFAUT, heureValide, heureFr, minutes, PRIX_JOUR, nettoyerBases, variationBases, horsNormeBases,
+    verifierPrixJour, basesDeGrille, jourFr, lundiDe, estOuvre, maintenantParis,
     TYPES, estLots, PRODUIT_DE_BASE, verifierLots, basesLitre, basesUtilisees, lotDepuisSmdea, MENTIONS_SMDEA,
     BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, FORMATS, FORMATS_DEFAUT, formats, phrasePieces, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
     arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,

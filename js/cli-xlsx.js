@@ -86,6 +86,10 @@
     const P = C.periode(d.lundi);
     const cfg = d.client.config || {};
     const lots = d.calcul.type === 'lots';
+    // grille journalière (lot 4) : tarifs d'un jour, sur le prix de base saisi le matin (pas de barème DIREM)
+    const jour = d.jour ? String(d.jour).slice(0, 10) : null;
+    const lib = jour ? 'Prix de base' : 'Barème DIREM';
+    const nomFeuille = jour ? `Tarifs ${C.dateFr(jour).slice(0, 5).replace('/', '-')}` : `Tarifs S${String(semaine).padStart(2, '0')}`;
     // par lots : Lot, Désignation, Ville, Qté min., Qté max., Barème HT/l, Majoration ou remise, Prix net HT/l, Délai
     const nbCol = lots ? 9 : 1 + Math.max(1, ...d.calcul.sections.map(s => s.colonnes.length));
     const lignes = []; // [{ cellules: [{ v, s, n }], h }]
@@ -97,22 +101,22 @@
     const r1 = ajoute([texte(cfg.titre || `Tarifs ${d.client.nom}`, X.titre)], 26);
     fusions.push(`A${r1}:${col(nbCol - 1)}${r1}`);
     ajoute([texte(`Hympyr Energies · offre réservée à ${d.client.nom}`, X.sous)]);
-    ajoute([texte(`Tarifs valables semaine ${semaine} ${annee} : du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`, X.gras)]);
+    ajoute([texte(jour ? `Tarifs valables le ${C.jourFr(jour)}` : `Tarifs valables semaine ${semaine} ${annee} : du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`, X.gras)]);
     ajoute([]);
     const utilisees = C.basesUtilisees(d.calcul), dec = lots ? 5 : 2;
     const enUnite = v => v === null || v === undefined ? null : lots ? C.arr(v / 1000, 5) : v;
     utilisees.forEach(b => {
       const v = enUnite(d.calcul.bases[b]), avant = d.bases_prec ? enUnite(d.bases_prec[b]) : null;
       const ecart = v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, dec) : null;
-      ajoute([texte(`Barème DIREM ${NOMS[b]} HT`, X.palier), v === null ? texte('—', X.note) : nombre(v, lots ? X.bareme_l : X.bareme),
-        ecart === null ? texte('', 0) : texte(ecart === 0 ? 'inchangé' : `${C.signe(ecart, dec)} € vs semaine précédente`, X.note)]);
+      ajoute([texte(`${lib} ${NOMS[b]} HT`, X.palier), v === null ? texte('—', X.note) : nombre(v, lots ? X.bareme_l : X.bareme),
+        ecart === null ? texte('', 0) : texte(ecart === 0 ? 'inchangé' : `${C.signe(ecart, dec)} € vs ${jour ? 'prix précédent' : 'semaine précédente'}`, X.note)]);
     });
-    ajoute([texte(`Barème publié par le ministère le lundi ${C.dateFr(d.lundi)}${d.releve_le ? ` (prix moyens du vendredi ${C.dateFr(d.releve_le)})` : ''}.`, X.note)]);
-    ajoute([texte(lots ? 'Prix en euros hors taxes par litre, livrés : prix net = barème DIREM HT de la semaine + majoration ou remise.' : 'Prix en euros hors taxes par m³ (1 000 litres), livrés.', X.note)]);
+    ajoute([texte(jour ? `Prix de base fixés par Hympyr Energies le ${C.dateFr(jour)}.` : `Barème publié par le ministère le lundi ${C.dateFr(d.lundi)}${d.releve_le ? ` (prix moyens du vendredi ${C.dateFr(d.releve_le)})` : ''}.`, X.note)]);
+    ajoute([texte(lots ? `Prix en euros hors taxes par litre, livrés : prix net = ${jour ? 'prix de base HT du jour' : 'barème DIREM HT de la semaine'} + majoration ou remise.` : 'Prix en euros hors taxes par m³ (1 000 litres), livrés.', X.note)]);
 
     if (lots) {
       ajoute([]);
-      ajoute(['Lot', 'Désignation', 'Ville', 'Qté min. annuelle (L)', 'Qté max. annuelle (L)', 'Barème DIREM HT / l', 'Majoration ou remise', 'Prix net HT / l', 'Délai'].map(t => texte(t, X.entete)), 20);
+      ajoute(['Lot', 'Désignation', 'Ville', 'Qté min. annuelle (L)', 'Qté max. annuelle (L)', `${lib} HT / l`, 'Majoration ou remise', 'Prix net HT / l', 'Délai'].map(t => texte(t, X.entete)), 20);
       d.calcul.lots.forEach(l => ajoute([texte(`Lot n° ${l.lot}`, X.palier), texte(l.designation, 0), texte(l.ville, X.gras), nombre(l.qmin, X.nombre), nombre(l.qmax, X.nombre),
         l.bareme_ht_l === null ? texte('—', X.demande) : nombre(l.bareme_ht_l, X.bareme_l), nombre(l.ajust, X.ajust),
         l.net_ht_l === null ? texte('—', X.demande) : nombre(l.net_ht_l, X['l_' + l.produit] || X.l_gnr), texte(l.delai, 0)]));
@@ -133,7 +137,7 @@
     if (mentions.length) { ajoute([]); ajoute([texte('Conditions', X.gras)]); mentions.forEach(m => ajoute([texte('• ' + m, 0)])); }
     ajoute([]);
     ajoute([texte('Commandes et cotations : appro@hympyr.fr · 05 61 70 03 27', X.sous)]);
-    ajoute([texte('Source du barème : ministère de la Transition écologique (DGEC).', X.note)]);
+    ajoute([texte(jour ? 'Prix de base fixés chaque matin par Hympyr Energies.' : 'Source du barème : ministère de la Transition écologique (DGEC).', X.note)]);
 
     const rows = lignes.map((l, i) => {
       const r = i + 1;
@@ -175,12 +179,12 @@ ${logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="applicatio
 </Relationships>`),
       'docProps/core.xml': f(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<dc:title>${esc(`Tarifs ${d.client.nom} semaine ${semaine} ${annee}`)}</dc:title><dc:creator>Hympyr Energies</dc:creator>
+<dc:title>${esc(jour ? `Tarifs ${d.client.nom} du ${C.dateFr(jour)}` : `Tarifs ${d.client.nom} semaine ${semaine} ${annee}`)}</dc:title><dc:creator>Hympyr Energies</dc:creator>
 </cp:coreProperties>`),
       'xl/workbook.xml': f(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheets><sheet name="Tarifs S${String(semaine).padStart(2, '0')}" sheetId="1" r:id="rId1"/></sheets>
-<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'Tarifs S${String(semaine).padStart(2, '0')}'!$A$1:$${col(Math.max(nbCol, 3) - 1)}$${lignes.length}</definedName></definedNames>
+<sheets><sheet name="${nomFeuille}" sheetId="1" r:id="rId1"/></sheets>
+<definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'${nomFeuille}'!$A$1:$${col(Math.max(nbCol, 3) - 1)}$${lignes.length}</definedName></definedNames>
 </workbook>`),
       'xl/_rels/workbook.xml.rels': f(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -217,26 +221,28 @@ ${logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="applicatio
     return o;
   }
 
-  const nomFichierXlsx = (g, lundi) => CLI().nomFichier(g, lundi).replace(/\.pdf$/, '.xlsx');
-  const nomFichierCsv = (g, lundi) => CLI().nomFichier(g, lundi).replace(/\.pdf$/, '.csv');
+  const nomFichierXlsx = (g, lundi, jour = null) => CLI().nomFichier(g, lundi, jour).replace(/\.pdf$/, '.xlsx');
+  const nomFichierCsv = (g, lundi, jour = null) => CLI().nomFichier(g, lundi, jour).replace(/\.pdf$/, '.csv');
 
   /** CSV « à plat » pour import (Excel FR, ERP) : point-virgule, virgule décimale, UTF-8 avec BOM, une ligne par prix. -> string */
   function construireCsv(d) {
-    const C = CLI(), { semaine, annee } = C.semaineIso(d.lundi), P = C.periode(d.lundi);
+    const C = CLI(), { semaine, annee } = C.semaineIso(d.lundi), jour = d.jour ? String(d.jour).slice(0, 10) : null;
+    const P = jour ? { debut: jour, fin: jour } : C.periode(d.lundi), lib = jour ? 'Prix de base' : 'Barème DIREM';
+    const quand = jour ? C.dateFr(jour) : `S${String(semaine).padStart(2, '0')} ${annee}`, colQuand = jour ? 'Jour' : 'Semaine';
     const champ = v => { const t = String(v ?? ''); return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const nombre = v => v === null || v === undefined ? '' : C.arr(+v, 2).toFixed(2).replace('.', ',');
     if (d.calcul.type === 'lots') {
       const n5 = v => v === null || v === undefined ? '' : C.arr(+v, 5).toFixed(5).replace('.', ',');
-      const L = [['Client', 'Semaine', 'Du', 'Au', 'Lot', 'Désignation', 'Ville', 'Qté min. annuelle (L)', 'Qté max. annuelle (L)', 'Produit', 'Barème de référence', 'Barème DIREM HT (€/l)', 'Majoration ou remise (€/l)', 'Prix net HT (€/l)', 'Délai', 'Remarque']];
-      d.calcul.lots.forEach(l => L.push([d.client.nom, `S${String(semaine).padStart(2, '0')} ${annee}`, C.dateFr(P.debut), C.dateFr(P.fin), l.lot, l.designation, l.ville,
-        l.qmin, l.qmax, (C.PRODUIT[l.produit] || {}).nom || l.produit, `Barème DIREM ${NOMS[l.base]}`, n5(l.bareme_ht_l), C.arr(+l.ajust, 3).toFixed(3).replace('.', ','), n5(l.net_ht_l), l.delai, '']));
+      const L = [['Client', colQuand, 'Du', 'Au', 'Lot', 'Désignation', 'Ville', 'Qté min. annuelle (L)', 'Qté max. annuelle (L)', 'Produit', 'Barème de référence', `${lib} HT (€/l)`, 'Majoration ou remise (€/l)', 'Prix net HT (€/l)', 'Délai', 'Remarque']];
+      d.calcul.lots.forEach(l => L.push([d.client.nom, quand, C.dateFr(P.debut), C.dateFr(P.fin), l.lot, l.designation, l.ville,
+        l.qmin, l.qmax, (C.PRODUIT[l.produit] || {}).nom || l.produit, `${lib} ${NOMS[l.base]}`, n5(l.bareme_ht_l), C.arr(+l.ajust, 3).toFixed(3).replace('.', ','), n5(l.net_ht_l), l.delai, '']));
       C.mentions(d.client.config).forEach(m => L.push([d.client.nom, '', '', '', 'Conditions', '', '', '', '', '', '', '', '', '', '', m]));
       return '\uFEFF' + L.map(l => l.map(champ).join(';')).join('\r\n') + '\r\n';
     }
-    const lignes = [['Client', 'Semaine', 'Du', 'Au', 'Section', 'Livraison', 'Quantité livrée', 'Produit', 'Barème de référence', 'Barème DIREM HT (€/m³)', 'Prix HT (€/m³)', 'Remarque']];
+    const lignes = [['Client', colQuand, 'Du', 'Au', 'Section', 'Livraison', 'Quantité livrée', 'Produit', 'Barème de référence', `${lib} HT (€/m³)`, 'Prix HT (€/m³)', 'Remarque']];
     d.calcul.sections.forEach(s => s.lignes.forEach(l => s.colonnes.forEach(k => {
       const v = l.prix[k.id];
-      lignes.push([d.client.nom, `S${String(semaine).padStart(2, '0')} ${annee}`, C.dateFr(P.debut), C.dateFr(P.fin), s.titre, s.sous_titre || '', l.palier, k.libelle, `Barème DIREM ${NOMS[k.base]}`,
+      lignes.push([d.client.nom, quand, C.dateFr(P.debut), C.dateFr(P.fin), s.titre, s.sous_titre || '', l.palier, k.libelle, `${lib} ${NOMS[k.base]}`,
         nombre(d.calcul.bases[k.base]), nombre(v), v === null || v === undefined ? 'Sur demande' : '']);
     })));
     C.mentions(d.client.config).forEach(m => lignes.push([d.client.nom, '', '', '', 'Conditions', '', '', '', '', '', '', m]));

@@ -10,7 +10,9 @@
 
    dessiner(jsPDF, d, ressources) -> doc jsPDF
      d = { client: { nom, slug, config }, calcul (GT_CLI.calculer), bases_prec (bases de la semaine précédente ou null),
-           lundi, releve_le, tva }
+           lundi, releve_le, tva, jour }
+     jour (grille journalière, lot 4) : date des tarifs ; les prix partent du prix de base saisi ce matin-là
+     (« PRIX DE BASE » au lieu de « BARÈME DIREM », encadré du jour au lieu de la semaine, pas de source ministère).
    ===================================================================== */
 (function (racine, fabrique) {
   const api = fabrique(racine);
@@ -34,8 +36,9 @@
     const { semaine, annee } = C.semaineIso(d.lundi);
     const cfg = d.client.config || {};
     const titre = cfg.titre || `Tarifs ${d.client.nom}`;
+    const jour = d.jour ? String(d.jour).slice(0, 10) : null;
     const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape', compress: true });
-    doc.setProperties({ title: `${titre} - Hympyr Energies`, subject: `Tarifs ${d.client.nom}, semaine ${semaine} ${annee}, barème DIREM du ${C.dateFr(d.lundi)}`, author: 'Hympyr Energies', creator: 'Grille tarifaire Hympyr' });
+    doc.setProperties({ title: `${titre} - Hympyr Energies`, subject: jour ? `Tarifs ${d.client.nom} du ${C.jourFr(jour)}` : `Tarifs ${d.client.nom}, semaine ${semaine} ${annee}, barème DIREM du ${C.dateFr(d.lundi)}`, author: 'Hympyr Energies', creator: 'Grille tarifaire Hympyr' });
 
     let F = 'helvetica';
     const p = res.polices;
@@ -96,19 +99,28 @@
 
     const tw = W - 2 * M - 74 - 8;
     font('bold', ajuste(titre, tw, 17, 12, 'bold'), K.deep); doc.text(txt(titre), M, M + 22);
-    font('semibold', 8.6, K.action); doc.text('TARIFS HT · INDEXÉS CHAQUE SEMAINE SUR LE BARÈME DIREM', M, M + 27.6, { charSpace: .2 });
+    font('semibold', 8.6, K.action); doc.text(jour ? 'TARIFS HT DU JOUR · RÉVISÉS CHAQUE JOUR OUVRÉ' : 'TARIFS HT · INDEXÉS CHAQUE SEMAINE SUR LE BARÈME DIREM', M, M + 27.6, { charSpace: .2 });
     font('normal', 7.8, K.gris);
-    doc.text(txt(lots ? `Prix en euros hors taxes par litre, livrés · prix net = barème DIREM HT de la semaine (prix moyen TTC du ministère ÷ ${C.format(1 + d.tva / 100, 1)}) + majoration ou remise`
+    doc.text(txt(jour ? (lots ? 'Prix en euros hors taxes par litre, livrés · prix net = prix de base HT du jour + majoration ou remise'
+      : 'Prix en euros hors taxes par m³ (1 000 litres), livrés · prix de base du jour fixé par Hympyr Energies')
+      : lots ? `Prix en euros hors taxes par litre, livrés · prix net = barème DIREM HT de la semaine (prix moyen TTC du ministère ÷ ${C.format(1 + d.tva / 100, 1)}) + majoration ou remise`
       : `Prix en euros hors taxes par m³ (1 000 litres), livrés · barème DIREM HT = prix moyen TTC publié par le ministère ÷ ${C.format(1 + d.tva / 100, 1)}`), M, M + 32);
 
     /* ---------- encadré de la semaine (haut droite) ---------- */
     const pw = 74, ph = 31, px = W - M - pw, py = M;
     box(px, py, pw, ph, 4, K.deep);
     fill(K.action); doc.roundedRect(px, py + ph - 9.5, pw, 9.5, 4, 4, 'F'); doc.rect(px, py + ph - 9.5, pw, 4, 'F');
-    font('semibold', 6.4, K.accent); doc.text('TARIFS VALABLES', px + pw / 2, py + 6.8, { align: 'center', charSpace: .45 });
-    font('bold', 15, K.blanc); doc.text(`Semaine ${semaine} · ${annee}`, px + pw / 2, py + 14.6, { align: 'center' });
-    font('normal', 6.8, K.sauge); doc.text((P => `Du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`)(C.periode(d.lundi)), px + pw / 2, py + 19.4, { align: 'center' });
-    font('normal', 6.4, K.blanc); doc.text(txt(`Barème DIREM publié le lundi ${C.dateFr(d.lundi)}`), px + pw / 2, py + ph - 3.7, { align: 'center' });
+    font('semibold', 6.4, K.accent); doc.text(jour ? 'TARIFS VALABLES LE' : 'TARIFS VALABLES', px + pw / 2, py + 6.8, { align: 'center', charSpace: .45 });
+    if (jour) {
+      const nomJour = C.jourFr(jour).split(' ')[0];
+      font('bold', 15, K.blanc); doc.text(C.dateFr(jour), px + pw / 2, py + 14.6, { align: 'center' });
+      font('normal', 6.8, K.sauge); doc.text(`${nomJour.charAt(0).toUpperCase() + nomJour.slice(1)} · semaine ${semaine}`, px + pw / 2, py + 19.4, { align: 'center' });
+      font('normal', 6.4, K.blanc); doc.text(txt(`Prix de base du ${C.dateFr(jour)}`), px + pw / 2, py + ph - 3.7, { align: 'center' });
+    } else {
+      font('bold', 15, K.blanc); doc.text(`Semaine ${semaine} · ${annee}`, px + pw / 2, py + 14.6, { align: 'center' });
+      font('normal', 6.8, K.sauge); doc.text((P => `Du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`)(C.periode(d.lundi)), px + pw / 2, py + 19.4, { align: 'center' });
+      font('normal', 6.4, K.blanc); doc.text(txt(`Barème DIREM publié le lundi ${C.dateFr(d.lundi)}`), px + pw / 2, py + ph - 3.7, { align: 'center' });
+    }
 
     /* ---------- bandeau : barèmes utilisés par la grille + contact ---------- */
     const utilisees = C.basesUtilisees(d.calcul);
@@ -121,7 +133,7 @@
       fill(C.COULEUR_PRODUIT[NOMS[b][1]].fond); doc.roundedRect(x + 3, by + 3, 1.2, bh - 6, .6, .6, 'F');
       // libellé réduit si besoin pour ne jamais passer sous la pastille de variation (cartes étroites)
       const avant0 = d.bases_prec ? enUnite(d.bases_prec[b]) : null, avecPast = v !== null && avant0 !== null && avant0 !== undefined;
-      const libB = `BARÈME DIREM ${NOMS[b][0]} HT`, place = cw - 9.5 - (avecPast ? largeurPastille(C.arr(v - avant0, dec)) + 3 : 0);
+      const libB = `${jour ? 'PRIX DE BASE' : 'BARÈME DIREM'} ${NOMS[b][0]} HT`, place = cw - 9.5 - (avecPast ? largeurPastille(C.arr(v - avant0, dec)) + 3 : 0);
       let tB = 6.2; font('semibold', tB, K.action);
       while (doc.getTextWidth(libB) + .3 * (libB.length - 1) > place && tB > 4.6) { tB -= .2; font('semibold', tB, K.action); }
       doc.text(libB, x + 6.5, by + 5.6, { charSpace: .3 });
@@ -132,7 +144,7 @@
       const avant = d.bases_prec ? enUnite(d.bases_prec[b]) : null;
       if (v !== null && avant !== null && avant !== undefined) {
         pastille(x + cw - 3, by + 2.6, C.arr(v - avant, dec));
-        font('normal', 5.8, K.gris); doc.text('vs semaine précédente', x + cw - 3, by + bh - 2.6, { align: 'right' });
+        font('normal', 5.8, K.gris); doc.text(jour ? 'vs prix précédent' : 'vs semaine précédente', x + cw - 3, by + bh - 2.6, { align: 'right' });
       }
     });
     {
@@ -174,7 +186,7 @@
       const cols = [
         { t: ['LOT'], w: 15 }, { t: ['DÉSIGNATION'], w: 0 }, { t: ['VILLE'], w: 34 },
         { t: ['QTÉ MIN.', 'ANNUELLE (L)'], w: 21, r: true }, { t: ['QTÉ MAX.', 'ANNUELLE (L)'], w: 21, r: true },
-        { t: ['BARÈME DIREM', `DU ${C.dateFr(d.lundi)} HT/L`], w: 27, r: true, fort: true }, { t: ['MAJORATION', 'OU REMISE'], w: 21, r: true },
+        { t: [jour ? 'PRIX DE BASE' : 'BARÈME DIREM', `DU ${C.dateFr(jour || d.lundi)} HT/L`], w: 27, r: true, fort: true }, { t: ['MAJORATION', 'OU REMISE'], w: 21, r: true },
         { t: ['PRIX NET', 'REMISÉ HT/L'], w: 28, r: true }, { t: ['DÉLAI DE', 'LIVRAISON'], w: 20 }];
       cols[1].w = wTot - cols.reduce((a, c) => a + c.w, 0);
       const cx = [M]; cols.forEach((c, i) => cx.push(cx[i] + c.w));
@@ -270,8 +282,13 @@
     /* ---------- pied de page ---------- */
     stroke(K.filet, .3); doc.line(M, H - M - 4.2, W - M, H - M - 4.2);
     font('normal', 6.6, K.gris);
-    doc.text(txt(`Hympyr Energies · tarifs ${d.client.nom}, semaine ${semaine} ${annee} · prix révisés chaque lundi selon le barème DIREM`), M, H - M - .3);
-    doc.text(txt(`Source : ministère de la Transition écologique (DGEC)${d.releve_le ? `, prix moyens du vendredi ${C.dateFr(d.releve_le)}` : ''}`), W - M, H - M - .3, { align: 'right' });
+    if (jour) {
+      doc.text(txt(`Hympyr Energies · tarifs ${d.client.nom} du ${C.jourFr(jour)} · prix révisés chaque jour ouvré`), M, H - M - .3);
+      doc.text(txt('Prix de base fixés chaque matin par Hympyr Energies'), W - M, H - M - .3, { align: 'right' });
+    } else {
+      doc.text(txt(`Hympyr Energies · tarifs ${d.client.nom}, semaine ${semaine} ${annee} · prix révisés chaque lundi selon le barème DIREM`), M, H - M - .3);
+      doc.text(txt(`Source : ministère de la Transition écologique (DGEC)${d.releve_le ? `, prix moyens du vendredi ${C.dateFr(d.releve_le)}` : ''}`), W - M, H - M - .3, { align: 'right' });
+    }
     return doc;
   }
 
