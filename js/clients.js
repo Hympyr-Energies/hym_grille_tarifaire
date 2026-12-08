@@ -71,7 +71,7 @@ function panneauClients() {
   if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase, puis recharge la page.</p></div>`;
   if (!CL.liste.length && !S.admin) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille spécifique</h3><p>Les grilles propres à un client apparaîtront ici.</p></div>`;
   return `
-    <div class="cl-choix" data-st><p class="muted">${CL.liste.length ? `${CL.liste.length} grille${CL.liste.length > 1 ? 's' : ''} spécifique${CL.liste.length > 1 ? 's' : ''}, indexée${CL.liste.length > 1 ? 's' : ''} sur le barème DIREM de la semaine affichée${clientsJour().length ? ' ou, pour les grilles journalières, sur le prix de base du jour' : ''}. Cliquez sur un client pour ouvrir sa fiche.` : 'Aucune grille spécifique pour le moment.'}</p>
+    <div class="cl-choix" data-st>${CL.liste.length ? '' : '<p class="muted">Aucune grille spécifique pour le moment.</p>'}
       ${S.admin ? `<button class="btn ghost sm mag" data-cl="reglages">${ic('gear')}Réglages</button>` : ''}</div>
     ${S.admin ? (clientsJour().length ? `<div id="clJour" data-st>${panneauPrixJour()}</div>` : `<p class="cl-jour-vide muted" data-st>${ic('alert')}<span>La saisie du prix du jour apparaît ici dès qu'un client est en fréquence <b>Journalière</b> (fiche › Modifier › Fréquence).</span></p>`) : ''}
     <div class="cl-cartes" data-st>
