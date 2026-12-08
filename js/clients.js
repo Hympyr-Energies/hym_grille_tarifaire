@@ -744,14 +744,13 @@ function renderArchivesCli(box) {
       <p>Une grille par client et par barème DIREM (hebdomadaires) ou par jour de prix saisi (journalières). ${S.admin ? 'Quand les tarifs sont partis chez le client, le PDF reprend exactement les prix envoyés ; sinon, ils sont recalculés avec la grille actuelle du client.' : 'Prix recalculés avec la grille actuelle de chaque client.'}</p></div></div>
     <div class="tp-bar arch-cli-bar" data-st><div class="btn-row">
       <div class="field"><span id="archCliTypeL">Type de grille</span><div class="seg glass glide" id="archCliType" aria-labelledby="archCliTypeL"></div></div>
-      <label class="field arch-cli-client"><span>Client</span><select class="in" id="archCliClient"></select></label></div></div>
+      <div class="field arch-cli-client"><span id="archCliClientL">Client</span><div id="archCliClient"></div></div></div></div>
     <div id="tpCorps" data-st>${panneauArchivesCli()}</div>`;
   seg($('#archCliType'), [['tout', 'Tout'], ['hebdo', 'Hebdo'], ['journaliere', 'Journalière']], ARCH.type, k => { ARCH.type = k; store.set('gt-arch-cli-type', k); majArchivesCli(); });
   const cl = CL.liste.some(c => String(c.id) === String(ARCH.client)) ? ARCH.client : 'tous';
-  // liste déroulante (charte : contrôle segmenté de 2 à 4 options seulement ; la liste des clients s'allonge)
-  const sel = $('#archCliClient');
-  sel.innerHTML = [['tous', 'Tous les clients'], ...CL.liste.map(c => [String(c.id), c.nom])].map(([k, n]) => `<option value="${esc(k)}" ${k === String(cl) ? 'selected' : ''}>${esc(n)}</option>`).join('');
-  sel.addEventListener('change', () => { ARCH.client = sel.value; store.set('gt-arch-cli-client', sel.value); majArchivesCli(); });
+  // liste déroulante maison, au style de la charte (contrôle segmenté de 2 à 4 options seulement ; la liste des clients s'allonge)
+  listeDeroulante($('#archCliClient'), { options: [['tous', 'Tous les clients'], ...CL.liste.map(c => [String(c.id), c.nom])], valeur: cl, etiquette: 'archCliClientL',
+    change: k => { ARCH.client = k; store.set('gt-arch-cli-client', k); majArchivesCli(); } });
 }
 async function majArchivesCli() {
   const c = $('#tpCorps'); if (!c) return;
