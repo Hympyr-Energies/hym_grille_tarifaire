@@ -1,0 +1,150 @@
+/* Grille tarifaire Hympyr — e-mail « vos tarifs de la semaine » envoyé à un client.
+   Module partagé (UMD) : la page s'en sert pour l'aperçu dans l'éditeur, la fonction Edge gt-clients-envoi pour l'envoi
+   (copie dans supabase/functions/gt-clients-envoi/partage/, vérifiée par tests/clients.test.mjs).
+
+   Le texte est modifiable par grille client (config.mail = { objet, corps }) avec des balises remplacées à l'envoi :
+     {semaine} 50 · {annee} 2026 · {lundi} 07/12/2026 · {vendredi} 11/12/2026
+     {periode} « du lundi 07/12/2026 au vendredi 11/12/2026 » · {client} nom du client
+     {releve} vendredi des prix moyens du ministère · {grille} barèmes + tableaux de prix + conditions (obligatoire)
+   Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne simple conservé, **texte** en gras.
+   Le pied (contact appro@, mention de désinscription, source du barème) est fixe.
+
+   composer(C, d) -> { sujet, html, texte, semaine, annee }
+     C : moteur GT_CLI (js/cli-calcul.js) ; d : { client: { nom, config }, calcul, bases_prec, lundi, releve_le,
+         cible: 'client' | 'equipe' | 'test', variation, essai_a: [adresses] (cible test) } */
+(function (racine, fabrique) {
+  const api = fabrique();
+  if (typeof module === 'object' && module.exports) module.exports = api; else racine.GT_CLI_MAIL = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const TEL = '05 61 70 03 27';
+  const MAIL = 'appro@hympyr.fr';
+  const NOM_BASE = { PGNRD: 'GNR', PGOD: 'gazole routier', PFODD: 'fioul domestique' };
+  const LIMITES = { objet: 200, corps: 4000 };
+
+  const MODELE = {
+    objet: 'Hympyr Energies · Vos tarifs semaine {semaine} · {client}',
+    corps: [
+      'Bonjour,',
+      '',
+      'Voici vos tarifs de la **semaine {semaine}** ({periode}), indexés sur le barème DIREM publié par le ministère le lundi {lundi}.',
+      '',
+      '{grille}',
+      '',
+      `Vous trouverez la grille en pièces jointes, en PDF et en fichier Excel. Pour commander ou demander une cotation, répondez simplement à cet e-mail ou appelez le ${TEL}.`,
+      '',
+      'Bien cordialement,',
+      "**L'équipe approvisionnement**",
+    ].join('\n'),
+  };
+
+  const BALISES = [
+    { k: 'semaine', aide: 'Numéro de semaine (50)' },
+    { k: 'annee', aide: 'Année (2026)' },
+    { k: 'lundi', aide: 'Premier jour de validité (lundi)' },
+    { k: 'vendredi', aide: 'Dernier jour de validité (vendredi)' },
+    { k: 'periode', aide: '« du lundi … au vendredi … »' },
+    { k: 'client', aide: 'Nom du client' },
+    { k: 'releve', aide: 'Vendredi des prix moyens du ministère' },
+    { k: 'grille', aide: 'Barèmes, tableaux de prix et conditions (obligatoire, une fois)' },
+  ];
+  const CONNUES = new Set(BALISES.map((b) => b.k));
+
+  const echapper = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const modele = (config) => {
+    const m = (config && config.mail) || {};
+    const objet = String(m.objet || '').trim(), corps = String(m.corps || '').replace(/\r\n?/g, '\n').trim();
+    return { objet: objet || MODELE.objet, corps: corps || MODELE.corps, perso: !!(objet || corps) };
+  };
+
+  /** Problèmes du modèle d'e-mail (vide = valide). Un champ vide reprend le texte par défaut. */
+  function verifier(mail) {
+    const e = [], objet = String((mail && mail.objet) || ''), corps = String((mail && mail.corps) || '');
+    if (objet.length > LIMITES.objet) e.push(`Objet de l'e-mail : ${LIMITES.objet} caractères au plus.`);
+    if (corps.length > LIMITES.corps) e.push(`Texte de l'e-mail : ${LIMITES.corps} caractères au plus.`);
+    const inconnues = [...new Set([...(objet + '\n' + corps).matchAll(/\{([^{}\s]{1,30})\}/g)].map((x) => x[1]).filter((k) => !CONNUES.has(k)))];
+    if (inconnues.length) e.push(`Balise inconnue : ${inconnues.map((k) => `{${k}}`).join(', ')}.`);
+    if (/\{grille\}/.test(objet)) e.push("La balise {grille} ne peut pas aller dans l'objet.");
+    if (corps.trim()) {
+      const n = (corps.match(/\{grille\}/g) || []).length;
+      if (n !== 1) e.push("Le texte de l'e-mail doit contenir la balise {grille} une fois (emplacement des prix).");
+    }
+    return e;
+  }
+
+  function composer(C, d) {
+    const { semaine, annee } = C.semaineIso(d.lundi);
+    const nb = (x, dec = 2) => C.format(x, dec);
+    const cible = d.cible || 'client';
+    const P = C.periode(d.lundi);
+    const valeurs = {
+      semaine: String(semaine), annee: String(annee), lundi: C.dateFr(P.debut), vendredi: C.dateFr(P.fin),
+      periode: `du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`, client: d.client.nom,
+      releve: d.releve_le ? C.dateFr(d.releve_le) : '',
+    };
+    const remplir = (t) => String(t).replace(/\{([a-z]+)\}/g, (x, k) => (k in valeurs ? valeurs[k] : x));
+    const m = modele(d.client.config);
+
+    const prefixe = cible === 'equipe' ? '[À VÉRIFIER] ' : cible === 'test' ? '[ESSAI] ' : '';
+    const sujet = (prefixe + remplir(m.objet)).replace(/\s+/g, ' ').trim();
+
+    // barèmes utilisés par la grille, avec leur variation
+    const utilisees = [...new Set(d.calcul.sections.flatMap((s) => s.colonnes.map((k) => k.base)))];
+    const baremes = utilisees.map((b) => {
+      const v = d.calcul.bases[b], avant = d.bases_prec ? d.bases_prec[b] : null;
+      return { b, v, delta: v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, 2) : null };
+    });
+    const varHtml = (x) => x === null ? '' : x === 0
+      ? ' <span style="color:#5B636A">(inchangé)</span>'
+      : ` <span style="color:${x > 0 ? '#13774A' : '#B42318'};font-weight:600">${x > 0 ? '▲' : '▼'} ${C.signe(x, 2)} €</span>`;
+
+    const bandeau = cible === 'equipe'
+      ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> Le barème GNR varie de ${nb(Math.abs((d.variation || 0) * 100), 1)} % en une semaine (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (onglet Grilles clients, « Envoyer au client »).</p>`
+      : cible === 'test'
+        ? `<p style="padding:10px 14px;background:#E8F1FB;border-radius:6px;color:#1B4F8A;font-size:13px"><b>Envoi d'essai.</b> Ce message n'est parti qu'à ${echapper((d.essai_a || []).join(', ') || "l'équipe")} : ${echapper(d.client.nom)} ne l'a pas reçu. Voici exactement ce que le client recevra.</p>`
+        : '';
+
+    const th = 'padding:8px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600';
+    const td = 'padding:8px 12px;border-bottom:1px solid #E3E8E6';
+    const tables = d.calcul.sections.map((s) => `
+<div style="margin:20px 0 6px;font-weight:700;color:#073D27;font-size:15px">${echapper(s.titre)}${s.sous_titre ? ` <span style="font-weight:400;color:#5B636A;font-size:13px">· ${echapper(s.sous_titre)}</span>` : ''}</div>
+<table style="border-collapse:collapse;width:100%;font-size:14px">
+<tr style="background:#073D27;color:#fff"><th style="${th};text-align:left">Quantité livrée</th>${s.colonnes.map((k) => `<th style="${th};text-align:center">${echapper(k.libelle)}</th>`).join('')}</tr>
+${s.lignes.map((l) => `<tr><td style="${td};font-weight:600;color:#073D27">${echapper(l.palier)}</td>${s.colonnes.map((k) => {
+    const v = l.prix[k.id], c = C.COULEUR_PRODUIT[k.produit];
+    return `<td style="${td};text-align:center">${v === null || v === undefined ? '<span style="color:#5B636A;font-size:12px">Sur demande</span>'
+      : `<span style="display:inline-block;min-width:120px;padding:3px 12px;border-radius:100px;background:${c.fond};color:${c.texte};font-weight:700">${nb(v)} €</span>`}</td>`;
+  }).join('')}</tr>`).join('\n')}
+</table>`).join('\n');
+    const mentions = C.mentions(d.client.config);
+    const grilleHtml = `<p style="margin:0">${baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : <b>${x.v === null ? '—' : nb(x.v) + ' € / m³'}</b>${varHtml(x.delta)}`).join('<br>')}</p>
+<p style="color:#5B636A;font-size:13px;margin-top:4px">Prix en euros hors taxes par m³ (1 000 litres), livrés.</p>
+${tables}
+${mentions.length ? `<ul style="margin:18px 0;padding-left:18px;color:#1D2226;font-size:13.5px">${mentions.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul>` : ''}`;
+
+    // texte libre -> paragraphes HTML (échappés), balises remplacées, **gras**
+    const paragraphes = (t) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+      .map((p) => `<p>${echapper(remplir(p)).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</p>`).join('\n');
+    const morceaux = m.corps.split('{grille}');
+    const corpsHtml = morceaux.map(paragraphes).join(`\n${grilleHtml}\n`) + (morceaux.length === 1 ? `\n${grilleHtml}` : '');
+
+    const html = `<div style="font-family:Poppins,Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
+${bandeau}
+${corpsHtml}
+<p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>
+<p style="color:#8A9096;font-size:11.5px;margin-top:22px">Vous recevez ce message chaque semaine en tant que contact de ${echapper(d.client.nom)} pour les tarifs Hympyr Energies. Pour ne plus le recevoir ou changer de destinataire, répondez à cet e-mail.
+Source du barème : ministère de la Transition écologique (DGEC), prix moyens${d.releve_le ? ` du vendredi ${C.dateFr(d.releve_le)}` : ''}.</p>
+</div>`;
+
+    const grilleTexte = [
+      ...baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : ${x.v === null ? '—' : nb(x.v) + ' €/m³'}`),
+      ...d.calcul.sections.flatMap((s) => [s.titre, ...s.lignes.map((l) => `  ${l.palier} : ${s.colonnes.map((k) => `${k.libelle} ${l.prix[k.id] === null ? 'sur demande' : nb(l.prix[k.id]) + ' €'}`).join(' · ')}`)]),
+      ...mentions,
+    ].join('\n');
+    const texte = [remplir(m.corps.replace(/\*\*([^*\n]+)\*\*/g, '$1')).replace('{grille}', grilleTexte), `${MAIL} · ${TEL}`].join('\n\n');
+    return { sujet, html, texte, semaine, annee };
+  }
+
+  return { MODELE, BALISES, LIMITES, modele, verifier, composer };
+});

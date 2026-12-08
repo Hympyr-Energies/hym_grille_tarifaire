@@ -590,3 +590,17 @@ table.tp.cl tr:hover .mcx{opacity:1;max-height:20px}
 .cl-logo-apercu{min-width:160px;height:52px;padding:6px 12px;border-radius:var(--r-md);background:#fff;border:1px solid var(--line,rgba(0,0,0,.08));display:flex;align-items:center;justify-content:center;transition:opacity .16s ease}
 .cl-logo-apercu img{max-height:40px;max-width:220px;object-fit:contain}
 .cl-logo-apercu .muted{font-size:12.5px}
+/* e-mail au client : édition + aperçu côte à côte */
+.cl-mail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.cl-mail-ed{display:flex;flex-direction:column;gap:12px}
+.cl-mail-corps{min-height:280px;resize:vertical;font-family:inherit;line-height:1.55}
+.cl-balises{display:flex;flex-wrap:wrap;gap:6px}
+.cl-balise{cursor:pointer;border:0;font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:6px 9px;transition:transform .16s ease,background-color .16s ease}
+.cl-balise:hover{transform:translateY(-1px)}
+.cl-mail-apercu{display:flex;flex-direction:column;gap:8px;position:sticky;top:12px}
+.cl-mail-objet{font-weight:600;font-size:14px;padding:10px 14px;border-radius:var(--r-md);background:#fff;border:1px solid var(--line,rgba(0,0,0,.08));color:#1D2226}
+.cl-mail-html{background:#fff;border:1px solid var(--line,rgba(0,0,0,.08));border-radius:var(--r-md);padding:16px 18px;max-height:640px;overflow:auto;transition:opacity .2s ease;font-size:14px}
+.cl-mail-html.pale{opacity:.45}
+.cl-mail-html table{max-width:100%}
+@media (max-width:900px){.cl-mail{grid-template-columns:1fr}.cl-mail-apercu{position:static}}
+.cl-mail-html p{margin:0 0 12px}

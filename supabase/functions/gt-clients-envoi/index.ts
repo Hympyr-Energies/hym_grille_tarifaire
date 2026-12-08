@@ -10,7 +10,8 @@
 //        - mode « arret » (Suspendu, par défaut) : rien.
 //      Un client = un e-mail : jamais les adresses de deux clients dans le même envoi.
 //   B. La page (onglet Grilles clients), avec le jeton de session d'un administrateur de l'outil :
-//        { client_id, action: "client" } -> e-mail au client avec les copies, une seule fois par relevé.
+//        { client_id, action: "client" } -> e-mail au client avec les copies, une seule fois par relevé ;
+//        { client_id, action: "essai" }  -> le même e-mail, objet « [ESSAI] », seulement à C.ESSAI_A (Quentin, Andréa).
 //
 // Barème utilisé : le dernier relevé du ministère signalé par l'alerte interne gt-direm-alerte (journal gt_tp_alertes,
 // envois automatiques réussis). Les clients reçoivent donc exactement le barème annoncé à l'équipe, après elle
@@ -125,7 +126,7 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
   let erreur = "", sujet = "";
   try {
     const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, cible: e.cible,
-      variation: C.variationGnr(b.ttc, ttcPrec), destinataires: cl.destinataires });
+      variation: C.variationGnr(b.ttc, ttcPrec), essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
     sujet = m.sujet;
     // deux pièces jointes : le PDF (au gabarit Hympyr Energies) et le même tableau en Excel
     const pdf = await fabriquerPdf(cl, b, calcul, basesPrec);
@@ -208,13 +209,20 @@ async function depuisOutil(req: Request, corps: Record<string, unknown>): Promis
   if (!adm.ok || (await adm.json()) !== true) return [{ ok: false, message: "Réservé aux administrateurs de la grille tarifaire." }, 403];
 
   const id = Number(corps.client_id), action = corps.action;
-  if (!Number.isInteger(id) || id <= 0 || action !== "client") return [{ ok: false, message: "Requête invalide." }, 400];
+  if (!Number.isInteger(id) || id <= 0 || (action !== "client" && action !== "essai")) return [{ ok: false, message: "Requête invalide." }, 400];
   const r = await rest(`/gt_clients?id=eq.${id}&select=*`);
   const cl = r.ok ? (await r.json())[0] as Client : null;
   if (!cl) return [{ ok: false, message: "Grille client introuvable." }, 404];
   const b = await dernierBareme();
   if (!b.ok) return [{ ok: false, message: b.raison ?? "Barème du ministère illisible." }, 502];
 
+  if (action === "essai") {
+    // essai : exactement le message du client, mais seulement à l'équipe (C.ESSAI_A), objet « [ESSAI] » ; rejouable
+    const e: Envoi = { a: C.ESSAI_A, cc: [], cible: "test", declencheur: "admin", par: email };
+    const res = await traiter(cl, b, e);
+    if (res.statut !== "envoye") return [{ ok: false, ...res }, 502];
+    return [{ ok: true, ...res, a: e.a, cc: [], lundi: b.lundi, releve_le: b.releve_le }, 200];
+  }
   const a = propres(cl.destinataires).filter((m) => C.estMail(m));
   if (!a.length) return [{ ok: false, message: "Aucun destinataire client enregistré." }, 400];
   const cc = propres(cl.copies).filter((m) => INTERNE.test(m) && !a.includes(m));
