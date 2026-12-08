@@ -803,7 +803,10 @@ html[data-theme="dark"] .cl-carte.nouvelle{background:var(--action)}
 table.tp.cl-lots td.ville{white-space:nowrap}
 table.tp.cl-lots td.ville b{color:var(--head);font-weight:600;font-size:13px;letter-spacing:.02em}
 table.tp.cl-lots td.prixp{white-space:nowrap}
-.arch-cli-bar .btn-row{flex-wrap:wrap;gap:12px}
+.arch-cli-bar .btn-row{flex-wrap:wrap;gap:16px;align-items:flex-end}
+.arch-cli-bar .field > span{display:block;padding-left:4px;color:var(--muted);font-size:12.5px;line-height:16px}
+.arch-cli-client{width:280px;max-width:100%}
+.arch-cli-client .in{min-height:52px;height:52px;font-size:14px;cursor:pointer}
 .arch-sem{margin-top:22px}
 .arch-sem:first-child{margin-top:0}
 .arch-sem-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 4px 10px}
@@ -814,6 +817,7 @@ table.tp.cl-lots td.prixp{white-space:nowrap}
 @media (max-width:640px){
   .fichiers-cartes.deux{grid-template-columns:minmax(0,1fr)}
   .arch-cli-bar .seg{max-width:100%;overflow-x:auto}
+  .arch-cli-client{width:100%}
 }
 table.tp.cl-lots th{white-space:nowrap}
 /* éditeur de lots : deux lignes par lot, colonnes identiques d'un lot à l'autre */
