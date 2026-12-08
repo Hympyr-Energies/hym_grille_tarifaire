@@ -14,7 +14,7 @@ I.users = '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 
 I.send = '<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>';
 I.flask = '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>';
 
-const CL = { liste: [], envois: [], absent: false, sel: store.get('gt-cli-sel', null), edit: null, reglages: null };
+const CL = { liste: [], envois: [], absent: false, sel: store.get('gt-cli-sel', null), edit: null, reglages: null, jour: [], confirmeJour: null };
 I.gear = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
 I.files = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>';
 I.xls = '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 9h16M4 15h16M10 3v18"/>';
@@ -26,32 +26,110 @@ async function chargerClients() {
   const r = await sb.from('gt_clients').select('*').order('ordre').order('id');
   if (r.error) { CL.absent = true; CL.liste = []; return; }
   CL.absent = false; CL.liste = r.data || [];
+  // prix de base des grilles journalières (SQL 44) : les 90 dernières saisies ; table absente = lot 4 pas installé
+  const j = await sb.from('gt_cli_jour').select('*').order('jour', { ascending: false }).limit(90);
+  CL.jourAbsent = !!j.error; CL.jour = j.error ? [] : j.data || [];
   if (S.admin) {
-    const e = await sb.from('gt_clients_envois').select('id,client_id,releve_le,lundi,cible,declencheur,statut,destinataires,copies,motif,sujet,message,par_email,cree_le,traite_le').order('id', { ascending: false }).limit(300);
+    let e = await sb.from('gt_clients_envois').select('id,client_id,frequence,releve_le,lundi,cible,declencheur,statut,destinataires,copies,motif,sujet,message,par_email,cree_le,traite_le').order('id', { ascending: false }).limit(300);
+    if (e.error) e = await sb.from('gt_clients_envois').select('id,client_id,releve_le,lundi,cible,declencheur,statut,destinataires,copies,motif,sujet,message,par_email,cree_le,traite_le').order('id', { ascending: false }).limit(300);
     CL.envois = e.error ? [] : e.data || [];
-    const r2 = await sb.from('gt_cli_reglages').select('essai_a,maj_le,maj_par_email').eq('id', 1).maybeSingle();
+    let r2 = await sb.from('gt_cli_reglages').select('essai_a,heure_jour,maj_le,maj_par_email').eq('id', 1).maybeSingle();
+    if (r2.error) r2 = await sb.from('gt_cli_reglages').select('essai_a,maj_le,maj_par_email').eq('id', 1).maybeSingle();
     CL.reglages = r2.error ? { absent: true } : r2.data || null;
   }
+}
+/* ---------- grilles journalières (lot 4) : prix de base saisi chaque matin ---------- */
+const aujourdhui = () => CLI.maintenantParis().jour;
+const aDesPrix = x => !!x && !!x.bases && Object.values(x.bases).some(v => typeof v === 'number');
+const saisieDu = jour => CL.jour.find(x => x.jour === jour && aDesPrix(x)) || null;
+const derniereSaisie = () => CL.jour.find(aDesPrix) || null;
+const saisieAvant = jour => CL.jour.find(x => x.jour < jour && aDesPrix(x)) || null;
+const heureJour = () => (CL.reglages && CLI.heureValide(CL.reglages.heure_jour) ? CL.reglages.heure_jour : CLI.HEURE_DEFAUT);
+const clientsJour = () => CL.liste.filter(c => c.actif && CLI.estJour(c.config));
+// bases à saisir chaque matin : celles des grilles journalières actives (GNR par défaut)
+const basesJour = () => { const b = new Set(clientsJour().flatMap(c => CLI.basesDeGrille(c.config))); return CLI.BASES.map(x => x.k).filter(k => b.has(k)).length ? CLI.BASES.map(x => x.k).filter(k => b.has(k)) : ['PGNRD']; };
+const nomPrix = k => CLI.BASE[k].nom.replace('Barème ', 'Prix ');
+/* données d'un document (PDF, Excel, CSV, aperçu) : semaine affichée (hebdo) ou prix du jour, sinon dernière saisie (journalière) */
+function donneesDoc(c, g, p) {
+  if (CLI.estJour(c.config)) {
+    const x = saisieDu(aujourdhui()) || derniereSaisie(); if (!x) return null;
+    const prec = saisieAvant(x.jour);
+    return { client: c, calcul: CLI.calculer(c.config, null, tvaTP(), x.bases), bases_prec: prec ? CLI.nettoyerBases(prec.bases) : null, lundi: CLI.lundiDe(x.jour), releve_le: '', jour: x.jour, tva: tvaTP() };
+  }
+  if (!g) return null;
+  return { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le, tva: tvaTP() };
 }
 const clientSel = () => CL.liste.find(c => c.id === CL.sel) || CL.liste[0] || null;
 const ttcDe = g => g ? { gnr: +g.gnr_ttc, gazole: +g.gazole_ttc, fod: +g.fod_ttc } : null;
 const listeMails = l => (l || []).map(esc).join(', ');
 
 /* ---------- consultation : une carte par client ; la fiche complète s'ouvre dans une fenêtre ---------- */
-const TYPE_GRILLE = { hebdo: 'Grille hebdomadaire' };
+const TYPE_GRILLE = { hebdo: 'Grille hebdomadaire', journaliere: 'Grille journalière' };
 // « Grille hebdomadaire » / « Grille hebdomadaire · par lots » (SMDEA)
 const libelleType = c => (TYPE_GRILLE[(c.config && c.config.frequence) || 'hebdo'] || TYPE_GRILLE.hebdo) + (CLI.estLots(c.config) ? ' · par lots' : '');
 function panneauClients() {
   if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase, puis recharge la page.</p></div>`;
   if (!CL.liste.length && !S.admin) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille spécifique</h3><p>Les grilles propres à un client apparaîtront ici.</p></div>`;
   return `
-    <div class="cl-choix" data-st><p class="muted">${CL.liste.length ? `${CL.liste.length} grille${CL.liste.length > 1 ? 's' : ''} spécifique${CL.liste.length > 1 ? 's' : ''}, indexée${CL.liste.length > 1 ? 's' : ''} sur le barème DIREM de la semaine affichée. Cliquez sur un client pour ouvrir sa fiche.` : 'Aucune grille spécifique pour le moment.'}</p>
+    <div class="cl-choix" data-st><p class="muted">${CL.liste.length ? `${CL.liste.length} grille${CL.liste.length > 1 ? 's' : ''} spécifique${CL.liste.length > 1 ? 's' : ''}, indexée${CL.liste.length > 1 ? 's' : ''} sur le barème DIREM de la semaine affichée${clientsJour().length ? ' ou, pour les grilles journalières, sur le prix de base du jour' : ''}. Cliquez sur un client pour ouvrir sa fiche.` : 'Aucune grille spécifique pour le moment.'}</p>
       ${S.admin ? `<button class="btn ghost sm mag" data-cl="reglages">${ic('gear')}Réglages</button>` : ''}</div>
+    ${S.admin && clientsJour().length ? `<div id="clJour" data-st>${panneauPrixJour()}</div>` : ''}
     <div class="cl-cartes" data-st>
-      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-cl="nouvelle"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouvelle grille</b><small>Classique ou par lots, indexée sur le barème DIREM</small></button>` : ''}
+      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-cl="nouvelle"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouvelle grille</b><small>Classique ou par lots, hebdomadaire ou journalière</small></button>` : ''}
       ${CL.liste.map(carteClient).join('')}
     </div>`;
 }
+/* saisie du prix de base du jour (administrateurs) : une fois par jour pour toutes les grilles journalières */
+function panneauPrixJour() {
+  if (CL.jourAbsent) return `<div class="panel glass cl-jour"><div class="panel-h"><div><h2>Prix du jour</h2><p>Grilles journalières pas encore installées : exécutez le script <b>44_clients_journaliere.sql</b> dans Supabase, puis rechargez la page.</p></div></div></div>`;
+  const t = CLI.maintenantParis(), x = saisieDu(t.jour), prec = saisieAvant(t.jour), h = heureJour(), ouvre = CLI.estOuvre(t.jour);
+  const requises = basesJour(), partis = CL.envois.filter(e => e.frequence === 'journaliere' && e.releve_le === t.jour && e.cible === 'client' && e.statut === 'envoye').length;
+  const chip = !ouvre ? ['wait', 'Pas d\'envoi automatique le week-end']
+    : x ? (partis ? ['', `Saisi · ${partis} envoi${partis > 1 ? 's' : ''} parti${partis > 1 ? 's' : ''}`] : ['', t.hm >= h ? 'Saisi · part au prochain passage' : `Saisi · envoi à ${CLI.heureFr(h)}`])
+    : t.hm >= h ? ['err', 'Pas saisi : rien n\'est parti'] : ['wait', `À saisir avant ${CLI.heureFr(h)}`];
+  const val = k => x && typeof x.bases[k] === 'number' ? CLI.format(x.bases[k], 2).replace(/\s/g, '') : '';
+  return `<div class="panel glass cl-jour"><div class="panel-h"><div><h2>Prix du jour · ${esc(CLI.jourFr(t.jour))} <span class="chip ${chip[0]}">${chip[1]}</span></h2>
+      <p>Prix de base en euros HT par m³, saisi chaque matin pour ${clientsJour().map(c => esc(c.nom)).join(', ')}. L'envoi automatique part à ${CLI.heureFr(h)} (heure réglable dans Réglages) ; sans saisie, rien ne part et un rappel part 30 minutes avant aux destinataires du Test.</p></div></div>
+    <div class="cl-jour-f">${requises.map(k => `<label class="field"><span>${nomPrix(k)}</span>
+        <div class="money"><input class="in r" data-jour="${k}" inputmode="decimal" value="${esc(val(k))}" placeholder="1 333,58" aria-label="${nomPrix(k)} du jour, en euros HT par m³"><em>€ HT / m³</em></div>
+        <small class="hint">${prec && typeof prec.bases[k] === 'number' ? `Précédent : ${CLI.format(prec.bases[k])} € le ${CLI.dateFr(prec.jour)}` : 'Aucune saisie précédente'}</small></label>`).join('')}
+      <div class="cl-jour-act"><button class="btn mag" id="clJourSave">${ic('check')}${x ? 'Corriger le prix du jour' : 'Enregistrer le prix du jour'}</button></div></div>
+    <p class="cl-jour-note" id="clJourNote">${x ? `Saisi le ${dateHeure(x.saisi_le).j} à ${dateHeure(x.saisi_le).h} par ${esc(x.saisi_par_email || '')}.${partis ? ' Les tarifs du jour déjà partis ne repartent pas : utilisez Test pour vérifier une correction.' : ''}` : ''}</p></div>`;
+}
+function lirePrixJour() {
+  const b = {};
+  $$('#clJour [data-jour]').forEach(i => { const t = i.value.trim(); b[i.dataset.jour] = t === '' ? null : (TP.lireMontant(t) ?? NaN); });
+  return b;
+}
+async function enregistrerPrixJour(btn) {
+  const b = lirePrixJour(), note = $('#clJourNote');
+  $$('#clJour [data-jour]').forEach(i => i.classList.toggle('bad', Number.isNaN(b[i.dataset.jour])));
+  if (Object.values(b).some(v => Number.isNaN(v))) { toast('Prix illisible : nombre en euros, deux décimales au plus (ex. 1333,58)', 'alert'); return; }
+  const pbs = CLI.verifierPrixJour(b, basesJour());
+  if (pbs.length) { toast(pbs[0], 'alert'); return; }
+  // garde-fou : plus de 8 % d'écart avec la saisie précédente -> confirmation (l'envoi partira à l'équipe, « À vérifier »)
+  const prec = saisieAvant(aujourdhui()), v = CLI.variationBases(b, prec && prec.bases), cle = JSON.stringify(b);
+  if (CLI.horsNormeBases(b, prec && prec.bases) && CL.confirmeJour !== cle) {
+    CL.confirmeJour = cle;
+    note.innerHTML = `<span style="color:var(--err)"><b>Prix GNR ${v > 0 ? '+' : '−'}${CLI.format(Math.abs(v * 100), 1)} % depuis le ${CLI.dateFr(prec.jour)}.</b> Au-delà de ${CLI.format(CLI.VARIATION_MAX * 100, 0)} %, l'envoi automatique part seulement à l'équipe, avec « [À VÉRIFIER] ». Vérifiez le montant, puis cliquez à nouveau pour confirmer.</span>`;
+    btn.innerHTML = `${ic('check')}Confirmer ce prix`; return;
+  }
+  btn.disabled = true;
+  const { error } = await sb.rpc('gt_cli_jour_saisir', { p_bases: b });
+  btn.disabled = false; CL.confirmeJour = null;
+  if (error) { toast(msgErreur(error, 'Prix du jour non enregistré. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
+  await chargerClients(); majPrixJour(); rafraichirFiche(); chargerJournal();
+  toast(CLI.maintenantParis().hm >= heureJour() ? 'Prix du jour enregistré : les tarifs partent au prochain passage (15 minutes au plus)' : `Prix du jour enregistré : envoi à ${CLI.heureFr(heureJour())}`);
+}
+// le panneau se redessine en fondu, sans toucher aux cartes
+async function majPrixJour() {
+  const z = $('#clJour'); if (!z) return;
+  await animOut(z, -4, 140); z.getAnimations().forEach(a => a.cancel());
+  z.innerHTML = panneauPrixJour();
+  z.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 6}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 320, easing: EASE });
+}
+$('#v-tp').addEventListener('input', e => { if (e.target.dataset && e.target.dataset.jour) { e.target.classList.remove('bad'); if (CL.confirmeJour) { CL.confirmeJour = null; $('#clJourNote').textContent = ''; $('#clJourSave').innerHTML = `${ic('check')}Enregistrer le prix du jour`; } } });
+$('#v-tp').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.jour) { e.preventDefault(); const b = $('#clJourSave'); if (b && !b.disabled) enregistrerPrixJour(b); } });
 function carteClient(c) {
   const [mc, ml] = MODE_CHIP[c.mode] || MODE_CHIP.arret;
   const type = libelleType(c);
@@ -64,26 +142,32 @@ function carteClient(c) {
 }
 /* contenu de la fiche (fenêtre) : en-tête, boutons 2 × 2, prix, conditions, derniers envois */
 function ficheClient(c, g, p) {
-  const calc = g ? CLI.calculer(c.config, ttcDe(g), tvaTP()) : null;
-  const avant = p ? CLI.calculer(c.config, ttcDe(p), tvaTP()) : null;
+  const jour = CLI.estJour(c.config), d = donneesDoc(c, g, p);
+  const calc = d ? d.calcul : null;
+  const avant = jour ? (d && d.bases_prec ? CLI.calculer(c.config, null, tvaTP(), d.bases_prec) : null) : p ? CLI.calculer(c.config, ttcDe(p), tvaTP()) : null;
+  const t = CLI.maintenantParis(), duJour = jour && d && d.jour === t.jour, prec = d && d.jour ? saisieAvant(d.jour) : null;
+  const intro = jour
+    ? (d ? `Prix HT en euros par ${CLI.estLots(c.config) ? 'litre (prix net = prix de base + majoration ou remise)' : 'm³'}, calculés sur le prix de base ${duJour ? 'du jour' : `du ${CLI.jourFr(d.jour)} (prix du jour pas encore saisi)`}${prec ? `, écart avec le ${CLI.dateFr(prec.jour)}` : ''}. Envoi chaque jour ouvré à ${CLI.heureFr(heureJour())}.`
+      : `Aucun prix de base saisi : les prix apparaîtront avec la première saisie du prix du jour. Envoi chaque jour ouvré à ${CLI.heureFr(heureJour())}.`)
+    : g ? `Prix HT en euros par ${CLI.estLots(c.config) ? 'litre (prix net = barème + majoration ou remise)' : 'm³'}, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.';
   const [mc, ml] = MODE_CHIP[c.mode] || MODE_CHIP.arret;
   const envois = CL.envois.filter(e => e.client_id === c.id).slice(0, 6);
   return `
     <div class="mhead cl-fiche-h"><div>${c.logo && c.logo.data ? `<img class="cl-logo" src="${esc(c.logo.data)}" alt="Logo ${esc(c.nom)}">` : ''}
         <span class="label">${libelleType(c)}</span>
         <h2 id="clFicheTitre" style="margin-top:6px">${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:4px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
-        <p>${g ? `Prix HT en euros par ${CLI.estLots(c.config) ? 'litre (prix net = barème + majoration ou remise)' : 'm³'}, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
+        <p>${intro}</p>
         ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Cci :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Fermer la fiche">${ic('x')}</button></div>
     <div class="cl-actions ${S.admin ? '' : 'seul'}">
-      <button class="btn ghost mag" data-cl="fichiers" data-id="${c.id}" ${g ? '' : 'disabled'}>${ic('files')}Fichiers</button>
+      <button class="btn ghost mag" data-cl="fichiers" data-id="${c.id}" ${d ? '' : 'disabled'}>${ic('files')}Fichiers</button>
       ${S.admin ? `<button class="btn ghost mag" data-cl="essai" data-id="${c.id}" title="Le même e-mail, seulement à ${esc(essaiA().join(', '))}">${ic('flask')}Test</button>
         <button class="btn ghost mag" data-cl="client" data-id="${c.id}" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
         <button class="btn mag" data-cl="modifier" data-id="${c.id}">${ic('sliders')}Modifier</button>` : ''}</div>
-    <div class="cl-secs">${CLI.estLots(c.config) ? tableLots(calc ? calc.lots : c.config.lots.map(l => ({ ...l, bareme_ht_l: null, net_ht_l: null })), avant ? avant.lots : null, g)
+    <div class="cl-secs">${CLI.estLots(c.config) ? tableLots(calc ? calc.lots : c.config.lots.map(l => ({ ...l, bareme_ht_l: null, net_ht_l: null })), avant ? avant.lots : null, g, d && d.jour)
       : (calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
     ${CLI.mentions(c.config).length ? `<ul class="cl-mentions">${CLI.mentions(c.config).map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
-    ${S.admin ? `<div class="cl-envois"><span class="label">Derniers envois</span>${envois.length ? `<div class="list">${envois.map(ligneEnvoi).join('')}</div>` : `<p class="muted">Aucun envoi pour le moment. ${c.mode === 'arret' ? 'Envoi automatique suspendu.' : 'Le prochain part dès la publication du barème DIREM.'}</p>`}</div>` : ''}`;
+    ${S.admin ? `<div class="cl-envois"><span class="label">Derniers envois</span>${envois.length ? `<div class="list">${envois.map(ligneEnvoi).join('')}</div>` : `<p class="muted">Aucun envoi pour le moment. ${c.mode === 'arret' ? 'Envoi automatique suspendu.' : jour ? `Le prochain part un jour ouvré à ${CLI.heureFr(heureJour())}, dès que le prix du jour est saisi.` : 'Le prochain part dès la publication du barème DIREM.'}</p>`}</div>` : ''}`;
 }
 function ouvrirFiche(c) {
   CL.sel = c.id; store.set('gt-cli-sel', c.id);
@@ -101,13 +185,15 @@ function rafraichirFiche() {
 function ouvrirFichiers(c) {
   $('#clFichiersTitre').textContent = `Fichiers · ${c.nom}`;
   $$('#clFichiersOverlay [data-cl]').forEach(b => { b.dataset.id = c.id; });
-  const g = tpSel(); $('#clFichiersSous').textContent = g ? `Tarifs de la semaine ${g.semaine} (barème du lundi ${TP.dateFr(g.lundi)})` : '';
+  const g = tpSel(), d = donneesDoc(c, g, tpPrec(g));
+  $('#clFichiersSous').textContent = d && d.jour ? `Tarifs du ${CLI.jourFr(d.jour)} (prix de base ${d.jour === aujourdhui() ? 'du jour' : 'de la dernière saisie'})` : g ? `Tarifs de la semaine ${g.semaine} (barème du lundi ${TP.dateFr(g.lundi)})` : '';
   ouvrir($('#clFichiersOverlay'));
 }
 /* réglages généraux des grilles spécifiques : destinataires du Test */
 function ouvrirReglages() {
   const r = CL.reglages || {};
   $('#clRegEssai').value = essaiA().join(', ');
+  $('#clRegHeure').value = heureJour();
   $('#clRegNote').innerHTML = r.absent ? 'Réglages pas encore installés : exécutez le script <b>42_clients_reglages.sql</b> dans Supabase. En attendant, le Test part à la liste par défaut.'
     : r.maj_le ? `Modifié le ${dateHeure(r.maj_le).j} par ${esc(r.maj_par_email || '')}.` : '';
   $('#clRegSave').disabled = !!r.absent;
@@ -120,12 +206,16 @@ async function enregistrerReglages() {
   if (faux.length) { toast(`Test : adresses @hympyr.fr uniquement (${faux.join(', ')})`, 'alert'); return; }
   if (liste.length > 10) { toast('10 destinataires au plus pour le Test', 'alert'); return; }
   const b = $('#clRegSave'); b.disabled = true;
-  const { data, error } = await sb.rpc('gt_cli_reglages_enregistrer', { p_essai_a: liste });
+  const heure = $('#clRegHeure').value;
+  if (!CLI.heureValide(heure)) { toast('Heure d\'envoi : un quart d\'heure entre 8 h 30 et 18 h 30', 'alert'); return; }
+  // avant le SQL 44, la fonction n'a que p_essai_a
+  const args = CL.reglages && 'heure_jour' in CL.reglages ? { p_essai_a: liste, p_heure_jour: heure } : { p_essai_a: liste };
+  const { data, error } = await sb.rpc('gt_cli_reglages_enregistrer', args);
   b.disabled = false;
   if (error) { toast(msgErreur(error, 'Réglages non enregistrés. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
   CL.reglages = Array.isArray(data) ? data[0] : data;
   await fermer($('#clReglagesOverlay'));
-  toast('Réglages enregistrés'); rafraichirFiche(); chargerJournal();
+  toast('Réglages enregistrés'); rafraichirFiche(); majPrixJour(); chargerJournal();
 }
 $('#clRegSave').onclick = enregistrerReglages;
 function tableSection(s, avant, conf) {
@@ -140,10 +230,10 @@ function tableSection(s, avant, conf) {
 /* grille par lots : comme le bordereau SMDEA, avec la ville dans sa colonne (aère la désignation) */
 const deltaL = x => { if (x === null || x === undefined) return ''; const v = CLI.arr(x, 5), cls = v > 0 ? 'up' : v < 0 ? 'down' : 'eq';
   return `<span class="delta ${cls}">${v > 0 ? '▲' : v < 0 ? '▼' : '='} ${v === 0 ? '' : CLI.signe(v, 5)}</span>`; };
-function tableLots(lots, avant, g) {
+function tableLots(lots, avant, g, jour = null) {
   const prev = {}; if (avant) avant.forEach(l => { prev[l.id] = l.net_ht_l; });
   return `<div class="cl-sec"><div class="tp-table"><table class="g tp smdea cl-lots">
-    <thead><tr><th>Lot</th><th>Désignation</th><th>Ville</th><th class="r">Qté annuelle (L)</th><th class="r" title="Barème DIREM HT${g ? ` du lundi ${TP.dateFr(g.lundi)}` : ''}">Barème HT / l</th><th class="r">Majoration ou remise</th><th class="r">Prix net HT / l</th><th>Délai</th></tr></thead>
+    <thead><tr><th>Lot</th><th>Désignation</th><th>Ville</th><th class="r">Qté annuelle (L)</th>${jour ? `<th class="r" title="Prix de base HT du ${CLI.dateFr(jour)}">Prix de base HT / l</th>` : `<th class="r" title="Barème DIREM HT${g ? ` du lundi ${TP.dateFr(g.lundi)}` : ''}">Barème HT / l</th>`}<th class="r">Majoration ou remise</th><th class="r">Prix net HT / l</th><th>Délai</th></tr></thead>
     <tbody>${lots.map(l => `<tr>
       <td class="pal">N° ${esc(l.lot)}</td>
       <td class="des">${esc(l.designation)}</td>
@@ -158,7 +248,7 @@ function ligneEnvoi(e) {
   const quand = dateHeure(e.traite_le || e.cree_le);
   const cible = e.cible === 'test' ? 'Test' : e.cible === 'equipe' ? 'À vérifier (bloqué)' : 'Client';
   const st = e.statut === 'envoye' ? ['', 'Envoyé'] : e.statut === 'echec' ? ['err', 'Échec'] : ['wait', 'En cours'];
-  return `<div class="tile row cl-env"><div><b>${cible} · semaine du ${TP.dateFr(e.lundi)}</b>
+  return `<div class="tile row cl-env"><div><b>${cible} · ${e.frequence === 'journaliere' ? `tarifs du ${CLI.jourFr(e.releve_le)}` : `semaine du ${TP.dateFr(e.lundi)}`}</b>
     <small>${quand.j} à ${quand.h} · ${e.declencheur === 'auto' ? 'automatique' : 'depuis l\'outil' + (e.par_email ? ' par ' + esc(e.par_email) : '')} · à ${listeMails(e.destinataires)}${e.copies && e.copies.length ? ` (copie ${listeMails(e.copies)})` : ''}${e.message ? `<br><span style="color:var(--err)">${esc(e.message)}</span>` : ''}</small></div>
     <span class="chip ${st[0]}">${st[1]}</span></div>`;
 }
@@ -167,8 +257,9 @@ async function pdfClient(c, g, p) {
   const O = GT_PDF.outils; await O.charger();
   const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
   const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
-  const doc = GT_CLI_PDF.dessiner(window.jspdf.jsPDF, { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le, tva: tvaTP() }, { polices, logo });
-  return { blob: doc.output('blob'), nom: CLI.nomFichier(c, g.lundi) };
+  const d = donneesDoc(c, g, p);
+  const doc = GT_CLI_PDF.dessiner(window.jspdf.jsPDF, d, { polices, logo });
+  return { blob: doc.output('blob'), nom: CLI.nomFichier(c, d.lundi, d.jour) };
 }
 
 /* fichier Excel : même contenu que la pièce jointe de l'e-mail (js/cli-xlsx.js), fflate chargé à la demande */
@@ -176,13 +267,15 @@ const FFLATE = 'https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js';
 const chargerFflate = () => new Promise((ok, ko) => { if (window.fflate) return ok(); const s = document.createElement('script'); s.src = FFLATE; s.onload = ok; s.onerror = () => ko(new Error('fflate')); document.head.appendChild(s); });
 async function xlsxClient(c, g, p) {
   await chargerFflate();
-  const octets = GT_CLI_XLSX.construire(window.fflate, { client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le });
-  return { blob: new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nom: GT_CLI_XLSX.nomFichierXlsx(c, g.lundi) };
+  const d = donneesDoc(c, g, p);
+  const octets = GT_CLI_XLSX.construire(window.fflate, d);
+  return { blob: new Blob([octets], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nom: GT_CLI_XLSX.nomFichierXlsx(c, d.lundi, d.jour) };
 }
 /* fichier CSV : une ligne par prix (point-virgule, virgule décimale), même contenu que la pièce jointe */
 function csvClient(c, g, p) {
-  const t = GT_CLI_XLSX.construireCsv({ client: c, calcul: CLI.calculer(c.config, ttcDe(g), tvaTP()), bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le });
-  return { blob: new Blob([t], { type: 'text/csv;charset=utf-8' }), nom: GT_CLI_XLSX.nomFichierCsv(c, g.lundi) };
+  const d = donneesDoc(c, g, p);
+  const t = GT_CLI_XLSX.construireCsv(d);
+  return { blob: new Blob([t], { type: 'text/csv;charset=utf-8' }), nom: GT_CLI_XLSX.nomFichierCsv(c, d.lundi, d.jour) };
 }
 
 /* logo client : image choisie (PNG, JPG ou SVG) -> PNG de 120 px de haut au plus, fond transparent conservé */
@@ -227,8 +320,9 @@ async function envoyerClient(c, action, btn) {
   return res.ok;
 }
 function demanderEnvoiClient(c) {
-  const g = tpCourante();
-  $('#clEnvTexte').innerHTML = `Tarifs de la semaine en cours${g ? ` (barème du lundi ${TP.dateFr(g.lundi)})` : ''}, calculés sur le dernier barème DIREM signalé à l'équipe.<br><b>À :</b> ${listeMails(c.destinataires)}${c.copies.length ? `<br><b>Cci :</b> ${listeMails(c.copies)}` : ''}`;
+  const g = tpCourante(), jour = CLI.estJour(c.config);
+  if (jour && !saisieDu(aujourdhui())) { toast(`Saisissez d'abord le prix du jour (${CLI.jourFr(aujourdhui())})`, 'alert'); return; }
+  $('#clEnvTexte').innerHTML = `${jour ? `Tarifs du ${CLI.jourFr(aujourdhui())}, calculés sur le prix de base saisi ce matin.` : `Tarifs de la semaine en cours${g ? ` (barème du lundi ${TP.dateFr(g.lundi)})` : ''}, calculés sur le dernier barème DIREM signalé à l'équipe.`}<br><b>À :</b> ${listeMails(c.destinataires)}${c.copies.length ? `<br><b>Cci :</b> ${listeMails(c.copies)}` : ''}`;
   $('#clEnvTitre').textContent = `Envoyer ses tarifs à ${c.nom} ?`;
   $('#clEnvOk').dataset.id = c.id;
   ouvrir($('#clEnvoiOverlay'));
@@ -247,7 +341,7 @@ function ouvrirEditionClient(c, type = 'classique') {
       : { type: 'classique', titre: '', mentions: [], sections: [{ id: 's1', titre: 'Chantiers', sous_titre: '', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l1', palier: '< 500 L', ajouts: { k1: 0 } }] }] } };
   const lots = CLI.estLots(base.config);
   CL.edit = {
-    id: base.id, nom: base.nom, mode: base.mode, actif: base.actif, titre: base.config.titre || '',
+    id: base.id, nom: base.nom, mode: base.mode, actif: base.actif, titre: base.config.titre || '', frequence: CLI.frequence(base.config),
     type: lots ? 'lots' : 'classique', lots: lots ? (base.config.lots || []).map(lotTxt) : [],
     adblue_prix: base.config.adblue && base.config.adblue.prix !== null && base.config.adblue.prix !== undefined ? String(base.config.adblue.prix).replace('.', ',') : '',
     adblue_cond: (base.config.adblue && base.config.adblue.condition) || '',
@@ -272,12 +366,13 @@ function versClient(ed) {
   const ap = String(ed.adblue_prix || '').trim();
   const adblue = { prix: ap === '' ? null : (TP.lireMontant(ap, 3) ?? NaN), condition: String(ed.adblue_cond || '').trim() };
   return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
-    config: { type: ed.type, titre: ed.titre.trim() || null, ...(ed.type === 'lots' ? { lots } : { sections }), mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), mail: versMail(ed) } };
+    config: { type: ed.type, frequence: ed.frequence, titre: ed.titre.trim() || null, ...(ed.type === 'lots' ? { lots } : { sections }), mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), mail: versMail(ed) } };
 }
 /* texte de l'e-mail : vide en base quand il est identique au modèle par défaut (il suit alors les évolutions du modèle) */
 function versMail(ed) {
   const objet = String(ed.mail_objet || '').replace(/\s+/g, ' ').trim(), corps = String(ed.mail_corps || '').replace(/\r\n?/g, '\n').trim();
-  return { objet: objet === MAILCLI.MODELE.objet ? '' : objet, corps: corps === MAILCLI.MODELE.corps ? '' : corps };
+  const def = MAILCLI.modeleDefaut({ frequence: ed.frequence });
+  return { objet: objet === def.objet ? '' : objet, corps: corps === def.corps ? '' : corps };
 }
 function problemes(x) {
   const pbs = [...CLI.verifier(x), ...MAILCLI.verifier(x.config.mail)];
@@ -293,8 +388,7 @@ function renderEditionClient(box) {
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${ed.id ? 'Modifier la grille client' : 'Nouvelle grille client'}</span>
         <h1 style="margin-top:8px">${esc(ed.nom || 'Nouveau client')}</h1>
-        <p>${ed.type === 'lots' ? 'Grille par lots : chaque lot = barème DIREM HT par litre de sa base (gazole, GNR ou fioul) + la majoration ou remise en euros par litre (3 décimales, négative pour une remise). Les prix se recalculent chaque semaine, comme le bordereau SMDEA.'
-          : 'Chaque case = base de sa colonne (barème DIREM GNR, gazole ou fioul, HT par m³) + le montant ajouté en euros par m³ (négatif pour une remise). Une case vide affiche « Sur demande ». Les prix se recalculent chaque semaine.'}</p></div>
+        <p id="clEdIntro">${introEdition(ed)}</p></div>
       ${ed.id ? `<div class="btn-row"><button class="btn ghost sm mag danger" data-cl="supprimer">${ic('trash')}Supprimer la grille</button></div>` : ''}
     </div>
     <div class="panel glass" data-st>
@@ -312,7 +406,8 @@ function renderEditionClient(box) {
         <label class="field"><span>Condition AdBlue <em class="opt">facultatif</em></span><input class="in" data-cf="adblue_cond" value="${esc(ed.adblue_cond)}" maxlength="60" placeholder="à partir de 600 litres"></label>
         <div class="field"><span>Fichiers joints à l'e-mail <em class="opt">au moins un</em></span>
           <div class="cl-formats" role="group" aria-label="Fichiers joints">${CLI.FORMATS.map(f => `<button type="button" class="cl-format" data-cle="format" data-f="${f.k}" aria-pressed="${ed.formats.includes(f.k)}">${ic('check')}${f.nom}</button>`).join('')}</div></div>
-        <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
+        <div class="field"><span>Fréquence des tarifs</span><div class="seg glass glide" id="clFreq" aria-label="Fréquence des tarifs"></div><small class="hint" id="clFreqAide"></small></div>
+        <div class="field"><span>Envoi automatique</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
         <label class="field wide"><span>Conditions en bas de grille <em class="opt">une par ligne</em></span><textarea class="in" data-cf="mentions" rows="3">${esc(ed.mentions)}</textarea></label>
       </div>
     </div>
@@ -324,14 +419,30 @@ function renderEditionClient(box) {
           <label class="field"><span>Objet</span><input class="in" data-cf="mail_objet" value="${esc(ed.mail_objet)}" maxlength="${MAILCLI.LIMITES.objet}"></label>
           <div class="cl-balises" aria-label="Insérer une balise">${MAILCLI.BALISES.map(b => `<button type="button" class="chip cl-balise" data-cle="balise" data-balise="${b.k}" title="${esc(b.aide)}">{${b.k}}</button>`).join('')}</div>
           <label class="field"><span>Texte</span><textarea class="in cl-mail-corps" data-cf="mail_corps" rows="14" maxlength="${MAILCLI.LIMITES.corps}">${esc(ed.mail_corps)}</textarea></label></div>
-        <div class="cl-mail-apercu"><span class="label">Aperçu · semaine affichée</span><div class="cl-mail-objet" id="clMailObjet"></div><div class="cl-mail-html" id="clMailApercu"></div></div>
+        <div class="cl-mail-apercu"><span class="label" id="clMailLib">Aperçu · semaine affichée</span><div class="cl-mail-objet" id="clMailObjet"></div><div class="cl-mail-html" id="clMailApercu"></div></div>
       </div>
     </div>
     <div class="tp-ed" id="clSecs">${ed.type === 'lots' ? editeurLots(ed) : ed.sections.map((s, si) => editeurSection(s, si)).join('') + boutonSection(ed)}</div>
     <div class="calc-bar glass" id="clEdBar"><span id="clEdTxt"></span>
       <div class="btn-row"><button class="btn ghost sm mag" data-cl="ed-annuler">Annuler</button><button class="btn sm mag" id="clEdSave">Enregistrer</button></div></div>`;
   seg($('#clMode'), CLI.MODES.map(m => [m.k, m.nom]), ed.mode, k => { ed.mode = k; majEditionClient(); });
+  seg($('#clFreq'), CLI.FREQUENCES.map(f => [f.k, f.nom]), ed.frequence, changerFrequence);
   $('#clEdSave').onclick = enregistrerClient;
+  majEditionClient();
+}
+/* texte d'en-tête de l'éditeur, selon le type et la fréquence */
+function introEdition(ed) {
+  const jour = ed.frequence === 'journaliere', base = jour ? 'prix de base du jour' : 'barème DIREM', rythme = jour ? 'chaque jour ouvré, avec le prix saisi le matin' : 'chaque semaine';
+  return ed.type === 'lots' ? `Grille par lots : chaque lot = ${base} HT par litre de sa base (gazole, GNR ou fioul) + la majoration ou remise en euros par litre (3 décimales, négative pour une remise). Les prix se recalculent ${rythme}.`
+    : `Chaque case = base de sa colonne (${base} GNR, gazole ou fioul, HT par m³) + le montant ajouté en euros par m³ (négatif pour une remise). Une case vide affiche « Sur demande ». Les prix se recalculent ${rythme}.`;
+}
+/* changer de fréquence : le texte de l'e-mail suit le modèle de la nouvelle fréquence s'il n'a pas été personnalisé */
+function changerFrequence(k) {
+  const ed = CL.edit, avant = MAILCLI.modeleDefaut({ frequence: ed.frequence }), apres = MAILCLI.modeleDefaut({ frequence: k });
+  ed.frequence = k;
+  if (ed.mail_objet.trim() === avant.objet) { ed.mail_objet = apres.objet; $('[data-cf="mail_objet"]').value = apres.objet; }
+  if (ed.mail_corps.replace(/\r\n?/g, '\n').trim() === avant.corps) { ed.mail_corps = apres.corps; $('[data-cf="mail_corps"]').value = apres.corps; }
+  const p = $('#clEdIntro'); if (p) p.textContent = introEdition(ed);
   majEditionClient();
 }
 const boutonSection = ed => `<button class="btn ghost mag tp-ajout" data-cle="ajout-s" ${ed.sections.length >= CLI.LIMITES.sections ? 'disabled' : ''}>${ic('plus')}Ajouter une section</button>`;
@@ -385,21 +496,25 @@ function editeurSection(s, si) {
   </article>`;
 }
 function majEditionClient() {
-  const ed = CL.edit, x = versClient(ed), g = tpCourante(), ttc = ttcDe(g);
+  const ed = CL.edit, x = versClient(ed), g = tpCourante(), ttc = ttcDe(g), jour = ed.frequence === 'journaliere';
   const m = CLI.MODES.find(z => z.k === ed.mode);
-  $('#clModeAide').textContent = m.aide + (ed.mode === 'auto' ? ' Si les tarifs de la semaine en cours ne sont pas encore partis chez le client, ils partent au prochain passage (15 minutes au plus).' : '');
-  const b = ttc ? CLI.bases(ttc, tvaTP()) : null, bl = b ? CLI.basesLitre(b) : null;
+  $('#clFreqAide').textContent = CLI.FREQUENCES.find(f => f.k === ed.frequence).aide + (jour ? ` Envoi à ${CLI.heureFr(heureJour())} (Réglages).` : '');
+  $('#clModeAide').textContent = (jour ? m.aide.replace('Après chaque barème', `Chaque jour ouvré à ${CLI.heureFr(heureJour())}, une fois le prix du jour saisi`) : m.aide) + (ed.mode === 'auto' ? (jour ? ' Si les tarifs du jour ne sont pas encore partis et que l\'heure d\'envoi est passée, ils partent au prochain passage (15 minutes au plus).' : ' Si les tarifs de la semaine en cours ne sont pas encore partis chez le client, ils partent au prochain passage (15 minutes au plus).') : '');
+  // résultats : prix du jour (ou dernière saisie) pour une grille journalière, barème de la semaine sinon
+  const sj = jour ? (saisieDu(aujourdhui()) || derniereSaisie()) : null;
+  const b = jour ? (sj ? CLI.nettoyerBases(sj.bases) : null) : ttc ? CLI.bases(ttc, tvaTP()) : null, bl = b ? CLI.basesLitre(b) : null;
+  const ref = jour ? (sj ? CLI.dateFr(sj.jour).slice(0, 5) : '') : g ? 'S' + g.semaine : '';
   $$('.lot-ed[data-lot]').forEach(tr => {
     const l = x.config.lots[+tr.dataset.lot], res = $('.res', tr);
     $('.aj', tr).classList.toggle('bad', Number.isNaN(l.ajust));
-    res.textContent = !bl || Number.isNaN(l.ajust) || bl[l.base] === null ? '—' : `${CLI.format(CLI.arr(bl[l.base] + l.ajust, 5), 5)} € · S${g.semaine}`;
+    res.textContent = !bl || Number.isNaN(l.ajust) || bl[l.base] === null ? '—' : `${CLI.format(CLI.arr(bl[l.base] + l.ajust, 5), 5)} € · ${ref}`;
   });
   $$('.cl-card').forEach(card => {
     const s = x.config.sections[+card.dataset.s];
     $$('.cl-cell', card).forEach(cell => {
       const l = s.lignes[+cell.dataset.l], k = s.colonnes[+cell.dataset.k], a = l.ajouts[k.id], res = $('.res', cell);
       $('.aj', cell).classList.toggle('bad', Number.isNaN(a));
-      res.textContent = a === null ? 'Sur demande' : !b || Number.isNaN(a) || b[k.base] === null ? '—' : `${CLI.format(CLI.arr(b[k.base] + a, 2))} € · S${g.semaine}`;
+      res.textContent = a === null ? 'Sur demande' : !b || Number.isNaN(a) || b[k.base] === null ? '—' : `${CLI.format(CLI.arr(b[k.base] + a, 2))} € · ${ref}`;
     });
   });
   majApercuMail(x, g);
@@ -410,13 +525,19 @@ function majEditionClient() {
 /* aperçu de l'e-mail : le même code que l'envoi (js/cli-mail.js), sur le barème de la semaine affichée */
 function majApercuMail(x, g) {
   const box = $('#clMailApercu'); if (!box) return;
+  $('#clMailLib').textContent = CLI.estJour(x.config) ? 'Aperçu · prix du jour' : 'Aperçu · semaine affichée';
   if (MAILCLI.verifier(x.config.mail).length) { box.classList.add('pale'); return; }
   box.classList.remove('pale');
   const lundi = g ? g.lundi : (d => { d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.toISOString().slice(0, 10); })(new Date());
   const p = g ? tpPrec(g) : null;
   let m;
   try {
-    m = MAILCLI.composer(CLI, { client: { nom: x.nom || 'Client', config: x.config }, calcul: CLI.calculer(x.config, ttcDe(g) || {}, tvaTP()),
+    if (CLI.estJour(x.config)) {
+      // aperçu journalier : prix du jour, sinon dernière saisie, sinon aujourd'hui sans prix
+      const sj = saisieDu(aujourdhui()) || derniereSaisie(), j = sj ? sj.jour : aujourdhui(), prec = saisieAvant(j);
+      m = MAILCLI.composer(CLI, { client: { nom: x.nom || 'Client', config: x.config }, calcul: CLI.calculer(x.config, null, tvaTP(), sj ? sj.bases : {}),
+        bases_prec: prec ? CLI.nettoyerBases(prec.bases) : null, lundi: CLI.lundiDe(j), releve_le: '', jour: j, cible: 'client' });
+    } else m = MAILCLI.composer(CLI, { client: { nom: x.nom || 'Client', config: x.config }, calcul: CLI.calculer(x.config, ttcDe(g) || {}, tvaTP()),
       bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi, releve_le: g && g.releve_le ? g.releve_le : '', cible: 'client' });
   } catch (err) { console.error(err); return; }
   $('#clMailObjet').textContent = m.sujet;
@@ -542,11 +663,13 @@ document.addEventListener('click', async e => {
   }
   if (se && CL.edit && se.dataset.cle === 'balise') { insererBalise(se.dataset.balise); return; }
   if (se && CL.edit && se.dataset.cle === 'mail-defaut') {
-    CL.edit.mail_objet = MAILCLI.MODELE.objet; CL.edit.mail_corps = MAILCLI.MODELE.corps;
+    const def = MAILCLI.modeleDefaut({ frequence: CL.edit.frequence });
+    CL.edit.mail_objet = def.objet; CL.edit.mail_corps = def.corps;
     $('[data-cf="mail_objet"]').value = CL.edit.mail_objet; $('[data-cf="mail_corps"]').value = CL.edit.mail_corps;
     majEditionClient(); toast('Texte par défaut rétabli', 'undo'); return;
   }
   if (se && CL.edit) { structureClient(se.dataset.cle, se.closest('[data-s]'), se); return; }
+  if (e.target.closest('#clJourSave')) { enregistrerPrixJour(e.target.closest('#clJourSave')); return; }
   const b = e.target.closest('[data-cl]'); if (!b) return;
   const c = b.dataset.id ? CL.liste.find(x => x.id === +b.dataset.id) : clientSel();
   switch (b.dataset.cl) {
@@ -569,19 +692,26 @@ document.addEventListener('click', async e => {
       catch (err) { console.error(err); toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
       b.disabled = false; break;
     }
+    case 'arch-pdf-jour': {
+      if (!c) break;
+      b.disabled = true;
+      try { GT_PDF.telecharger(await pdfArchiveCliJour(c, b.dataset.jour, b.dataset.env ? +b.dataset.env : null)); }
+      catch (err) { console.error(err); toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
+      b.disabled = false; break;
+    }
     case 'csv': {
-      const g = tpSel(); if (!c || !g) break;
+      const g = tpSel(); if (!c || !donneesDoc(c, g, tpPrec(g))) break;
       GT_PDF.telecharger(csvClient(c, g, tpPrec(g))); fermerFichiers(b); break;
     }
     case 'xlsx': {
-      const g = tpSel(); if (!c || !g) break;
+      const g = tpSel(); if (!c || !donneesDoc(c, g, tpPrec(g))) break;
       b.disabled = true;
       try { GT_PDF.telecharger(await xlsxClient(c, g, tpPrec(g))); fermerFichiers(b); }
       catch (err) { console.error(err); toast('Fichier Excel impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
       b.disabled = false; break;
     }
     case 'pdf': {
-      const g = tpSel(); if (!c || !g) break;
+      const g = tpSel(); if (!c || !donneesDoc(c, g, tpPrec(g))) break;
       b.disabled = true;
       try { GT_PDF.telecharger(await pdfClient(c, g, tpPrec(g))); fermerFichiers(b); }
       catch (err) { console.error(err); toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
@@ -596,14 +726,14 @@ const fermerFichiers = b => { if (b.closest('#clFichiersOverlay')) fermer($('#cl
    ARCHIVES · GRILLES PRO SPÉCIFIQUES (refonte, lot 3)
    Une ligne par semaine (barème DIREM) et par client. Si les tarifs sont partis chez le client, le PDF reprend
    exactement les prix envoyés (instantané gt_clients_envois.prix) ; sinon ils sont recalculés avec la grille actuelle.
-   Filtre Tout / Hebdo / Journalière : la grille journalière arrive avec le lot 4.
+   Filtre Tout / Hebdo / Journalière : les grilles journalières ont une ligne par jour de prix saisi (lot 4).
    ===================================================================== */
 const ARCH = { type: store.get('gt-arch-cli-type', 'tout'), client: store.get('gt-arch-cli-client', 'tous') };
 const FREQ = c => (c.config && c.config.frequence) || 'hebdo';
 function renderArchivesCli(box) {
   box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grilles PRO spécifiques</span>
       <h1 style="margin-top:8px">Toutes les grilles clients</h1>
-      <p>Une grille par client et par barème DIREM. ${S.admin ? 'Quand les tarifs sont partis chez le client, le PDF reprend exactement les prix envoyés ; sinon, ils sont recalculés avec la grille actuelle du client.' : 'Prix recalculés avec la grille actuelle de chaque client.'}</p></div></div>
+      <p>Une grille par client et par barème DIREM (hebdomadaires) ou par jour de prix saisi (journalières). ${S.admin ? 'Quand les tarifs sont partis chez le client, le PDF reprend exactement les prix envoyés ; sinon, ils sont recalculés avec la grille actuelle du client.' : 'Prix recalculés avec la grille actuelle de chaque client.'}</p></div></div>
     <div class="tp-bar arch-cli-bar" data-st><div class="btn-row"><div class="seg glass glide" id="archCliType" aria-label="Type de grille"></div>
       <div class="seg glass glide" id="archCliClient" aria-label="Client"></div></div></div>
     <div id="tpCorps" data-st>${panneauArchivesCli()}</div>`;
@@ -618,14 +748,41 @@ async function majArchivesCli() {
   c.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, easing: EASE });
 }
 /* dernier envoi réussi au client pour ce lundi (sinon le dernier essai), pour le statut et le PDF fidèle */
-const envoiDe = (c, lundi, cible) => CL.envois.find(e => e.client_id === c.id && e.lundi === lundi && e.statut === 'envoye' && (!cible || e.cible === cible));
+const envoiDe = (c, lundi, cible) => CL.envois.find(e => e.client_id === c.id && (e.frequence || 'hebdo') === 'hebdo' && e.lundi === lundi && e.statut === 'envoye' && (!cible || e.cible === cible));
+const envoiDuJour = (c, jour, cible) => CL.envois.find(e => e.client_id === c.id && e.frequence === 'journaliere' && e.releve_le === jour && e.statut === 'envoye' && (!cible || e.cible === cible));
 function panneauArchivesCli() {
   if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase.</p></div>`;
   const clients = CL.liste.filter(c => (ARCH.type === 'tout' || FREQ(c) === ARCH.type) && (ARCH.client === 'tous' || String(c.id) === String(ARCH.client)));
   if (ARCH.type === 'journaliere' && !clients.length) return `<div class="panel glass empty"><span class="ic">${ic('cal')}</span><h3>Aucune grille journalière</h3><p>Les grilles journalières (envoi chaque matin) apparaîtront ici dès qu'un client en aura une.</p></div>`;
-  if (!clients.length || !ST.grilles.length) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Aucune archive</h3><p>${ST.grilles.length ? 'Aucun client ne correspond au filtre.' : 'Les archives apparaissent avec la première semaine enregistrée.'}</p></div>`;
-  return ST.grilles.map(g => `<div class="arch-sem" data-st><div class="arch-sem-h"><b>Semaine ${g.semaine} · ${g.annee}</b><span class="s">Barème du lundi ${TP.dateFr(g.lundi)}${g === tpCourante() ? ' · en cours' : ''}</span></div>
-    <div class="panel glass"><div class="list">${clients.map(c => ligneArchiveCli(c, g)).join('')}</div></div></div>`).join('');
+  const hebdo = clients.filter(c => FREQ(c) === 'hebdo'), jour = clients.filter(c => FREQ(c) === 'journaliere'), jours = CL.jour.filter(aDesPrix);
+  if (!clients.length || (!ST.grilles.length || !hebdo.length) && (!jours.length || !jour.length)) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Aucune archive</h3><p>${!clients.length ? 'Aucun client ne correspond au filtre.' : jour.length && !hebdo.length ? 'Les archives apparaissent avec le premier prix du jour saisi.' : 'Les archives apparaissent avec la première semaine enregistrée.'}</p></div>`;
+  // journalières d'abord (les plus récentes), puis les semaines
+  const blocJour = jour.length ? jours.map(x => `<div class="arch-sem" data-st><div class="arch-sem-h"><b>${esc(CLI.jourFr(x.jour).replace(/^./, m => m.toUpperCase()))}</b><span class="s">Prix de base saisi${x.saisi_par_email ? ` par ${esc(x.saisi_par_email)}` : ''}${x.jour === aujourdhui() ? ' · aujourd\'hui' : ''}</span></div>
+    <div class="panel glass"><div class="list">${jour.map(c => ligneArchiveCliJour(c, x)).join('')}</div></div></div>`).join('') : '';
+  const blocHebdo = hebdo.length ? ST.grilles.map(g => `<div class="arch-sem" data-st><div class="arch-sem-h"><b>Semaine ${g.semaine} · ${g.annee}</b><span class="s">Barème du lundi ${TP.dateFr(g.lundi)}${g === tpCourante() ? ' · en cours' : ''}</span></div>
+    <div class="panel glass"><div class="list">${hebdo.map(c => ligneArchiveCli(c, g)).join('')}</div></div></div>`).join('') : '';
+  return (blocJour && blocHebdo ? `<h3 class="arch-grp" data-st>Grilles journalières</h3>${blocJour}<h3 class="arch-grp" data-st>Grilles hebdomadaires</h3>${blocHebdo}` : blocJour + blocHebdo);
+}
+function ligneArchiveCliJour(c, x) {
+  const env = S.admin ? envoiDuJour(c, x.jour, 'client') : null, essai = S.admin && !env ? envoiDuJour(c, x.jour, 'test') : null;
+  const st = env ? ['', `Envoyé au client à ${dateHeure(env.traite_le || env.cree_le).h}`] : essai ? ['wait', 'Test seulement'] : ['wait', S.admin ? 'Non envoyé' : ''];
+  return `<div class="tile row arch-cli">
+    <div class="nom"><span class="cl-mini">${c.logo && c.logo.data ? `<img src="${esc(c.logo.data)}" alt="">` : esc((c.nom || '?').trim().slice(0, 2).toUpperCase())}</span><div><b>${esc(c.nom)}</b><span class="s">${libelleType(c)}</span></div></div>
+    <div class="c2">${st[1] ? `<span class="chip ${st[0]}">${st[1]}</span>` : ''}</div>
+    <div class="c3"><span class="s">${env ? 'Prix envoyés' : 'Prix recalculés avec la grille actuelle'}</span></div>
+    <div class="act"><button class="icon-btn sm mag" data-cl="arch-pdf-jour" data-id="${c.id}" data-jour="${x.jour}" ${env ? `data-env="${env.id}"` : ''} aria-label="PDF ${esc(c.nom)}, ${esc(CLI.jourFr(x.jour))}" title="PDF">${ic('down')}</button></div></div>`;
+}
+/* PDF d'archive d'un jour : instantané envoyé si disponible, sinon recalcul sur le prix de base de ce jour */
+async function pdfArchiveCliJour(c, jour, envId) {
+  const x = CL.jour.find(y => y.jour === jour), prec = saisieAvant(jour);
+  let calcul = null;
+  if (envId) { const r = await sb.from('gt_clients_envois').select('prix').eq('id', envId).maybeSingle(); if (!r.error && r.data && r.data.prix) calcul = r.data.prix; }
+  if (!calcul) calcul = CLI.calculer(c.config, null, tvaTP(), x ? x.bases : {});
+  const O = GT_PDF.outils; await O.charger();
+  const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
+  const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
+  const doc = GT_CLI_PDF.dessiner(window.jspdf.jsPDF, { client: c, calcul, bases_prec: prec ? CLI.nettoyerBases(prec.bases) : null, lundi: CLI.lundiDe(jour), releve_le: '', jour, tva: tvaTP() }, { polices, logo });
+  return { blob: doc.output('blob'), nom: CLI.nomFichier(c, CLI.lundiDe(jour), jour) };
 }
 function ligneArchiveCli(c, g) {
   const env = S.admin ? envoiDe(c, g.lundi, 'client') : null, essai = S.admin && !env ? envoiDe(c, g.lundi, 'test') : null;
@@ -643,7 +800,7 @@ async function pdfArchiveCli(c, g, envId) {
     const r = await sb.from('gt_clients_envois').select('prix').eq('id', envId).maybeSingle();
     if (!r.error && r.data && r.data.prix) calcul = r.data.prix;
   }
-  if (!calcul) return pdfClient(c, g, tpPrec(g));
+  if (!calcul) calcul = CLI.calculer(c.config, ttcDe(g), tvaTP());
   const O = GT_PDF.outils; await O.charger();
   const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
   const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
@@ -655,12 +812,17 @@ async function pdfArchiveCli(c, g, envId) {
 /* ---------- historique ---------- */
 function decrireJournalCli(e) {
   const d = e.detail || {};
-  if (e.action === 'cli_reglages_modifies') return { t: 'Réglages des grilles spécifiques modifiés', i: 'sliders', c: '', p: 'Grilles PRO spécifiques', l: [`Destinataires du Test : ${((d.apres && d.apres.essai_a) || []).join(', ')}`] };
+  if (e.action === 'cli_reglages_modifies') return { t: 'Réglages des grilles spécifiques modifiés', i: 'sliders', c: '', p: 'Grilles PRO spécifiques', l: [`Destinataires du Test : ${((d.apres && d.apres.essai_a) || []).join(', ')}`, ...(d.apres && d.apres.heure_jour ? [`Envoi des grilles journalières : ${CLI.heureFr(d.apres.heure_jour)}`] : [])] };
+  if (e.action === 'cli_prix_jour_saisi') {
+    const prix = x => CLI.BASES.filter(b => x && typeof x[b.k] === 'number').map(b => `${nomPrix(b.k)} ${CLI.format(x[b.k])} €`).join(', ');
+    return { t: `Prix du jour ${d.avant ? 'corrigé' : 'saisi'} : ${CLI.jourFr(d.jour)}`, i: 'sliders', c: '', p: 'Grilles journalières · € HT par m³', l: [prix(d.apres), ...(d.avant ? [`Avant : ${prix(d.avant)}`] : [])] };
+  }
   if (e.action === 'cli_logo_modifie') return { t: `Logo ${d.logo ? 'modifié' : 'retiré'} : ${d.nom}`, i: 'users', c: '', p: 'Grille client', l: [] };
   if (e.action === 'cli_grille_supprimee') return { t: `Grille client supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
   const l = [], a = d.avant, n = d.apres || {};
   if (!a) l.push(d.reprise ? 'Reprise de l\'ancien onglet SMDEA en grille par lots (12 lots, envoi suspendu)' : `Grille créée${d.apres && d.apres.config && d.apres.config.type === 'lots' ? ' (par lots)' : ''}`);
   else {
+    if (CLI.frequence(a.config) !== CLI.frequence(n.config)) l.push(`Fréquence : ${CLI.FREQUENCES.find(f => f.k === CLI.frequence(a.config)).nom} → ${CLI.FREQUENCES.find(f => f.k === CLI.frequence(n.config)).nom}`);
     if (a.mode !== d.mode) l.push(`Envoi : ${(CLI.MODES.find(m => m.k === a.mode) || {}).nom} → ${(CLI.MODES.find(m => m.k === d.mode) || {}).nom}`);
     if (JSON.stringify(a.destinataires) !== JSON.stringify(n.destinataires)) l.push(`Destinataires : ${(n.destinataires || []).join(', ') || 'aucun'}`);
     if (JSON.stringify(a.copies) !== JSON.stringify(n.copies)) l.push(`Copies : ${(n.copies || []).join(', ') || 'aucune'}`);

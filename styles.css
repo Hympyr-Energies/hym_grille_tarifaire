@@ -842,3 +842,17 @@ table.tp.cl-lots th{white-space:nowrap}
 /* pendant une modification (barre Enregistrer en bas), le bouton ticket s'efface : jamais de chevauchement */
 .ticket-fab{transition:transform .35s var(--ease),opacity .3s var(--ease)}
 body:has(#v-tp .calc-bar) .ticket-fab{opacity:0;pointer-events:none;transform:translateY(16px)}
+
+/* ---------- Grilles journalières (lot 4) : prix du jour ---------- */
+.cl-jour{margin-bottom:14px}
+.cl-jour h2 .chip{margin-left:10px;vertical-align:4px;font-family:inherit}
+.cl-jour-f{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;align-items:start}
+.cl-jour-f .field .hint{display:block;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.cl-jour-f .money .in{padding-right:104px}
+.cl-jour-act{display:flex;padding-top:26px}
+.cl-jour-act .btn{width:100%}
+.cl-jour-note{margin-top:12px;font-size:13px;color:var(--muted);min-height:1em;transition:opacity .25s var(--ease,ease)}
+.cl-jour-note:empty{display:none}
+.in.bad{border-color:var(--err)}
+.arch-grp{margin:8px 2px 0;font-size:15px;font-weight:600;color:var(--muted)}
+@media (max-width:640px){.cl-jour-f{grid-template-columns:minmax(0,1fr)}.cl-jour-act{padding-top:0}.cl-jour h2 .chip{display:table;margin:10px 0 0}}

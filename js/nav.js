@@ -230,7 +230,8 @@ function indexRecherche() {
   act('Créer une grille produits', 'Nouvelle grille fioul et GNR', 'plus', 'nouvelle ajouter enregistrer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="nouvelle"]'); if (b) b.click(); }), true);
   act('Enregistrer une nouvelle semaine PRO', 'Barème DIREM de la semaine', 'plus', 'nouvelle semaine direm bareme', () => apres('grilles/pro-generale', () => { const b = $('#v-tp [data-tp="nouvelle"]'); if (b) b.click(); }), true);
   act('Créer une grille client', 'Grilles PRO spécifiques', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
-  act('Réglages des grilles spécifiques', 'Destinataires du bouton Test', 'sliders', 'parametres configuration essai test destinataires', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
+  act('Réglages des grilles spécifiques', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
+  act('Saisir le prix du jour', 'Grilles journalières', 'plus', 'prix du jour journaliere saisie matin base', () => apres('grilles/pro-specifiques', () => { const i = $('#clJour [data-jour]'); if (i) i.focus(); else toast('Aucune grille journalière pour le moment', 'alert'); }), true);
   act(root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre', 'Affichage', 'moon', 'theme sombre clair nuit jour', () => basculerTheme());
   act('Envoyer un ticket', 'Support', 'ticket', 'aide probleme erreur suggestion', () => ouvrir($('#ticketOverlay')));
   act('Retour aux outils Hympyr', 'Portail', 'apps', 'portail accueil outils', () => { location.href = 'https://hympyr-energies.github.io/portail/'; });

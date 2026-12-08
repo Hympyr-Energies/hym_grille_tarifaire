@@ -1,5 +1,9 @@
-// Fonction Edge « gt-clients-envoi » : envoie à chaque client (Sablières Malet, NGE…) sa grille de la semaine,
-// en PDF au gabarit Hympyr Energies, dès que le ministère publie un nouveau barème DIREM.
+// Fonction Edge « gt-clients-envoi » : envoie à chaque client (Sablières Malet, NGE…) sa grille, en PDF au gabarit
+// Hympyr Energies.
+//   - Grille hebdomadaire (config.frequence 'hebdo', défaut) : dès que le ministère publie un nouveau barème DIREM.
+//   - Grille journalière ('journaliere', SQL 44) : les jours ouvrés, à l'heure des Réglages (10 h par défaut, heure de
+//     Paris), avec le prix de base saisi le matin même (gt_cli_jour). Sans saisie, rien ne part (décision de Quentin du
+//     08/12/2026) ; 30 minutes avant l'heure, un rappel part aux destinataires du Test. Une saisie tardive part au passage suivant.
 //
 // Deux façons de l'appeler :
 //   A. Supabase Cron (script SQL 36), toutes les 15 minutes en journée, en-tête x-gt-cron (jeton du coffre, le même que
@@ -48,7 +52,10 @@ const TENTATIVES_MAX = 3;
 const POLICES = "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/poppins/";
 const INTERNE = /^[^@\s,;]+@hympyr\.fr$/i;
 
-type Bareme = { ok: boolean; raison?: string; releve_le: string; lundi: string; ttc: Record<string, number>; precedent: { releve_le: string; ttc: Record<string, number> } | null };
+type Bareme = { ok: boolean; raison?: string; releve_le: string; lundi: string; ttc: Record<string, number>; precedent: { releve_le: string; ttc: Record<string, number> } | null;
+  // grille journalière : jour des tarifs, prix de base du jour et saisie précédente (€ HT par m³)
+  jour?: string; bases?: Record<string, number | null>; basesPrec?: Record<string, number | null> | null };
+type Jour = { jour: string; bases: Record<string, number | null> | null; rappel_le: string | null };
 type Client = { id: number; slug: string; nom: string; actif: boolean; mode: string; config: Record<string, unknown>; destinataires: string[]; copies: string[]; test_a: string };
 type Envoi = { a: string[]; cc: string[]; cible: "client" | "test" | "equipe"; declencheur: "auto" | "admin"; motif?: string; par?: string };
 
@@ -69,7 +76,7 @@ async function chargerPolices() {
   return polices;
 }
 async function fabriquerPdf(cl: Client, b: Bareme, calcul: unknown, basesPrec: unknown): Promise<string> {
-  const doc = PDF.dessiner(jsPDF, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, tva: 20 }, { polices: await chargerPolices(), logo: LOGO });
+  const doc = PDF.dessiner(jsPDF, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour, tva: 20 }, { polices: await chargerPolices(), logo: LOGO });
   const uri: string = doc.output("datauristring");
   return uri.slice(uri.indexOf(",") + 1);
 }
@@ -113,11 +120,12 @@ async function envoyerMail(sujet: string, html: string, a: string[], cc: string[
 /* ---------- un envoi : réserver la ligne du journal, composer, envoyer, noter ---------- */
 async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, unknown>> {
   const ttcPrec = b.precedent?.ttc ?? null;
-  const calcul = C.calculer(cl.config, b.ttc, 20);
-  const basesPrec = ttcPrec ? C.bases(ttcPrec, 20) : null;
+  const calcul = b.jour ? C.calculer(cl.config, null, 20, b.bases) : C.calculer(cl.config, b.ttc, 20);
+  const basesPrec = b.jour ? (b.basesPrec ? C.nettoyerBases(b.basesPrec) : null) : ttcPrec ? C.bases(ttcPrec, 20) : null;
+  const variation = b.jour ? C.variationBases(b.bases, b.basesPrec) : C.variationGnr(b.ttc, ttcPrec);
   const res = await rest("/gt_clients_envois", {
     method: "POST", headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ client_id: cl.id, releve_le: b.releve_le, lundi: b.lundi, cible: e.cible, declencheur: e.declencheur, statut: "en_cours",
+    body: JSON.stringify({ client_id: cl.id, frequence: b.jour ? "journaliere" : "hebdo", releve_le: b.releve_le, lundi: b.lundi, cible: e.cible, declencheur: e.declencheur, statut: "en_cours",
       destinataires: e.a, copies: e.cc, ttc: b.ttc, prix: calcul, motif: e.motif ?? null, par_email: e.par ?? null }),
   });
   if (res.status === 409) return { client: cl.nom, statut: e.cible === "client" ? "deja_envoye" : "en_cours_ailleurs" };
@@ -125,17 +133,18 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
   const ligne = (await res.json())[0];
   let erreur = "", sujet = "";
   try {
-    const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, cible: e.cible,
-      variation: C.variationGnr(b.ttc, ttcPrec), essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
+    const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour, cible: e.cible,
+      variation, essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
     sujet = m.sujet;
     // deux pièces jointes : le PDF (au gabarit Hympyr Energies) et le même tableau en Excel
     // fichiers joints selon la grille (config.formats : PDF, Excel, CSV ; PDF + Excel par défaut)
-    const d = { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le };
+    const d = { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour };
+    const j = b.jour ?? null;
     const pieces: PieceJointe[] = [];
     for (const f of C.formats(cl.config) as string[]) {
-      if (f === "pdf") pieces.push({ nom: C.nomFichier(cl, b.lundi), type: "application/pdf", base64: await fabriquerPdf(cl, b, calcul, basesPrec) });
-      if (f === "xlsx") pieces.push({ nom: XLSX.nomFichierXlsx(cl, b.lundi), type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: enBase64(XLSX.construire({ zipSync, strToU8 }, d)) });
-      if (f === "csv") pieces.push({ nom: XLSX.nomFichierCsv(cl, b.lundi), type: "text/csv", base64: enBase64(strToU8(XLSX.construireCsv(d))) });
+      if (f === "pdf") pieces.push({ nom: C.nomFichier(cl, b.lundi, j), type: "application/pdf", base64: await fabriquerPdf(cl, b, calcul, basesPrec) });
+      if (f === "xlsx") pieces.push({ nom: XLSX.nomFichierXlsx(cl, b.lundi, j), type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: enBase64(XLSX.construire({ zipSync, strToU8 }, d)) });
+      if (f === "csv") pieces.push({ nom: XLSX.nomFichierCsv(cl, b.lundi, j), type: "text/csv", base64: enBase64(strToU8(XLSX.construireCsv(d))) });
     }
     erreur = await envoyerMail(m.sujet, m.html, e.a, e.cc, pieces);
   } catch (x) {
@@ -164,41 +173,109 @@ async function dernierBareme(): Promise<Bareme> {
 
 const propres = (l: string[] | null | undefined) => [...new Set((l ?? []).map((m) => String(m).trim().toLowerCase()).filter(Boolean))];
 
+/* prix de base saisis : celui du jour (ou le dernier, pour un essai) et la saisie d'avant */
+const aDesPrix = (x: Jour | null | undefined) => !!x?.bases && Object.values(x.bases).some((v) => typeof v === "number");
+async function prixDuJour(jour: string, dernierSiAbsent = false): Promise<Bareme> {
+  const r = await rest(`/gt_cli_jour?jour=lte.${jour}&bases=not.is.null&select=jour,bases,rappel_le&order=jour.desc&limit=3`);
+  const l = (r.ok ? await r.json() as Jour[] : []).filter(aDesPrix);
+  const x = l[0] && (l[0].jour === jour || dernierSiAbsent) ? l[0] : null;
+  if (!x) return { ok: false, raison: `Aucun prix du jour saisi pour le ${C.jourFr(jour)} : rien ne part sans saisie.`, releve_le: "", lundi: "", ttc: {}, precedent: null };
+  return { ok: true, releve_le: x.jour, lundi: C.lundiDe(x.jour), ttc: {}, precedent: null, jour: x.jour, bases: x.bases!, basesPrec: l[1]?.bases ?? null };
+}
+/* bases dont la grille a besoin et qui manquent dans la saisie du jour */
+const basesManquantes = (cl: Client, b: Bareme) => (C.basesDeGrille(cl.config) as string[]).filter((k) => typeof b.bases?.[k] !== "number");
+
+async function reglages(): Promise<{ essai_a: string[]; heure: string }> {
+  const rg = await rest("/gt_cli_reglages?id=eq.1&select=*");
+  const x = rg.ok ? (await rg.json())[0] ?? {} : {};
+  const essai = propres(x.essai_a).filter((m) => INTERNE.test(m));
+  return { essai_a: essai.length ? essai : C.ESSAI_A, heure: C.heureValide(x.heure_jour) ? x.heure_jour : C.HEURE_DEFAUT };
+}
+
+/* un client automatique, pour un relevé (hebdo) ou un jour (journalière) : déjà traité ? garde-fou ? envoi */
+async function unClient(cl: Client, b: Bareme, horsNorme: boolean): Promise<Record<string, unknown>> {
+  const freq = b.jour ? "journaliere" : "hebdo";
+  // déjà traité pour ce relevé (ou un relevé plus récent) ? trop d'échecs ?
+  const j = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&frequence=eq.${freq}&declencheur=eq.auto&select=releve_le,statut,cible&releve_le=gte.${b.releve_le}`);
+  const lignes = j.ok ? await j.json() as { releve_le: string; statut: string; cible: string }[] : [];
+  const c2 = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&frequence=eq.${freq}&cible=eq.client&statut=eq.envoye&releve_le=gte.${b.releve_le}&select=id`);
+  if (c2.ok && (await c2.json()).length) return { client: cl.nom, statut: "deja_envoye" };
+  if (lignes.some((l) => l.statut === "envoye" && l.cible !== "test")) return { client: cl.nom, statut: "deja_traite" };
+  if (lignes.filter((l) => l.statut === "echec" && l.releve_le === b.releve_le).length >= TENTATIVES_MAX) return { client: cl.nom, statut: "abandon" };
+
+  const copies = propres(cl.copies).filter((m) => INTERNE.test(m));
+  if (horsNorme) {
+    if (!copies.length) return { client: cl.nom, statut: "hors_norme_sans_copie" };
+    return await traiter(cl, b, { a: copies, cc: [], cible: "equipe", declencheur: "auto", motif: "variation_hors_norme" });
+  }
+  const a = propres(cl.destinataires).filter((m) => C.estMail(m));
+  if (!a.length) return { client: cl.nom, statut: "aucun_destinataire" };
+  return await traiter(cl, b, { a, cc: copies.filter((m) => !a.includes(m)), cible: "client", declencheur: "auto" });
+}
+
 /* A. passage planifié */
 async function planifie(): Promise<Record<string, unknown>> {
   const r = await rest("/gt_clients?actif=is.true&mode=eq.auto&select=*&order=ordre");
   if (!r.ok) return { ok: false, message: "Grilles clients illisibles : exécuter le script SQL 36." };
   const clients = await r.json() as Client[];
   if (!clients.length) return { ok: true, statut: "aucun_client" };
-  const b = await dernierBareme();
-  if (!b.ok) return { ok: false, statut: "illisible", message: b.raison };
   // une réservation restée « en_cours » plus de 10 minutes (fonction interrompue) est rendue à l'essai suivant
   await rest(`/gt_clients_envois?statut=eq.en_cours&cree_le=lt.${new Date(Date.now() - 6e5).toISOString()}`, {
     method: "PATCH", body: JSON.stringify({ statut: "echec", message: "Interrompu avant la fin." }),
   });
+  const hebdo = clients.filter((c) => !C.estJour(c.config)), jour = clients.filter((c) => C.estJour(c.config));
+  return { ok: true, hebdo: hebdo.length ? await planifieHebdo(hebdo) : { statut: "aucun_client" }, journaliere: jour.length ? await planifieJour(jour) : { statut: "aucun_client" } };
+}
+
+async function planifieHebdo(clients: Client[]): Promise<Record<string, unknown>> {
+  const b = await dernierBareme();
+  if (!b.ok) return { ok: false, statut: "illisible", message: b.raison };
   const horsNorme = C.horsNorme(b.ttc, b.precedent?.ttc ?? null);
   const resultats = [];
-  for (const cl of clients) {
-    // déjà traité pour ce relevé (ou un relevé plus récent) ? trop d'échecs ?
-    const j = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&declencheur=eq.auto&select=releve_le,statut,cible&releve_le=gte.${b.releve_le}`);
-    const lignes = j.ok ? await j.json() as { releve_le: string; statut: string; cible: string }[] : [];
-    const c2 = await rest(`/gt_clients_envois?client_id=eq.${cl.id}&cible=eq.client&statut=eq.envoye&releve_le=gte.${b.releve_le}&select=id`);
-    if (c2.ok && (await c2.json()).length) { resultats.push({ client: cl.nom, statut: "deja_envoye" }); continue; }
-    if (lignes.some((l) => l.statut === "envoye" && l.cible !== "test")) { resultats.push({ client: cl.nom, statut: "deja_traite" }); continue; }
-    if (lignes.filter((l) => l.statut === "echec" && l.releve_le === b.releve_le).length >= TENTATIVES_MAX) { resultats.push({ client: cl.nom, statut: "abandon" }); continue; }
-
-    const copies = propres(cl.copies).filter((m) => INTERNE.test(m));
-    if (horsNorme) {
-      if (!copies.length) { resultats.push({ client: cl.nom, statut: "hors_norme_sans_copie" }); continue; }
-      const equipe = copies;
-      resultats.push(await traiter(cl, b, { a: equipe, cc: [], cible: "equipe", declencheur: "auto", motif: "variation_hors_norme" }));
-    } else {
-      const a = propres(cl.destinataires).filter((m) => C.estMail(m));
-      if (!a.length) { resultats.push({ client: cl.nom, statut: "aucun_destinataire" }); continue; }
-      resultats.push(await traiter(cl, b, { a, cc: copies.filter((m) => !a.includes(m)), cible: "client", declencheur: "auto" }));
-    }
-  }
+  for (const cl of clients) resultats.push(await unClient(cl, b, horsNorme));
   return { ok: true, releve_le: b.releve_le, hors_norme: horsNorme, resultats };
+}
+
+async function planifieJour(clients: Client[]): Promise<Record<string, unknown>> {
+  const t = C.maintenantParis();
+  if (!C.estOuvre(t.jour)) return { statut: "jour_non_ouvre", jour: t.jour };
+  const rg = await reglages(), envoi = C.minutes(rg.heure);
+  const b = await prixDuJour(t.jour);
+  if (!b.ok) {
+    // pas de prix saisi : rappel unique, 30 minutes avant l'heure d'envoi (ou dès que possible si l'heure est passée)
+    if (t.min < envoi - 30) return { statut: "attente", jour: t.jour, heure: rg.heure };
+    const x = await rest(`/gt_cli_jour?jour=eq.${t.jour}&select=rappel_le`);
+    const deja = x.ok ? ((await x.json())[0] ?? {}).rappel_le : null;
+    if (deja) return { statut: "sans_saisie", jour: t.jour, rappel_le: deja };
+    const erreur = await envoyerRappel(rg, t.jour, clients);
+    if (!erreur) {
+      await rest("/gt_cli_jour?on_conflict=jour", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ jour: t.jour, rappel_le: new Date().toISOString() }) });
+    }
+    return { statut: erreur ? "rappel_echec" : "rappel_envoye", jour: t.jour, message: erreur || undefined };
+  }
+  if (t.min < envoi) return { statut: "attente", jour: t.jour, heure: rg.heure };
+  const horsNorme = C.horsNormeBases(b.bases, b.basesPrec);
+  const resultats = [];
+  for (const cl of clients) {
+    const manque = basesManquantes(cl, b);
+    if (manque.length) { resultats.push({ client: cl.nom, statut: "prix_incomplet", manque }); continue; }
+    resultats.push(await unClient(cl, b, horsNorme));
+  }
+  return { ok: true, jour: t.jour, hors_norme: horsNorme, resultats };
+}
+
+/* rappel « prix du jour à saisir » aux destinataires du Test (adresses @hympyr.fr) */
+const echapper = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+async function envoyerRappel(rg: { essai_a: string[]; heure: string }, jour: string, clients: Client[]): Promise<string> {
+  const bases = [...new Set(clients.flatMap((c) => C.basesDeGrille(c.config) as string[]))].map((k) => C.BASE[k]?.nom?.replace("Barème ", "") ?? k);
+  const lien = `${ORIGINE}/hym_grille_tarifaire/#grilles/pro-specifiques`;
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1D2226;font-size:14px;line-height:1.5">
+<p><b>Prix du jour à saisir.</b> Les grilles journalières partent aujourd'hui (${echapper(C.jourFr(jour))}) à ${echapper(C.heureFr(rg.heure))}, mais aucun prix de base n'est encore saisi.</p>
+<p>Clients concernés : ${clients.map((c) => echapper(c.nom)).join(", ")}.<br>Prix à saisir (€ HT par m³) : ${echapper(bases.join(", "))}.</p>
+<p>Sans saisie, rien ne part. Une saisie après ${echapper(C.heureFr(rg.heure))} part dans le quart d'heure qui suit.</p>
+<p><a href="${lien}" style="color:#073D27;font-weight:bold">Saisir le prix du jour</a> (Grilles PRO spécifiques).</p>
+<p style="color:#8A9096;font-size:11.5px">Message automatique de l'outil Grille tarifaire, envoyé aux destinataires du Test (Réglages).</p></div>`;
+  return await envoyerMail(`Grille tarifaire · Prix du jour à saisir avant ${C.heureFr(rg.heure)}`, html, rg.essai_a, [], []);
 }
 
 /* B. depuis l'outil (administrateur) */
@@ -216,27 +293,30 @@ async function depuisOutil(req: Request, corps: Record<string, unknown>): Promis
   const r = await rest(`/gt_clients?id=eq.${id}&select=*`);
   const cl = r.ok ? (await r.json())[0] as Client : null;
   if (!cl) return [{ ok: false, message: "Grille client introuvable." }, 404];
-  const b = await dernierBareme();
-  if (!b.ok) return [{ ok: false, message: b.raison ?? "Barème du ministère illisible." }, 502];
+  // grille journalière : prix saisi aujourd'hui (heure de Paris) ; un essai peut reprendre la dernière saisie
+  const jour = C.estJour(cl.config);
+  const b = jour ? await prixDuJour(C.maintenantParis().jour, action === "essai") : await dernierBareme();
+  if (!b.ok) return [{ ok: false, message: b.raison ?? "Barème du ministère illisible." }, jour ? 409 : 502];
+  if (jour && basesManquantes(cl, b).length) {
+    return [{ ok: false, message: `Prix du jour incomplet pour ${cl.nom} : ${basesManquantes(cl, b).map((k) => C.BASE[k].nom.replace("Barème ", "prix ")).join(", ")} à saisir.` }, 409];
+  }
 
   if (action === "essai") {
     // essai (bouton « Test ») : exactement le message du client, objet « [ESSAI] », seulement aux destinataires
     // des réglages (gt_cli_reglages, SQL 42, adresses @hympyr.fr) ; sans réglage lisible : C.ESSAI_A. Rejouable.
-    const rg = await rest("/gt_cli_reglages?id=eq.1&select=essai_a");
-    const reglage = rg.ok ? propres(((await rg.json())[0] ?? {}).essai_a).filter((m) => INTERNE.test(m)) : [];
-    const e: Envoi = { a: reglage.length ? reglage : C.ESSAI_A, cc: [], cible: "test", declencheur: "admin", par: email };
+    const e: Envoi = { a: (await reglages()).essai_a, cc: [], cible: "test", declencheur: "admin", par: email };
     const res = await traiter(cl, b, e);
     if (res.statut !== "envoye") return [{ ok: false, ...res }, 502];
-    return [{ ok: true, ...res, a: e.a, cc: [], lundi: b.lundi, releve_le: b.releve_le }, 200];
+    return [{ ok: true, ...res, a: e.a, cc: [], lundi: b.lundi, releve_le: b.releve_le, jour: b.jour }, 200];
   }
   const a = propres(cl.destinataires).filter((m) => C.estMail(m));
   if (!a.length) return [{ ok: false, message: "Aucun destinataire client enregistré." }, 400];
   const cc = propres(cl.copies).filter((m) => INTERNE.test(m) && !a.includes(m));
   const e: Envoi = { a, cc, cible: "client", declencheur: "admin", par: email };
   const res = await traiter(cl, b, e);
-  if (res.statut === "deja_envoye") return [{ ok: false, statut: "deja_envoye", message: `Les tarifs de la semaine du ${C.dateFr(b.lundi)} sont déjà partis chez ${cl.nom}.` }, 409];
+  if (res.statut === "deja_envoye") return [{ ok: false, statut: "deja_envoye", message: b.jour ? `Les tarifs du ${C.jourFr(b.jour)} sont déjà partis chez ${cl.nom}.` : `Les tarifs de la semaine du ${C.dateFr(b.lundi)} sont déjà partis chez ${cl.nom}.` }, 409];
   if (res.statut !== "envoye") return [{ ok: false, ...res }, 502];
-  return [{ ok: true, ...res, a: e.a, cc: e.cc, lundi: b.lundi, releve_le: b.releve_le }, 200];
+  return [{ ok: true, ...res, a: e.a, cc: e.cc, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour }, 200];
 }
 
 Deno.serve(async (req) => {
