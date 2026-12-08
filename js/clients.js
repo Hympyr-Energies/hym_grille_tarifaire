@@ -39,6 +39,8 @@ const listeMails = l => (l || []).map(esc).join(', ');
 
 /* ---------- consultation : une carte par client ; la fiche complète s'ouvre dans une fenêtre ---------- */
 const TYPE_GRILLE = { hebdo: 'Grille hebdomadaire' };
+// « Grille hebdomadaire » / « Grille hebdomadaire · par lots » (SMDEA)
+const libelleType = c => (TYPE_GRILLE[(c.config && c.config.frequence) || 'hebdo'] || TYPE_GRILLE.hebdo) + (CLI.estLots(c.config) ? ' · par lots' : '');
 function panneauClients() {
   if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase, puis recharge la page.</p></div>`;
   if (!CL.liste.length && !S.admin) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille spécifique</h3><p>Les grilles propres à un client apparaîtront ici.</p></div>`;
@@ -46,13 +48,13 @@ function panneauClients() {
     <div class="cl-choix" data-st><p class="muted">${CL.liste.length ? `${CL.liste.length} grille${CL.liste.length > 1 ? 's' : ''} spécifique${CL.liste.length > 1 ? 's' : ''}, indexée${CL.liste.length > 1 ? 's' : ''} sur le barème DIREM de la semaine affichée. Cliquez sur un client pour ouvrir sa fiche.` : 'Aucune grille spécifique pour le moment.'}</p>
       ${S.admin ? `<button class="btn ghost sm mag" data-cl="reglages">${ic('gear')}Réglages</button>` : ''}</div>
     <div class="cl-cartes" data-st>
-      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-cl="nouvelle"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouvelle grille</b><small>Sections, paliers et prix sur le barème DIREM</small></button>` : ''}
+      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-cl="nouvelle"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouvelle grille</b><small>Classique ou par lots, indexée sur le barème DIREM</small></button>` : ''}
       ${CL.liste.map(carteClient).join('')}
     </div>`;
 }
 function carteClient(c) {
   const [mc, ml] = MODE_CHIP[c.mode] || MODE_CHIP.arret;
-  const type = TYPE_GRILLE[(c.config && c.config.frequence) || 'hebdo'] || TYPE_GRILLE.hebdo;
+  const type = libelleType(c);
   return `<button type="button" class="cl-carte mag" data-cl="fiche" data-id="${c.id}" aria-label="Ouvrir la fiche ${esc(c.nom)}">
     <span class="cl-carte-logo">${c.logo && c.logo.data ? `<img src="${esc(c.logo.data)}" alt="">` : `<span class="cl-carte-ini">${esc((c.nom || '?').trim().slice(0, 2).toUpperCase())}</span>`}</span>
     <b>${esc(c.nom)}</b>
@@ -68,9 +70,9 @@ function ficheClient(c, g, p) {
   const envois = CL.envois.filter(e => e.client_id === c.id).slice(0, 6);
   return `
     <div class="mhead cl-fiche-h"><div>${c.logo && c.logo.data ? `<img class="cl-logo" src="${esc(c.logo.data)}" alt="Logo ${esc(c.nom)}">` : ''}
-        <span class="label">${TYPE_GRILLE[(c.config && c.config.frequence) || 'hebdo'] || TYPE_GRILLE.hebdo}</span>
+        <span class="label">${libelleType(c)}</span>
         <h2 id="clFicheTitre" style="margin-top:6px">${esc(c.nom)} <span class="chip ${mc}" style="margin-left:8px;vertical-align:4px">${ml}</span>${c.actif ? '' : ' <span class="chip wait">Inactive</span>'}</h2>
-        <p>${g ? `Prix HT en euros par m³, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
+        <p>${g ? `Prix HT en euros par ${CLI.estLots(c.config) ? 'litre (prix net = barème + majoration ou remise)' : 'm³'}, calculés sur le barème DIREM de la semaine ${g.semaine} (lundi ${TP.dateFr(g.lundi)})${p ? `, écart avec la semaine ${p.semaine}` : ''}.` : 'Aucun barème enregistré : les prix apparaîtront avec la première semaine.'}</p>
         ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Cci :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Fermer la fiche">${ic('x')}</button></div>
     <div class="cl-actions ${S.admin ? '' : 'seul'}">
@@ -78,7 +80,8 @@ function ficheClient(c, g, p) {
       ${S.admin ? `<button class="btn ghost mag" data-cl="essai" data-id="${c.id}" title="Le même e-mail, seulement à ${esc(essaiA().join(', '))}">${ic('flask')}Test</button>
         <button class="btn ghost mag" data-cl="client" data-id="${c.id}" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
         <button class="btn mag" data-cl="modifier" data-id="${c.id}">${ic('sliders')}Modifier</button>` : ''}</div>
-    <div class="cl-secs">${(calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
+    <div class="cl-secs">${CLI.estLots(c.config) ? tableLots(calc ? calc.lots : c.config.lots.map(l => ({ ...l, bareme_ht_l: null, net_ht_l: null })), avant ? avant.lots : null, g)
+      : (calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
     ${CLI.mentions(c.config).length ? `<ul class="cl-mentions">${CLI.mentions(c.config).map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
     ${S.admin ? `<div class="cl-envois"><span class="label">Derniers envois</span>${envois.length ? `<div class="list">${envois.map(ligneEnvoi).join('')}</div>` : `<p class="muted">Aucun envoi pour le moment. ${c.mode === 'arret' ? 'Envoi automatique suspendu.' : 'Le prochain part dès la publication du barème DIREM.'}</p>`}</div>` : ''}`;
 }
@@ -133,6 +136,23 @@ function tableSection(s, avant, conf) {
       const v = l.prix[k.id], a = conf.lignes[li].ajouts ? conf.lignes[li].ajouts[k.id] : null, pv = prev[l.id] ? prev[l.id][k.id] : null;
       return `<td class="ttc prixp" title="${esc(CLI.decrire(k, a))}">${v === null || v === undefined ? `<span class="chip wait">${a === null || a === undefined ? 'Sur demande' : '—'}</span>` : `<span class="pp ${k.produit}">${CLI.format(v)} €</span>${pv !== null && pv !== undefined ? deltaTP(v - pv) : ''}`}<small class="mcx">${esc(CLI.decrire(k, a))}</small></td>`;
     }).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+}
+/* grille par lots : comme le bordereau SMDEA, avec la ville dans sa colonne (aère la désignation) */
+const deltaL = x => { if (x === null || x === undefined) return ''; const v = CLI.arr(x, 5), cls = v > 0 ? 'up' : v < 0 ? 'down' : 'eq';
+  return `<span class="delta ${cls}">${v > 0 ? '▲' : v < 0 ? '▼' : '='} ${v === 0 ? '' : CLI.signe(v, 5)}</span>`; };
+function tableLots(lots, avant, g) {
+  const prev = {}; if (avant) avant.forEach(l => { prev[l.id] = l.net_ht_l; });
+  return `<div class="cl-sec"><div class="tp-table"><table class="g tp smdea cl-lots">
+    <thead><tr><th>Lot</th><th>Désignation</th><th>Ville</th><th class="r">Qté annuelle (L)</th><th class="r" title="Barème DIREM HT${g ? ` du lundi ${TP.dateFr(g.lundi)}` : ''}">Barème HT / l</th><th class="r">Majoration ou remise</th><th class="r">Prix net HT / l</th><th>Délai</th></tr></thead>
+    <tbody>${lots.map(l => `<tr>
+      <td class="pal">N° ${esc(l.lot)}</td>
+      <td class="des">${esc(l.designation)}</td>
+      <td class="ville"><b>${esc(l.ville || '')}</b></td>
+      <td class="r">${CLI.format(l.qmin, 0)} à ${CLI.format(l.qmax, 0)}</td>
+      <td class="r">${l.bareme_ht_l === null || l.bareme_ht_l === undefined ? '—' : CLI.format(l.bareme_ht_l, 5) + ' €'}</td>
+      <td class="r ${+l.ajust < 0 ? 'neg' : 'pos'}">${CLI.signe(+l.ajust, 3)} €</td>
+      <td class="r ttc prixp">${l.net_ht_l === null || l.net_ht_l === undefined ? '—' : `<span class="pp ${esc(l.produit)}">${CLI.format(l.net_ht_l, 5)} €</span>${prev[l.id] !== undefined && prev[l.id] !== null ? deltaL(l.net_ht_l - prev[l.id]) : ''}`}</td>
+      <td>${esc(l.delai || '')}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function ligneEnvoi(e) {
   const quand = dateHeure(e.traite_le || e.cree_le);
@@ -218,16 +238,21 @@ function demanderEnvoiClient(c) {
    MODIFICATION D'UNE GRILLE CLIENT (mode de calcul par grille)
    ===================================================================== */
 const montantTxt = v => v === null || v === undefined ? '' : CLI.format(v, 2).replace(/\s/g, '');
-function ouvrirEditionClient(c) {
+const LOT_VIDE = n => ({ id: 'l' + n, lot: n, produit: 'gazole', base: 'PGOD', designation: 'Fourniture de gazole livré dans la cuve', ville: '', qmin: 0, qmax: 0, ajust: 0, delai: '24h à 48h' });
+const lotTxt = l => ({ ...l, lot: String(l.lot), qmin: String(l.qmin), qmax: String(l.qmax), ajust: CLI.format(+l.ajust, 3).replace(/\s/g, ''), ville: l.ville || '', delai: l.delai || '' });
+function ouvrirEditionClient(c, type = 'classique') {
   if (!S.admin) return;
   const base = c || { id: null, nom: '', mode: 'arret', actif: true, destinataires: [], copies: [...CLI.COPIES_DEFAUT],
-    config: { titre: '', mentions: [], sections: [{ id: 's1', titre: 'Chantiers', sous_titre: '', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l1', palier: '< 500 L', ajouts: { k1: 0 } }] }] } };
+    config: type === 'lots' ? { type: 'lots', titre: '', mentions: [], lots: [LOT_VIDE(1)] }
+      : { type: 'classique', titre: '', mentions: [], sections: [{ id: 's1', titre: 'Chantiers', sous_titre: '', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l1', palier: '< 500 L', ajouts: { k1: 0 } }] }] } };
+  const lots = CLI.estLots(base.config);
   CL.edit = {
     id: base.id, nom: base.nom, mode: base.mode, actif: base.actif, titre: base.config.titre || '',
+    type: lots ? 'lots' : 'classique', lots: lots ? (base.config.lots || []).map(lotTxt) : [],
     adblue_prix: base.config.adblue && base.config.adblue.prix !== null && base.config.adblue.prix !== undefined ? String(base.config.adblue.prix).replace('.', ',') : '',
     adblue_cond: (base.config.adblue && base.config.adblue.condition) || '',
     destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
-    sections: clone(base.config.sections).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
+    sections: clone(base.config.sections || []).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
     logo: base.logo && base.logo.data ? { data: base.logo.data, r: +base.logo.r } : null, logo_change: false,
     formats: CLI.formats(base.config),
     mail_objet: MAILCLI.modele(base.config).objet, mail_corps: MAILCLI.modele(base.config).corps,
@@ -238,13 +263,16 @@ function ouvrirEditionClient(c) {
   transitionTP();
 }
 /* forme envoyée à la base (et comparée pour savoir s'il y a des modifications) */
+const entier = t => /^\d{1,9}$/.test(String(t).replace(/[\s  ]/g, '')) ? parseInt(String(t).replace(/[\s  ]/g, ''), 10) : NaN;
 function versClient(ed) {
+  const lots = ed.lots.map(l => ({ id: l.id, lot: entier(l.lot), produit: l.produit, base: l.base, designation: String(l.designation || '').trim(), ville: String(l.ville || '').trim(),
+    qmin: entier(l.qmin), qmax: entier(l.qmax), ajust: TP.lireMontant(String(l.ajust || '0'), 3) ?? NaN, delai: String(l.delai || '').trim() }));
   const sections = ed.sections.map(s => ({ id: s.id, titre: s.titre.trim(), sous_titre: (s.sous_titre || '').trim(), colonnes: s.colonnes.map(k => ({ id: k.id, libelle: k.libelle.trim(), base: k.base, produit: k.produit })),
     lignes: s.lignes.map(l => ({ id: l.id, palier: l.palier.trim(), ajouts: Object.fromEntries(s.colonnes.map(k => { const t = String(l.ajouts[k.id] ?? '').trim(); return [k.id, t === '' ? null : (TP.lireMontant(t) ?? NaN)]; })) })) }));
   const ap = String(ed.adblue_prix || '').trim();
   const adblue = { prix: ap === '' ? null : (TP.lireMontant(ap, 3) ?? NaN), condition: String(ed.adblue_cond || '').trim() };
   return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
-    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), mail: versMail(ed) } };
+    config: { type: ed.type, titre: ed.titre.trim() || null, ...(ed.type === 'lots' ? { lots } : { sections }), mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, formats: CLI.FORMATS.map(f => f.k).filter(k => ed.formats.includes(k)), mail: versMail(ed) } };
 }
 /* texte de l'e-mail : vide en base quand il est identique au modèle par défaut (il suit alors les évolutions du modèle) */
 function versMail(ed) {
@@ -253,7 +281,8 @@ function versMail(ed) {
 }
 function problemes(x) {
   const pbs = [...CLI.verifier(x), ...MAILCLI.verifier(x.config.mail)];
-  x.config.sections.forEach((s, i) => s.lignes.forEach(l => s.colonnes.forEach(k => { if (Number.isNaN(l.ajouts[k.id])) pbs.push(`Section ${i + 1}, ${l.palier || 'palier'} : montant illisible (ex. -15 ou 20,5).`); })));
+  (x.config.lots || []).forEach(l => { if (Number.isNaN(l.ajust)) pbs.unshift(`Lot ${l.lot || '?'} : majoration ou remise illisible (ex. -0,010).`); if (Number.isNaN(l.qmin) || Number.isNaN(l.qmax)) pbs.unshift(`Lot ${l.lot || '?'} : quantités en litres, nombres entiers.`); });
+  (x.config.sections || []).forEach((s, i) => s.lignes.forEach(l => s.colonnes.forEach(k => { if (Number.isNaN(l.ajouts[k.id])) pbs.push(`Section ${i + 1}, ${l.palier || 'palier'} : montant illisible (ex. -15 ou 20,5).`); })));
   return [...new Set(pbs)];
 }
 const optBasesCl = sel => CLI.BASES.map(b => `<option value="${b.k}" ${b.k === sel ? 'selected' : ''}>${b.k} · ${b.nom.replace('Barème ', '')}</option>`).join('');
@@ -264,7 +293,8 @@ function renderEditionClient(box) {
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${ed.id ? 'Modifier la grille client' : 'Nouvelle grille client'}</span>
         <h1 style="margin-top:8px">${esc(ed.nom || 'Nouveau client')}</h1>
-        <p>Chaque case = base de sa colonne (barème DIREM GNR, gazole ou fioul, HT par m³) + le montant ajouté en euros par m³ (négatif pour une remise). Une case vide affiche « Sur demande ». Les prix se recalculent chaque semaine.</p></div>
+        <p>${ed.type === 'lots' ? 'Grille par lots : chaque lot = barème DIREM HT par litre de sa base (gazole, GNR ou fioul) + la majoration ou remise en euros par litre (3 décimales, négative pour une remise). Les prix se recalculent chaque semaine, comme le bordereau SMDEA.'
+          : 'Chaque case = base de sa colonne (barème DIREM GNR, gazole ou fioul, HT par m³) + le montant ajouté en euros par m³ (négatif pour une remise). Une case vide affiche « Sur demande ». Les prix se recalculent chaque semaine.'}</p></div>
       ${ed.id ? `<div class="btn-row"><button class="btn ghost sm mag danger" data-cl="supprimer">${ic('trash')}Supprimer la grille</button></div>` : ''}
     </div>
     <div class="panel glass" data-st>
@@ -297,13 +327,37 @@ function renderEditionClient(box) {
         <div class="cl-mail-apercu"><span class="label">Aperçu · semaine affichée</span><div class="cl-mail-objet" id="clMailObjet"></div><div class="cl-mail-html" id="clMailApercu"></div></div>
       </div>
     </div>
-    <div class="tp-ed" id="clSecs">${ed.sections.map((s, si) => editeurSection(s, si)).join('')}
-      <button class="btn ghost mag tp-ajout" data-cle="ajout-s" ${ed.sections.length >= CLI.LIMITES.sections ? 'disabled' : ''}>${ic('plus')}Ajouter une section</button></div>
+    <div class="tp-ed" id="clSecs">${ed.type === 'lots' ? editeurLots(ed) : ed.sections.map((s, si) => editeurSection(s, si)).join('') + boutonSection(ed)}</div>
     <div class="calc-bar glass" id="clEdBar"><span id="clEdTxt"></span>
       <div class="btn-row"><button class="btn ghost sm mag" data-cl="ed-annuler">Annuler</button><button class="btn sm mag" id="clEdSave">Enregistrer</button></div></div>`;
   seg($('#clMode'), CLI.MODES.map(m => [m.k, m.nom]), ed.mode, k => { ed.mode = k; majEditionClient(); });
   $('#clEdSave').onclick = enregistrerClient;
   majEditionClient();
+}
+const boutonSection = ed => `<button class="btn ghost mag tp-ajout" data-cle="ajout-s" ${ed.sections.length >= CLI.LIMITES.sections ? 'disabled' : ''}>${ic('plus')}Ajouter une section</button>`;
+/* éditeur d'une grille par lots : une carte par lot sur deux lignes alignées d'un lot à l'autre
+   (aucun défilement horizontal) ; la ville a son propre champ */
+function editeurLots(ed) {
+  const champ = (l, f, lib, attrs = '', cls = '') => `<label class="lot-f"><span>${lib}</span><input class="in xs ${cls}" data-lot-f="${f}" value="${esc(l[f])}" ${attrs}></label>`;
+  return `<div class="panel glass cl-lots-ed" data-st><div class="panel-h"><div><h2>Lots</h2><p>La désignation reste courte : la ville a sa propre colonne dans le PDF, l'Excel et l'e-mail. Prix net HT par litre = barème de la base + majoration ou remise.</p></div></div>
+    <div class="lots-ed">${ed.lots.map((l, i) => `<div class="lot-ed" data-lot="${i}">
+      <div class="lot-l1">
+        ${champ(l, 'lot', 'Lot', 'inputmode="numeric" maxlength="3"')}
+        <label class="lot-f"><span>Produit</span><select class="in xs prodsel ${esc(l.produit)}" data-lot-f="produit">${optProduitsCl(l.produit)}</select></label>
+        <label class="lot-f"><span>Base</span><select class="in xs" data-lot-f="base">${optBasesCl(l.base)}</select></label>
+        ${champ(l, 'designation', 'Désignation', 'maxlength="200"')}
+      </div>
+      <div class="lot-l2">
+        ${champ(l, 'ville', 'Ville', 'maxlength="60" placeholder="Ville"')}
+        ${champ(l, 'qmin', 'Qté min. (L)', 'inputmode="numeric"', 'r')}
+        ${champ(l, 'qmax', 'Qté max. (L)', 'inputmode="numeric"', 'r')}
+        <label class="lot-f"><span>Majoration ou remise</span><div class="money"><input class="in xs r aj" data-lot-f="ajust" inputmode="decimal" value="${esc(l.ajust)}"><em>€ / l</em></div></label>
+        ${champ(l, 'delai', 'Délai', 'maxlength="40"')}
+        <div class="lot-f lot-res"><span>Prix net HT / l</span><b class="res"></b></div>
+      </div>
+      <button class="icon-btn sm mag danger lot-x" data-cle="suppr-lot" aria-label="Supprimer le lot ${esc(l.lot)}" title="Supprimer le lot" ${ed.lots.length === 1 ? 'disabled' : ''}>${ic('x')}</button>
+    </div>`).join('')}</div>
+    <div class="tp-card-f" style="padding:16px 0 0"><button type="button" class="lien" data-cle="ajout-lot" ${ed.lots.length >= CLI.LIMITES.lots ? 'disabled' : ''}>${ic('plus')}Ajouter un lot</button></div></div>`;
 }
 function editeurSection(s, si) {
   const ed = CL.edit;
@@ -334,7 +388,12 @@ function majEditionClient() {
   const ed = CL.edit, x = versClient(ed), g = tpCourante(), ttc = ttcDe(g);
   const m = CLI.MODES.find(z => z.k === ed.mode);
   $('#clModeAide').textContent = m.aide + (ed.mode === 'auto' ? ' Si les tarifs de la semaine en cours ne sont pas encore partis chez le client, ils partent au prochain passage (15 minutes au plus).' : '');
-  const b = ttc ? CLI.bases(ttc, tvaTP()) : null;
+  const b = ttc ? CLI.bases(ttc, tvaTP()) : null, bl = b ? CLI.basesLitre(b) : null;
+  $$('.lot-ed[data-lot]').forEach(tr => {
+    const l = x.config.lots[+tr.dataset.lot], res = $('.res', tr);
+    $('.aj', tr).classList.toggle('bad', Number.isNaN(l.ajust));
+    res.textContent = !bl || Number.isNaN(l.ajust) || bl[l.base] === null ? '—' : `${CLI.format(CLI.arr(bl[l.base] + l.ajust, 5), 5)} € · S${g.semaine}`;
+  });
   $$('.cl-card').forEach(card => {
     const s = x.config.sections[+card.dataset.s];
     $$('.cl-cell', card).forEach(cell => {
@@ -397,6 +456,7 @@ $('#v-tp').addEventListener('input', e => {
   if (!CL.edit) return;
   const t = e.target, ed = CL.edit, card = t.closest('[data-s]');
   if (t.dataset.cf) { ed[t.dataset.cf] = t.value; if (t.dataset.cf === 'nom') $('#v-tp h1').textContent = t.value || 'Nouveau client'; }
+  else if (t.dataset.lotF && t.closest('[data-lot]')) ed.lots[+t.closest('[data-lot]').dataset.lot][t.dataset.lotF] = t.value;
   else if (card) {
     const s = ed.sections[+card.dataset.s];
     if (t.dataset.sf) s[t.dataset.sf] = t.value;
@@ -419,6 +479,13 @@ $('#v-tp').addEventListener('change', async e => {
     try { CL.edit.logo = await lireLogo(f); CL.edit.logo_change = true; majLogo(); }
     catch (err) { toast(err.message || 'Image illisible.', 'alert'); }
     return;
+  }
+  if (CL.edit && e.target.dataset.lotF && (e.target.dataset.lotF === 'base' || e.target.dataset.lotF === 'produit')) {
+    const t = e.target, tr = t.closest('[data-lot]'), l = CL.edit.lots[+tr.dataset.lot];
+    l[t.dataset.lotF] = t.value;
+    if (t.dataset.lotF === 'base') l.produit = CLI.PRODUIT_DE_BASE[t.value];
+    const ps = $('[data-lot-f="produit"]', tr); ps.value = l.produit; ps.className = `in xs prodsel ${l.produit}`;
+    majEditionClient(); return;
   }
   if (!CL.edit || !e.target.dataset.kf) return;
   const t = e.target, s = CL.edit.sections[+t.closest('[data-s]').dataset.s], k = s.colonnes[+t.closest('[data-k]').dataset.k];
@@ -449,11 +516,19 @@ async function structureClient(action, card, el) {
     case 'suppr-l': s.lignes.splice(+el.closest('[data-l]').dataset.l, 1); break;
     case 'ajout-k': { const k = { id: ids(s.colonnes, 'k'), libelle: '', base: 'PGNRD', produit: 'gnr' }; s.colonnes.push(k); s.lignes.forEach(l => { l.ajouts[k.id] = '0'; }); break; }
     case 'suppr-k': { const k = s.colonnes.splice(+el.closest('[data-k]').dataset.k, 1)[0]; s.lignes.forEach(l => { delete l.ajouts[k.id]; }); break; }
+    case 'ajout-lot': {
+      const n = Math.max(0, ...ed.lots.map(l => parseInt(l.lot, 10) || 0)) + 1, pre = ed.lots[ed.lots.length - 1];
+      // le nouveau lot reprend le produit et la désignation du précédent : il ne reste souvent que la ville et les quantités
+      ed.lots.push(pre ? { ...pre, id: ids(ed.lots, 'l'), lot: String(n), ville: '', qmin: '0', qmax: '0' } : lotTxt(LOT_VIDE(n))); break;
+    }
+    case 'suppr-lot': ed.lots.splice(+el.closest('[data-lot]').dataset.lot, 1); break;
+    default: return;
   }
   const zone = $('#clSecs'); await animOut(zone, -4, 140); zone.getAnimations().forEach(a => a.cancel());
-  zone.innerHTML = ed.sections.map((x, i) => editeurSection(x, i)).join('') + `<button class="btn ghost mag tp-ajout" data-cle="ajout-s" ${ed.sections.length >= CLI.LIMITES.sections ? 'disabled' : ''}>${ic('plus')}Ajouter une section</button>`;
+  zone.innerHTML = ed.type === 'lots' ? editeurLots(ed) : ed.sections.map((x, i) => editeurSection(x, i)).join('') + boutonSection(ed);
   zone.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 6}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 320, easing: EASE });
   majEditionClient();
+  if (action === 'ajout-lot') { const v = $(`.lot-ed[data-lot="${ed.lots.length - 1}"] [data-lot-f="ville"]`); if (v) v.focus({ preventScroll: false }); }
 }
 
 document.addEventListener('click', async e => {
@@ -475,7 +550,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-cl]'); if (!b) return;
   const c = b.dataset.id ? CL.liste.find(x => x.id === +b.dataset.id) : clientSel();
   switch (b.dataset.cl) {
-    case 'nouvelle': ouvrirEditionClient(null); break;
+    case 'nouvelle': ouvrir($('#clTypeOverlay')); break;
+    case 'type-classique': case 'type-lots': await fermer($('#clTypeOverlay')); ouvrirEditionClient(null, b.dataset.cl === 'type-lots' ? 'lots' : 'classique'); break;
     case 'fiche': if (c) ouvrirFiche(c); break;
     case 'fichiers': if (c) ouvrirFichiers(c); break;
     case 'reglages': ouvrirReglages(); break;
@@ -486,6 +562,13 @@ document.addEventListener('click', async e => {
     case 'client': if (c) demanderEnvoiClient(c); break;
     case 'essai': if (c) envoyerClient(c, 'essai', b); break;
     case 'client-ok': if (c && await envoyerClient(c, 'client', b)) fermer($('#clEnvoiOverlay')); break;
+    case 'arch-pdf': {
+      const g = ST.grilles.find(x => x.id === +b.dataset.g); if (!c || !g) break;
+      b.disabled = true;
+      try { GT_PDF.telecharger(await pdfArchiveCli(c, g, b.dataset.env ? +b.dataset.env : null)); }
+      catch (err) { console.error(err); toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
+      b.disabled = false; break;
+    }
     case 'csv': {
       const g = tpSel(); if (!c || !g) break;
       GT_PDF.telecharger(csvClient(c, g, tpPrec(g))); fermerFichiers(b); break;
@@ -509,6 +592,66 @@ document.addEventListener('click', async e => {
 
 const fermerFichiers = b => { if (b.closest('#clFichiersOverlay')) fermer($('#clFichiersOverlay')); };
 
+/* =====================================================================
+   ARCHIVES · GRILLES PRO SPÉCIFIQUES (refonte, lot 3)
+   Une ligne par semaine (barème DIREM) et par client. Si les tarifs sont partis chez le client, le PDF reprend
+   exactement les prix envoyés (instantané gt_clients_envois.prix) ; sinon ils sont recalculés avec la grille actuelle.
+   Filtre Tout / Hebdo / Journalière : la grille journalière arrive avec le lot 4.
+   ===================================================================== */
+const ARCH = { type: store.get('gt-arch-cli-type', 'tout'), client: store.get('gt-arch-cli-client', 'tous') };
+const FREQ = c => (c.config && c.config.frequence) || 'hebdo';
+function renderArchivesCli(box) {
+  box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grilles PRO spécifiques</span>
+      <h1 style="margin-top:8px">Toutes les grilles clients</h1>
+      <p>Une grille par client et par barème DIREM. ${S.admin ? 'Quand les tarifs sont partis chez le client, le PDF reprend exactement les prix envoyés ; sinon, ils sont recalculés avec la grille actuelle du client.' : 'Prix recalculés avec la grille actuelle de chaque client.'}</p></div></div>
+    <div class="tp-bar arch-cli-bar" data-st><div class="btn-row"><div class="seg glass glide" id="archCliType" aria-label="Type de grille"></div>
+      <div class="seg glass glide" id="archCliClient" aria-label="Client"></div></div></div>
+    <div id="tpCorps" data-st>${panneauArchivesCli()}</div>`;
+  seg($('#archCliType'), [['tout', 'Tout'], ['hebdo', 'Hebdo'], ['journaliere', 'Journalière']], ARCH.type, k => { ARCH.type = k; store.set('gt-arch-cli-type', k); majArchivesCli(); });
+  const cl = CL.liste.some(c => String(c.id) === String(ARCH.client)) ? ARCH.client : 'tous';
+  seg($('#archCliClient'), [['tous', 'Tous les clients'], ...CL.liste.map(c => [String(c.id), c.nom])], cl, k => { ARCH.client = k; store.set('gt-arch-cli-client', k); majArchivesCli(); });
+}
+async function majArchivesCli() {
+  const c = $('#tpCorps'); if (!c) return;
+  await animOut(c, -4, 140); c.getAnimations().forEach(a => a.cancel());
+  c.innerHTML = panneauArchivesCli();
+  c.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 380, easing: EASE });
+}
+/* dernier envoi réussi au client pour ce lundi (sinon le dernier essai), pour le statut et le PDF fidèle */
+const envoiDe = (c, lundi, cible) => CL.envois.find(e => e.client_id === c.id && e.lundi === lundi && e.statut === 'envoye' && (!cible || e.cible === cible));
+function panneauArchivesCli() {
+  if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase.</p></div>`;
+  const clients = CL.liste.filter(c => (ARCH.type === 'tout' || FREQ(c) === ARCH.type) && (ARCH.client === 'tous' || String(c.id) === String(ARCH.client)));
+  if (ARCH.type === 'journaliere' && !clients.length) return `<div class="panel glass empty"><span class="ic">${ic('cal')}</span><h3>Aucune grille journalière</h3><p>Les grilles journalières (envoi chaque matin) apparaîtront ici dès qu'un client en aura une.</p></div>`;
+  if (!clients.length || !ST.grilles.length) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Aucune archive</h3><p>${ST.grilles.length ? 'Aucun client ne correspond au filtre.' : 'Les archives apparaissent avec la première semaine enregistrée.'}</p></div>`;
+  return ST.grilles.map(g => `<div class="arch-sem" data-st><div class="arch-sem-h"><b>Semaine ${g.semaine} · ${g.annee}</b><span class="s">Barème du lundi ${TP.dateFr(g.lundi)}${g === tpCourante() ? ' · en cours' : ''}</span></div>
+    <div class="panel glass"><div class="list">${clients.map(c => ligneArchiveCli(c, g)).join('')}</div></div></div>`).join('');
+}
+function ligneArchiveCli(c, g) {
+  const env = S.admin ? envoiDe(c, g.lundi, 'client') : null, essai = S.admin && !env ? envoiDe(c, g.lundi, 'test') : null;
+  const st = env ? ['', `Envoyé au client le ${dateHeure(env.traite_le || env.cree_le).j}`] : essai ? ['wait', 'Test seulement'] : ['wait', S.admin ? 'Non envoyé' : ''];
+  return `<div class="tile row arch-cli">
+    <div class="nom"><span class="cl-mini">${c.logo && c.logo.data ? `<img src="${esc(c.logo.data)}" alt="">` : esc((c.nom || '?').trim().slice(0, 2).toUpperCase())}</span><div><b>${esc(c.nom)}</b><span class="s">${libelleType(c)}</span></div></div>
+    <div class="c2">${st[1] ? `<span class="chip ${st[0]}">${st[1]}</span>` : ''}</div>
+    <div class="c3"><span class="s">${env ? 'Prix envoyés' : 'Prix recalculés avec la grille actuelle'}</span></div>
+    <div class="act"><button class="icon-btn sm mag" data-cl="arch-pdf" data-id="${c.id}" data-g="${g.id}" ${env ? `data-env="${env.id}"` : ''} aria-label="PDF ${esc(c.nom)}, semaine ${g.semaine}" title="PDF">${ic('down')}</button></div></div>`;
+}
+/* PDF d'archive : instantané envoyé si disponible, sinon recalcul */
+async function pdfArchiveCli(c, g, envId) {
+  let calcul = null;
+  if (envId) {
+    const r = await sb.from('gt_clients_envois').select('prix').eq('id', envId).maybeSingle();
+    if (!r.error && r.data && r.data.prix) calcul = r.data.prix;
+  }
+  if (!calcul) return pdfClient(c, g, tpPrec(g));
+  const O = GT_PDF.outils; await O.charger();
+  const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
+  const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
+  const p = tpPrec(g);
+  const doc = GT_CLI_PDF.dessiner(window.jspdf.jsPDF, { client: c, calcul, bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi: g.lundi, releve_le: g.releve_le, tva: tvaTP() }, { polices, logo });
+  return { blob: doc.output('blob'), nom: CLI.nomFichier(c, g.lundi) };
+}
+
 /* ---------- historique ---------- */
 function decrireJournalCli(e) {
   const d = e.detail || {};
@@ -516,13 +659,19 @@ function decrireJournalCli(e) {
   if (e.action === 'cli_logo_modifie') return { t: `Logo ${d.logo ? 'modifié' : 'retiré'} : ${d.nom}`, i: 'users', c: '', p: 'Grille client', l: [] };
   if (e.action === 'cli_grille_supprimee') return { t: `Grille client supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
   const l = [], a = d.avant, n = d.apres || {};
-  if (!a) l.push('Grille créée');
+  if (!a) l.push(d.reprise ? 'Reprise de l\'ancien onglet SMDEA en grille par lots (12 lots, envoi suspendu)' : `Grille créée${d.apres && d.apres.config && d.apres.config.type === 'lots' ? ' (par lots)' : ''}`);
   else {
     if (a.mode !== d.mode) l.push(`Envoi : ${(CLI.MODES.find(m => m.k === a.mode) || {}).nom} → ${(CLI.MODES.find(m => m.k === d.mode) || {}).nom}`);
     if (JSON.stringify(a.destinataires) !== JSON.stringify(n.destinataires)) l.push(`Destinataires : ${(n.destinataires || []).join(', ') || 'aucun'}`);
     if (JSON.stringify(a.copies) !== JSON.stringify(n.copies)) l.push(`Copies : ${(n.copies || []).join(', ') || 'aucune'}`);
     if (JSON.stringify((a.config && a.config.formats) || []) !== JSON.stringify((n.config && n.config.formats) || [])) l.push(`Fichiers joints : ${CLI.formats(n.config).map(k => CLI.FORMATS.find(f => f.k === k).nom).join(', ')}`);
     if (JSON.stringify((a.config && a.config.mail) || {}) !== JSON.stringify((n.config && n.config.mail) || {})) l.push(`Texte de l'e-mail ${n.config && n.config.mail && (n.config.mail.objet || n.config.mail.corps) ? 'modifié' : 'remis par défaut'}`);
+    if (n.config && n.config.type === 'lots') {
+      const dl = x => `${x.designation}${x.ville ? ' · ' + x.ville : ''} : ${CLI.signe(+x.ajust, 3)} €/l, ${x.qmin}-${x.qmax} L`;
+      const av = new Map(((a.config && a.config.lots) || []).map(x => [x.lot, x]));
+      (n.config.lots || []).forEach(x => { const y = av.get(x.lot); if (!y) l.push(`Lot ${x.lot} ajouté : ${dl(x)}`); else if (dl(y) !== dl(x) || y.produit !== x.produit) l.push(`Lot ${x.lot} : ${dl(x)}`); av.delete(x.lot); });
+      av.forEach(x => l.push(`Lot ${x.lot} supprimé`));
+    }
     (n.config && n.config.sections || []).forEach(s => {
       const av = ((a.config && a.config.sections) || []).find(x => x.id === s.id);
       const desc = x => x.lignes.map(li => `${li.palier} : ${x.colonnes.map(k => CLI.decrire(k, li.ajouts[k.id])).join(' / ')}`).join(' ; ');

@@ -91,14 +91,18 @@
     const sujet = (prefixe + remplir(m.objet)).replace(/\s+/g, ' ').trim();
 
     // barèmes utilisés par la grille, avec leur variation
-    const utilisees = [...new Set(d.calcul.sections.flatMap((s) => s.colonnes.map((k) => k.base)))];
+    // grille par lots : barèmes et prix au litre (5 décimales, comme le bordereau) ; classique : au m³
+    const lots = d.calcul.type === 'lots';
+    const dec = lots ? 5 : 2, unite = lots ? '€ / l' : '€ / m³';
+    const enUnite = (v) => (v === null || v === undefined ? null : lots ? C.arr(v / 1000, 5) : v);
+    const utilisees = C.basesUtilisees ? C.basesUtilisees(d.calcul) : [...new Set(d.calcul.sections.flatMap((s) => s.colonnes.map((k) => k.base)))];
     const baremes = utilisees.map((b) => {
-      const v = d.calcul.bases[b], avant = d.bases_prec ? d.bases_prec[b] : null;
-      return { b, v, delta: v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, 2) : null };
+      const v = enUnite(d.calcul.bases[b]), avant = d.bases_prec ? enUnite(d.bases_prec[b]) : null;
+      return { b, v, delta: v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, dec) : null };
     });
     const varHtml = (x) => x === null ? '' : x === 0
       ? ' <span style="color:#5B636A">(inchangé)</span>'
-      : ` <span style="color:${x > 0 ? '#13774A' : '#B42318'};font-weight:600">${x > 0 ? '▲' : '▼'} ${C.signe(x, 2)} €</span>`;
+      : ` <span style="color:${x > 0 ? '#13774A' : '#B42318'};font-weight:600">${x > 0 ? '▲' : '▼'} ${C.signe(x, dec)} €</span>`;
 
     const bandeau = cible === 'equipe'
       ? `<p style="padding:10px 14px;background:#FDECEC;border-radius:6px;color:#8A1C1C;font-size:13px"><b>Envoi au client bloqué, à vérifier.</b> Le barème GNR varie de ${nb(Math.abs((d.variation || 0) * 100), 1)} % en une semaine (seuil ${nb(C.VARIATION_MAX * 100, 0)} %). Si les prix ci-dessous sont justes, envoyez-les au client depuis l'outil (onglet Grilles clients, « Envoyer au client »).</p>`
@@ -108,7 +112,15 @@
 
     const th = 'padding:8px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600';
     const td = 'padding:8px 12px;border-bottom:1px solid #E3E8E6';
-    const tables = d.calcul.sections.map((s) => `
+    const pastilleMail = (v, produit, d2 = 2) => { const c = C.COULEUR_PRODUIT[produit] || C.COULEUR_PRODUIT.gnr;
+      return `<span style="display:inline-block;padding:3px 12px;border-radius:100px;background:${c.fond};color:${c.texte};font-weight:700;white-space:nowrap">${nb(v, d2)} €</span>`; };
+    const tableLots = !lots ? '' : `
+<table style="border-collapse:collapse;width:100%;font-size:13.5px;margin-top:16px">
+<tr style="background:#073D27;color:#fff"><th style="${th};text-align:left">Lot</th><th style="${th};text-align:left">Désignation</th><th style="${th};text-align:left">Ville</th><th style="${th};text-align:right">Majoration ou remise</th><th style="${th};text-align:right">Prix net HT / l</th></tr>
+${d.calcul.lots.map((l) => `<tr><td style="${td};font-weight:600;color:#073D27;white-space:nowrap">Lot n° ${echapper(l.lot)}</td><td style="${td}">${echapper(l.designation)}</td><td style="${td};font-weight:600">${echapper(l.ville)}</td>
+<td style="${td};text-align:right;white-space:nowrap">${C.signe(l.ajust, 3)} €</td><td style="${td};text-align:right">${l.net_ht_l === null ? '—' : pastilleMail(l.net_ht_l, l.produit, 5)}</td></tr>`).join('\n')}
+</table>`;
+    const tables = lots ? tableLots : d.calcul.sections.map((s) => `
 <div style="margin:20px 0 6px;font-weight:700;color:#073D27;font-size:15px">${echapper(s.titre)}${s.sous_titre ? ` <span style="font-weight:400;color:#5B636A;font-size:13px">· ${echapper(s.sous_titre)}</span>` : ''}</div>
 <table style="border-collapse:collapse;width:100%;font-size:14px">
 <tr style="background:#073D27;color:#fff"><th style="${th};text-align:left">Quantité livrée</th>${s.colonnes.map((k) => `<th style="${th};text-align:center">${echapper(k.libelle)}</th>`).join('')}</tr>
@@ -119,8 +131,8 @@ ${s.lignes.map((l) => `<tr><td style="${td};font-weight:600;color:#073D27">${ech
   }).join('')}</tr>`).join('\n')}
 </table>`).join('\n');
     const mentions = C.mentions(d.client.config);
-    const grilleHtml = `<p style="margin:0">${baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : <b>${x.v === null ? '—' : nb(x.v) + ' € / m³'}</b>${varHtml(x.delta)}`).join('<br>')}</p>
-<p style="color:#5B636A;font-size:13px;margin-top:4px">Prix en euros hors taxes par m³ (1 000 litres), livrés.</p>
+    const grilleHtml = `<p style="margin:0">${baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : <b>${x.v === null ? '—' : nb(x.v, dec) + ' ' + unite}</b>${varHtml(x.delta)}`).join('<br>')}</p>
+<p style="color:#5B636A;font-size:13px;margin-top:4px">${lots ? 'Prix en euros hors taxes par litre, livrés : prix net = barème DIREM HT de la semaine + majoration ou remise.' : 'Prix en euros hors taxes par m³ (1 000 litres), livrés.'}</p>
 ${tables}
 ${mentions.length ? `<ul style="margin:18px 0;padding-left:18px;color:#1D2226;font-size:13.5px">${mentions.map((x) => `<li>${echapper(x)}</li>`).join('')}</ul>` : ''}`;
 
@@ -139,7 +151,8 @@ Source du barème : ministère de la Transition écologique (DGEC), prix moyens$
 </div>`;
 
     const grilleTexte = [
-      ...baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : ${x.v === null ? '—' : nb(x.v) + ' €/m³'}`),
+      ...baremes.map((x) => `Barème DIREM ${NOM_BASE[x.b]} HT : ${x.v === null ? '—' : nb(x.v, dec) + (lots ? ' €/l' : ' €/m³')}`),
+      ...(lots ? d.calcul.lots.map((l) => `  Lot ${l.lot} · ${l.designation}${l.ville ? ' · ' + l.ville : ''} : ${l.net_ht_l === null ? '—' : nb(l.net_ht_l, 5) + ' € HT/l'}`) : []),
       ...d.calcul.sections.flatMap((s) => [s.titre, ...s.lignes.map((l) => `  ${l.palier} : ${s.colonnes.map((k) => `${k.libelle} ${l.prix[k.id] === null ? 'sur demande' : nb(l.prix[k.id]) + ' €'}`).join(' · ')}`)]),
       ...mentions,
     ].join('\n');

@@ -46,7 +46,18 @@
     const l = formats(config).map(k => FORMATS.find(x => x.k === k).phrase);
     return `en pièce${l.length > 1 ? 's jointes' : ' jointe'}, ${l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1] : l[0]}`;
   };
-  const LIMITES = { sections: 6, colonnes: 4, lignes: 12, mentions: 8, destinataires: 10, copies: 10 };
+  const LIMITES = { sections: 6, colonnes: 4, lignes: 12, mentions: 8, destinataires: 10, copies: 10, lots: 30 };
+  /* Deux gabarits de grille (refonte du 08/12/2026) :
+     - classique : sections × paliers × colonnes produit, prix en € HT par m³ ;
+     - par lots  : un prix par lot (produit, désignation, ville, quantités annuelles), en € HT par litre,
+                   comme le bordereau de l'accord-cadre SMDEA : net = barème DIREM HT/l + majoration ou remise en €/l. */
+  const TYPES = [
+    { k: 'classique', nom: 'Grille classique', aide: 'Sections, paliers de quantité et colonnes produit. Prix en € HT par m³.' },
+    { k: 'lots', nom: 'Grille par lots', aide: 'Un prix par lot (produit, désignation, ville), comme l\'accord-cadre SMDEA. Prix en € HT par litre.' }
+  ];
+  const estLots = config => !!config && config.type === 'lots';
+  // produit par défaut d'une base (le produit reste modifiable : GNR TP Esso Motor Plus…)
+  const PRODUIT_DE_BASE = { PGNRD: 'gnr', PGOD: 'gazole', PFODD: 'fod' };
 
   const arr = (x, d = 2) => { const p = 10 ** d; return Math.round((x + Math.sign(x) * Number.EPSILON * p) * p) / p; };
   const baseM3 = (ttc, tva = 20) => arr(arr(+ttc / (1 + tva / 100), 5) * 1000, 2);
@@ -69,8 +80,10 @@
     if (!g || typeof g !== 'object') return ['Grille absente.'];
     if (!String(g.nom || '').trim()) e.push('Le nom du client est obligatoire.');
     const c = g.config || {};
-    const S = Array.isArray(c.sections) ? c.sections : [];
-    if (!S.length) e.push('Ajoutez au moins une section.');
+    if (c.type !== undefined && !TYPES.some(t => t.k === c.type)) e.push('Type de grille inconnu.');
+    if (estLots(c)) verifierLots(c.lots, e);
+    const S = estLots(c) ? [] : Array.isArray(c.sections) ? c.sections : [];
+    if (!estLots(c) && !S.length) e.push('Ajoutez au moins une section.');
     if (S.length > LIMITES.sections) e.push(`${LIMITES.sections} sections au plus.`);
     S.forEach((s, i) => {
       const n = `Section ${i + 1}`;
@@ -107,9 +120,45 @@
     return e;
   }
 
+  /* Lots (mêmes règles que gt_cli_verifier en base) ; les messages s'ajoutent à e */
+  function verifierLots(lots, e) {
+    const L = Array.isArray(lots) ? lots : [];
+    if (!L.length) { e.push('Ajoutez au moins un lot.'); return; }
+    if (L.length > LIMITES.lots) e.push(`${LIMITES.lots} lots au plus.`);
+    const nums = new Set();
+    L.forEach((l, i) => {
+      const t = `Lot ${l.lot || i + 1}`;
+      if (!Number.isInteger(l.lot) || l.lot < 1 || l.lot > 999) e.push(`${t} : numéro de lot entre 1 et 999.`);
+      else if (nums.has(l.lot)) e.push(`${t} : numéro déjà utilisé.`);
+      nums.add(l.lot);
+      if (!BASE[l.base]) e.push(`${t} : base de calcul inconnue.`);
+      if (!PRODUIT[l.produit]) e.push(`${t} : produit inconnu.`);
+      if (!String(l.designation || '').trim()) e.push(`${t} : désignation obligatoire.`);
+      if (String(l.designation || '').length > 200) e.push(`${t} : désignation trop longue (200 caractères au plus).`);
+      if (String(l.ville || '').length > 60) e.push(`${t} : ville trop longue (60 caractères au plus).`);
+      if (!Number.isInteger(l.qmin) || !Number.isInteger(l.qmax) || l.qmin < 0 || l.qmax < l.qmin) e.push(`${t} : quantités en litres, maximum au moins égal au minimum.`);
+      if (typeof l.ajust !== 'number' || !Number.isFinite(l.ajust) || arr(l.ajust, 3) !== l.ajust || Math.abs(l.ajust) >= 1) e.push(`${t} : majoration ou remise en euros par litre, trois décimales au plus.`);
+      if (String(l.delai || '').length > 40) e.push(`${t} : délai trop long (40 caractères au plus).`);
+    });
+  }
+
+  /* Barème HT par litre (5 décimales), le même que celui du bordereau SMDEA : TTC ÷ (1 + TVA) */
+  const basesLitre = b => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v === null || v === undefined ? null : arr(v / 1000, 5)]));
+
   /* Prix de chaque case. ttc = { gnr, gazole, fod } en € TTC par litre. */
   function calculer(config, ttc, tva = 20) {
     const b = bases(ttc, tva);
+    if (estLots(config)) {
+      const bl = basesLitre(b);
+      return {
+        type: 'lots', bases: b, bases_l: bl, sections: [],
+        lots: (config.lots || []).map(l => ({
+          id: l.id, lot: l.lot, produit: l.produit, base: l.base, designation: l.designation, ville: l.ville || '',
+          qmin: l.qmin, qmax: l.qmax, delai: l.delai || '', ajust: +l.ajust,
+          bareme_ht_l: bl[l.base], net_ht_l: bl[l.base] === null ? null : arr(bl[l.base] + +l.ajust, 5)
+        }))
+      };
+    }
     return {
       bases: b,
       sections: (config.sections || []).map(s => ({
@@ -204,11 +253,31 @@
       destinataires: ['pamartinod@nge.fr', 'lrotsaert@nge.fr']
     }
   };
+  /* Bases DIREM utilisées par une grille (bandeau du PDF, de l'e-mail et de l'Excel), dans l'ordre d'apparition */
+  const basesUtilisees = calc => [...new Set(calc.type === 'lots' ? (calc.lots || []).map(l => l.base) : (calc.sections || []).flatMap(s => s.colonnes.map(k => k.base)))];
+
+  /* Reprise des lots de l'accord-cadre SMDEA (ancien onglet « SMDEA » des chantiers TP) en grille par lots.
+     « dans la cuve située au centre de LE FOSSAT » -> désignation « … dans la cuve située au centre », ville « LE FOSSAT » :
+     la ville est la fin du lieu, en capitales, après « de », « du », « des » ou « d' ». Même règle que le SQL 43. */
+  const VILLE = /^(.*?)\s+(?:de|du|des|d')\s*([A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ' -]*)$/;
+  const NOM_SMDEA = { GO: 'gazole supérieur', GNR: 'GNR supérieur' };
+  function lotDepuisSmdea(l) {
+    const m = VILLE.exec(String(l.lieu || '').trim());
+    const lieu = m ? m[1] : String(l.lieu || '').trim(), ville = m ? m[2].trim() : '';
+    const base = l.produit === 'GNR' ? 'PGNRD' : 'PGOD';
+    return { id: 'l' + l.lot, lot: +l.lot, produit: PRODUIT_DE_BASE[base], base, designation: `Fourniture de ${NOM_SMDEA[l.produit] || 'gazole supérieur'} livré ${lieu}`,
+      ville, qmin: +l.qmin, qmax: +l.qmax, ajust: +l.ajust, delai: l.delai || '24h à 48h' };
+  }
+  const MENTIONS_SMDEA = [
+    'La majoration ou la remise est exprimée en euro et reste ferme pour toute la durée du marché, y compris les périodes de reconduction.',
+    'Les quantités annuelles sont données à titre purement indicatif. Délai de livraison plafonné à 2 jours (article 1.4 du C.C.A.P.).'
+  ];
   const COPIES_DEFAUT = ['romain.b@hympyr.fr', 'marie.c@hympyr.fr', 'andrea.d@hympyr.fr'];
   // destinataires du bouton « Envoyer un essai » (jamais le client)
   const ESSAI_A = ['quentin.d@hympyr.fr', 'andrea.d@hympyr.fr'];
 
   return {
+    TYPES, estLots, PRODUIT_DE_BASE, verifierLots, basesLitre, basesUtilisees, lotDepuisSmdea, MENTIONS_SMDEA,
     BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, FORMATS, FORMATS_DEFAUT, formats, phrasePieces, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
     arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
     ajouterJours, periode, nomFichier, nouvelId, estMail, estInterne, nettoyerListe

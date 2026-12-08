@@ -795,3 +795,50 @@ html[data-theme="dark"] .cl-carte.nouvelle{background:var(--action)}
   .cl-carte{min-height:0}
 }
 @media (max-width:640px){.cl-actions .btn{padding:0 12px;font-size:13.5px;white-space:normal;line-height:1.2;text-align:center}}
+
+/* ---------- refonte lot 3 : grilles par lots (SMDEA), choix du gabarit, archives des grilles spécifiques ---------- */
+.modal.fichiers.types{max-width:680px}
+.fichiers-cartes.deux{grid-template-columns:repeat(2,minmax(0,1fr))}
+table.tp.cl-lots td.ville{white-space:nowrap}
+table.tp.cl-lots td.ville b{color:var(--head);font-weight:600;font-size:13px;letter-spacing:.02em}
+table.tp.cl-lots td.prixp{white-space:nowrap}
+.arch-cli-bar .btn-row{flex-wrap:wrap;gap:12px}
+.arch-sem{margin-top:22px}
+.arch-sem:first-child{margin-top:0}
+.arch-sem-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 4px 10px}
+.arch-sem-h b{color:var(--head);font-size:15px;font-weight:600}
+.arch-sem-h .s{font-size:12.5px;color:var(--muted)}
+.cl-mini{flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center;overflow:hidden;font-weight:600;font-size:12.5px;color:var(--link);background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--hair)}
+.cl-mini img{max-width:32px;max-height:28px;object-fit:contain;background:#fff;border-radius:6px;padding:2px}
+@media (max-width:640px){
+  .fichiers-cartes.deux{grid-template-columns:minmax(0,1fr)}
+  .arch-cli-bar .seg{max-width:100%;overflow-x:auto}
+}
+table.tp.cl-lots th{white-space:nowrap}
+/* éditeur de lots : deux lignes par lot, colonnes identiques d'un lot à l'autre */
+.lots-ed{display:flex;flex-direction:column;gap:10px}
+.lot-ed{position:relative;display:flex;flex-direction:column;gap:10px;padding:14px 60px 14px 16px;border-radius:18px;background:color-mix(in srgb,var(--glass-2) 70%,transparent);box-shadow:inset 0 0 0 1px var(--hair)}
+.lot-l1{display:grid;grid-template-columns:64px 200px 210px minmax(0,1fr);gap:12px}
+.lot-l2{display:grid;grid-template-columns:minmax(0,1fr) 120px 120px 160px 130px 150px;gap:12px}
+.lot-f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.lot-f > span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;white-space:nowrap}
+.lot-f .in{width:100%}
+.lot-res{text-align:right}
+.lot-res b.res{display:block;height:38px;line-height:38px;font-weight:700;color:var(--head);white-space:nowrap}
+.lot-x{position:absolute;top:14px;right:14px}
+.lot-ed .money .in{padding-right:40px} .lot-ed .money em{right:10px;font-size:11.5px}
+@media (max-width:1180px){
+  .lot-l1{grid-template-columns:64px minmax(0,1fr) minmax(0,1fr)}
+  .lot-l1 > .lot-f:last-child{grid-column:1 / -1}
+  .lot-l2{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lot-res{text-align:left}
+}
+@media (max-width:640px){
+  .lot-ed{padding-right:16px;padding-top:52px}
+  .lot-l1{grid-template-columns:64px minmax(0,1fr)}
+  .lot-l1 > .lot-f:nth-child(3){grid-column:1 / -1}
+  .lot-l2{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* pendant une modification (barre Enregistrer en bas), le bouton ticket s'efface : jamais de chevauchement */
+.ticket-fab{transition:transform .35s var(--ease),opacity .3s var(--ease)}
+body:has(#v-tp .calc-bar) .ticket-fab{opacity:0;pointer-events:none;transform:translateY(16px)}
