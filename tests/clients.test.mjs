@@ -147,3 +147,26 @@ test('e-mail modifiable : balises de date, {grille} obligatoire, envoi d\'essai'
   const x = composerMessageClient(C, { ...d, client: { ...client, config: { ...client.config, mail: { corps: '<script>x</script>\n\n{grille}' } } } });
   assert.doesNotMatch(x.html, /<script>/);
 });
+
+test('GNR TP Esso Motor Plus en marron, fichiers joints au choix (PDF, Excel, CSV)', () => {
+  assert.equal(C.COULEUR_PRODUIT.gnr.fond, '#E07A12');
+  assert.equal(C.COULEUR_PRODUIT.gnr_plus.fond, '#5C3A1E');
+  assert.ok(C.PRODUIT.gnr_plus);
+  assert.deepEqual(C.formats({}), ['pdf', 'xlsx']);
+  assert.deepEqual(C.formats({ formats: ['csv', 'pdf'] }), ['pdf', 'csv']);
+  assert.equal(C.phrasePieces({ formats: ['pdf'] }), 'en pièce jointe, en PDF');
+  assert.equal(C.phrasePieces({}), 'en pièces jointes, en PDF et en fichier Excel');
+  assert.equal(C.phrasePieces({ formats: ['pdf', 'xlsx', 'csv'] }), 'en pièces jointes, en PDF, en fichier Excel et en fichier CSV');
+  const g = { nom: 'NGE', mode: 'arret', destinataires: [], copies: [], config: { ...C.MODELES.nge.config, formats: [] } };
+  assert.match(C.verifier(g).join(), /au moins un format/);
+  assert.deepEqual(C.verifier({ ...g, config: { ...g.config, formats: ['csv'] } }), []);
+  const X = createRequire(import.meta.url)('../js/cli-xlsx.js');
+  const m = { ...C.MODELES.malet, config: { ...C.MODELES.malet.config, sections: C.MODELES.malet.config.sections.map(s => ({ ...s, colonnes: s.colonnes.map(k => ({ ...k, produit: 'gnr_plus' })) })) } };
+  const csv = X.construireCsv({ client: m, calcul: C.calculer(m.config, { gnr: 1.6003 }), lundi: '2026-12-07', releve_le: '2026-12-04' });
+  assert.ok(csv.startsWith('﻿Client;Semaine;Du;Au;'));
+  assert.match(csv, /Sablières Malet;S50 2026;07\/12\/2026;11\/12\/2026;Chantiers BAB;.*;< 500 L;GNR;PGNRD;1333,58;1393,58;/);
+  assert.equal(X.nomFichierCsv(m, '2026-12-07'), 'tarifs_malet_S50_2026.csv');
+  const e = composerMessageClient(C, { client: { ...m, config: { ...m.config, formats: ['pdf', 'csv'] } }, calcul: C.calculer(m.config, { gnr: 1.6003 }), lundi: '2026-12-07', cible: 'client' });
+  assert.match(e.html, /Vous trouverez la grille en pièces jointes, en PDF et en fichier CSV\./);
+  assert.match(e.html, /background:#5C3A1E/);
+});

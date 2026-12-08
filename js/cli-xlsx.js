@@ -25,7 +25,7 @@
   const NOMS = { PGNRD: 'GNR', PGOD: 'gazole routier', PFODD: 'fioul domestique' };
 
   /* styles (index de cellXfs) */
-  const X = { titre: 1, section: 2, entete: 3, palier: 4, gnr: 5, fod: 6, gazole: 7, note: 8, bareme: 9, demande: 10, gras: 11, sous: 12 };
+  const X = { titre: 1, section: 2, entete: 3, palier: 4, gnr: 5, fod: 6, gazole: 7, note: 8, bareme: 9, demande: 10, gras: 11, sous: 12, gnr_plus: 13 };
   const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/><numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;€ HT / m³&quot;"/></numFmts>
@@ -38,7 +38,7 @@
 <font><i/><sz val="9"/><color rgb="FF5B636A"/><name val="Calibri"/><family val="2"/></font>
 <font><sz val="10"/><color rgb="FF1F704F"/><name val="Calibri"/><family val="2"/></font>
 </fonts>
-<fills count="7">
+<fills count="8">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FF073D27"/><bgColor indexed="64"/></patternFill></fill>
@@ -46,11 +46,12 @@
 <fill><patternFill patternType="solid"><fgColor rgb="FFFBE3CC"/><bgColor indexed="64"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FFF6D4D4"/><bgColor indexed="64"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FFFBF0C8"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFE9DCCF"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>
 <border><left/><right/><top/><bottom style="thin"><color rgb="FFDEDCD5"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="13">
+<cellXfs count="14">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
@@ -64,6 +65,7 @@
 <xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
 <xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="6" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="164" fontId="4" fillId="7" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -194,6 +196,22 @@ ${logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="applicatio
   }
 
   const nomFichierXlsx = (g, lundi) => CLI().nomFichier(g, lundi).replace(/\.pdf$/, '.xlsx');
+  const nomFichierCsv = (g, lundi) => CLI().nomFichier(g, lundi).replace(/\.pdf$/, '.csv');
 
-  return { construire, nomFichierXlsx };
+  /** CSV « à plat » pour import (Excel FR, ERP) : point-virgule, virgule décimale, UTF-8 avec BOM, une ligne par prix. -> string */
+  function construireCsv(d) {
+    const C = CLI(), { semaine, annee } = C.semaineIso(d.lundi), P = C.periode(d.lundi);
+    const champ = v => { const t = String(v ?? ''); return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const nombre = v => v === null || v === undefined ? '' : C.arr(+v, 2).toFixed(2).replace('.', ',');
+    const lignes = [['Client', 'Semaine', 'Du', 'Au', 'Section', 'Livraison', 'Quantité livrée', 'Produit', 'Base', 'Base DIREM HT (€/m³)', 'Prix HT (€/m³)', 'Remarque']];
+    d.calcul.sections.forEach(s => s.lignes.forEach(l => s.colonnes.forEach(k => {
+      const v = l.prix[k.id];
+      lignes.push([d.client.nom, `S${String(semaine).padStart(2, '0')} ${annee}`, C.dateFr(P.debut), C.dateFr(P.fin), s.titre, s.sous_titre || '', l.palier, k.libelle, k.base,
+        nombre(d.calcul.bases[k.base]), nombre(v), v === null || v === undefined ? 'Sur demande' : '']);
+    })));
+    C.mentions(d.client.config).forEach(m => lignes.push([d.client.nom, '', '', '', 'Conditions', '', '', '', '', '', '', m]));
+    return '\uFEFF' + lignes.map(l => l.map(champ).join(';')).join('\r\n') + '\r\n';
+  }
+
+  return { construire, nomFichierXlsx, construireCsv, nomFichierCsv };
 });

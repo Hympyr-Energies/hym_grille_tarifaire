@@ -129,12 +129,15 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
       variation: C.variationGnr(b.ttc, ttcPrec), essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
     sujet = m.sujet;
     // deux pièces jointes : le PDF (au gabarit Hympyr Energies) et le même tableau en Excel
-    const pdf = await fabriquerPdf(cl, b, calcul, basesPrec);
-    const xlsx = enBase64(XLSX.construire({ zipSync, strToU8 }, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le }));
-    erreur = await envoyerMail(m.sujet, m.html, e.a, e.cc, [
-      { nom: C.nomFichier(cl, b.lundi), type: "application/pdf", base64: pdf },
-      { nom: XLSX.nomFichierXlsx(cl, b.lundi), type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: xlsx },
-    ]);
+    // fichiers joints selon la grille (config.formats : PDF, Excel, CSV ; PDF + Excel par défaut)
+    const d = { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le };
+    const pieces: PieceJointe[] = [];
+    for (const f of C.formats(cl.config) as string[]) {
+      if (f === "pdf") pieces.push({ nom: C.nomFichier(cl, b.lundi), type: "application/pdf", base64: await fabriquerPdf(cl, b, calcul, basesPrec) });
+      if (f === "xlsx") pieces.push({ nom: XLSX.nomFichierXlsx(cl, b.lundi), type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: enBase64(XLSX.construire({ zipSync, strToU8 }, d)) });
+      if (f === "csv") pieces.push({ nom: XLSX.nomFichierCsv(cl, b.lundi), type: "text/csv", base64: enBase64(strToU8(XLSX.construireCsv(d))) });
+    }
+    erreur = await envoyerMail(m.sujet, m.html, e.a, e.cc, pieces);
   } catch (x) {
     erreur = "Erreur pendant la préparation : " + String((x as Error).message ?? x).slice(0, 200);
   }

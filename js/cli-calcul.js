@@ -7,7 +7,7 @@
 
    Une grille client = des sections (ex. « Chantiers BAB », « Dépotage cuve »), chacune avec :
      - des colonnes produit (ex. GNR, GNR additivé), chacune avec sa base de calcul (PGNRD, PGOD, PFODD) et son produit
-       (couleur du prix : GNR orange, FOD rouge, gazole jaune) ;
+       (couleur du prix : GNR TP orange, GNR TP Esso Motor Plus marron foncé, FOD rouge, gazole jaune) ;
      - des paliers de quantité (lignes) ; chaque case = ajout en € HT par m³ sur la base de sa colonne.
    Prix en € HT par m³ = base HT en € par m³ + ajout (arrondi au centime). Une case vide = « sur demande ».
    Base HT = barème DIREM TTC ÷ (1 + TVA), 5 décimales par litre, × 1 000 (même règle que la grille chantiers).
@@ -26,9 +26,9 @@
     { k: 'PFODD', bareme: 'fod', nom: 'Barème fioul domestique' }
   ];
   const BASE = Object.fromEntries(BASES.map(b => [b.k, b]));
-  const PRODUITS = [{ k: 'gnr', nom: 'GNR' }, { k: 'fod', nom: 'FOD' }, { k: 'gazole', nom: 'Gazole' }];
+  const PRODUITS = [{ k: 'gnr', nom: 'GNR TP' }, { k: 'gnr_plus', nom: 'GNR TP Esso Motor Plus' }, { k: 'fod', nom: 'FOD' }, { k: 'gazole', nom: 'Gazole' }];
   const PRODUIT = Object.fromEntries(PRODUITS.map(p => [p.k, p]));
-  const COULEUR_PRODUIT = { gnr: { fond: '#E07A12', texte: '#1C1206' }, fod: { fond: '#C62828', texte: '#FFFFFF' }, gazole: { fond: '#E3B505', texte: '#1C1806' } };
+  const COULEUR_PRODUIT = { gnr: { fond: '#E07A12', texte: '#1C1206' }, gnr_plus: { fond: '#5C3A1E', texte: '#FFFFFF' }, fod: { fond: '#C62828', texte: '#FFFFFF' }, gazole: { fond: '#E3B505', texte: '#1C1806' } };
   const MODES = [
     { k: 'arret', nom: 'Suspendu', aide: 'Aucun envoi automatique (mode par défaut).' },
     { k: 'auto', nom: 'Automatique', aide: 'Après chaque barème, l\'e-mail part au client, avec les collaborateurs en copie cachée (Cci).' }
@@ -37,6 +37,15 @@
      est bloqué et l'équipe reçoit l'e-mail pour vérification (envoi au client ensuite depuis l'outil). */
   const VARIATION_MAX = 0.08;
   const ADBLUE_MAX = 5; // € HT par litre, au-delà = erreur de saisie
+  // fichiers joints à l'e-mail (config.formats) ; vide ou absent = PDF + Excel
+  const FORMATS = [{ k: 'pdf', nom: 'PDF', phrase: 'en PDF' }, { k: 'xlsx', nom: 'Excel', phrase: 'en fichier Excel' }, { k: 'csv', nom: 'CSV', phrase: 'en fichier CSV' }];
+  const FORMATS_DEFAUT = ['pdf', 'xlsx'];
+  const formats = config => { const f = Array.isArray(config && config.formats) ? FORMATS.map(x => x.k).filter(k => config.formats.includes(k)) : []; return f.length ? f : [...FORMATS_DEFAUT]; };
+  /** « en pièce jointe, en PDF » / « en pièces jointes, en PDF et en fichier Excel » */
+  const phrasePieces = config => {
+    const l = formats(config).map(k => FORMATS.find(x => x.k === k).phrase);
+    return `en pièce${l.length > 1 ? 's jointes' : ' jointe'}, ${l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1] : l[0]}`;
+  };
   const LIMITES = { sections: 6, colonnes: 4, lignes: 12, mentions: 8, destinataires: 10, copies: 10 };
 
   const arr = (x, d = 2) => { const p = 10 ** d; return Math.round((x + Math.sign(x) * Number.EPSILON * p) * p) / p; };
@@ -93,6 +102,8 @@
     if (ad !== null && ad !== undefined && ad !== '' && (!Number.isFinite(+ad) || +ad < 0 || +ad > ADBLUE_MAX)) e.push(`Prix AdBlue invalide (entre 0 et ${ADBLUE_MAX} € HT par litre).`);
     if (g.mode === 'auto' && !d.length) e.push('Mode automatique : au moins un destinataire client.');
     if (g.mode && !MODES.some(m => m.k === g.mode)) e.push('Mode d\'envoi inconnu.');
+    if (Array.isArray(c.formats) && c.formats.length && !c.formats.every(k => FORMATS.some(x => x.k === k))) e.push('Format de fichier inconnu.');
+    if (Array.isArray(c.formats) && !c.formats.length) e.push('Choisissez au moins un format de fichier (PDF, Excel ou CSV).');
     return e;
   }
 
@@ -198,7 +209,7 @@
   const ESSAI_A = ['quentin.d@hympyr.fr', 'andrea.d@hympyr.fr'];
 
   return {
-    BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
+    BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, FORMATS, FORMATS_DEFAUT, formats, phrasePieces, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
     arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
     ajouterJours, periode, nomFichier, nouvelId, estMail, estInterne, nettoyerListe
   };
