@@ -21,14 +21,17 @@
 
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
-  const col = i => String.fromCharCode(65 + i); // 5 colonnes au plus (palier + 4 produits)
+  const col = i => String.fromCharCode(65 + i); // 9 colonnes au plus (grille par lots)
   const NOMS = { PGNRD: 'GNR', PGOD: 'gazole routier', PFODD: 'fioul domestique' };
 
   /* styles (index de cellXfs) */
-  const X = { titre: 1, section: 2, entete: 3, palier: 4, gnr: 5, fod: 6, gazole: 7, note: 8, bareme: 9, demande: 10, gras: 11, sous: 12, gnr_plus: 13 };
+  const X = { titre: 1, section: 2, entete: 3, palier: 4, gnr: 5, fod: 6, gazole: 7, note: 8, bareme: 9, demande: 10, gras: 11, sous: 12, gnr_plus: 13,
+    // grilles par lots : prix au litre, 5 décimales
+    bareme_l: 14, l_gnr: 15, l_fod: 16, l_gazole: 17, l_gnr_plus: 18, ajust: 19, nombre: 20 };
   const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/><numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;€ HT / m³&quot;"/></numFmts>
+<numFmts count="6"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/><numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;€ HT / m³&quot;"/>
+<numFmt numFmtId="166" formatCode="0.00000\\ &quot;€ HT / l&quot;"/><numFmt numFmtId="167" formatCode="0.00000\\ &quot;€&quot;"/><numFmt numFmtId="168" formatCode="+0.000\\ &quot;€&quot;;\\-0.000\\ &quot;€&quot;;0.000\\ &quot;€&quot;"/><numFmt numFmtId="169" formatCode="#,##0"/></numFmts>
 <fonts count="7">
 <font><sz val="11"/><color rgb="FF1D2226"/><name val="Calibri"/><family val="2"/></font>
 <font><b/><sz val="16"/><color rgb="FF073D27"/><name val="Calibri"/><family val="2"/></font>
@@ -51,7 +54,7 @@
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>
 <border><left/><right/><top/><bottom style="thin"><color rgb="FFDEDCD5"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="14">
+<cellXfs count="21">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
@@ -66,6 +69,13 @@
 <xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="6" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="164" fontId="4" fillId="7" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="166" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>
+<xf numFmtId="167" fontId="4" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="167" fontId="4" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="167" fontId="4" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="167" fontId="4" fillId="7" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="168" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>
+<xf numFmtId="169" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -75,7 +85,9 @@
     const { semaine, annee } = C.semaineIso(d.lundi);
     const P = C.periode(d.lundi);
     const cfg = d.client.config || {};
-    const nbCol = 1 + Math.max(1, ...d.calcul.sections.map(s => s.colonnes.length));
+    const lots = d.calcul.type === 'lots';
+    // par lots : Lot, Désignation, Ville, Qté min., Qté max., Barème HT/l, Majoration ou remise, Prix net HT/l, Délai
+    const nbCol = lots ? 9 : 1 + Math.max(1, ...d.calcul.sections.map(s => s.colonnes.length));
     const lignes = []; // [{ cellules: [{ v, s, n }], h }]
     const fusions = [];
     const ajoute = (cellules, h) => { lignes.push({ cellules, h }); return lignes.length; };
@@ -87,15 +99,24 @@
     ajoute([texte(`Hympyr Energies · offre réservée à ${d.client.nom}`, X.sous)]);
     ajoute([texte(`Tarifs valables semaine ${semaine} ${annee} : du lundi ${C.dateFr(P.debut)} au vendredi ${C.dateFr(P.fin)}`, X.gras)]);
     ajoute([]);
-    const utilisees = [...new Set(d.calcul.sections.flatMap(s => s.colonnes.map(k => k.base)))];
+    const utilisees = C.basesUtilisees(d.calcul), dec = lots ? 5 : 2;
+    const enUnite = v => v === null || v === undefined ? null : lots ? C.arr(v / 1000, 5) : v;
     utilisees.forEach(b => {
-      const v = d.calcul.bases[b], avant = d.bases_prec ? d.bases_prec[b] : null;
-      const ecart = v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, 2) : null;
-      ajoute([texte(`Barème DIREM ${NOMS[b]} HT (${b})`, X.palier), v === null ? texte('—', X.note) : nombre(v, X.bareme),
-        ecart === null ? texte('', 0) : texte(ecart === 0 ? 'inchangé' : `${C.signe(ecart, 2)} € vs semaine précédente`, X.note)]);
+      const v = enUnite(d.calcul.bases[b]), avant = d.bases_prec ? enUnite(d.bases_prec[b]) : null;
+      const ecart = v !== null && avant !== null && avant !== undefined ? C.arr(v - avant, dec) : null;
+      ajoute([texte(`Barème DIREM ${NOMS[b]} HT (${b})`, X.palier), v === null ? texte('—', X.note) : nombre(v, lots ? X.bareme_l : X.bareme),
+        ecart === null ? texte('', 0) : texte(ecart === 0 ? 'inchangé' : `${C.signe(ecart, dec)} € vs semaine précédente`, X.note)]);
     });
     ajoute([texte(`Barème publié par le ministère le lundi ${C.dateFr(d.lundi)}${d.releve_le ? ` (prix moyens du vendredi ${C.dateFr(d.releve_le)})` : ''}.`, X.note)]);
-    ajoute([texte('Prix en euros hors taxes par m³ (1 000 litres), livrés.', X.note)]);
+    ajoute([texte(lots ? 'Prix en euros hors taxes par litre, livrés : prix net = barème DIREM HT de la semaine + majoration ou remise.' : 'Prix en euros hors taxes par m³ (1 000 litres), livrés.', X.note)]);
+
+    if (lots) {
+      ajoute([]);
+      ajoute(['Lot', 'Désignation', 'Ville', 'Qté min. annuelle (L)', 'Qté max. annuelle (L)', 'Barème DIREM HT / l', 'Majoration ou remise', 'Prix net HT / l', 'Délai'].map(t => texte(t, X.entete)), 20);
+      d.calcul.lots.forEach(l => ajoute([texte(`Lot n° ${l.lot}`, X.palier), texte(l.designation, 0), texte(l.ville, X.gras), nombre(l.qmin, X.nombre), nombre(l.qmax, X.nombre),
+        l.bareme_ht_l === null ? texte('—', X.demande) : nombre(l.bareme_ht_l, X.bareme_l), nombre(l.ajust, X.ajust),
+        l.net_ht_l === null ? texte('—', X.demande) : nombre(l.net_ht_l, X['l_' + l.produit] || X.l_gnr), texte(l.delai, 0)]));
+    }
 
     d.calcul.sections.forEach(s => {
       ajoute([]);
@@ -123,7 +144,8 @@
       }).join('');
       return `<row r="${r}"${l.h ? ` ht="${l.h}" customHeight="1"` : ''}>${cs}</row>`;
     }).join('');
-    const largeurs = Array.from({ length: Math.max(nbCol, 3) }, (_, j) => `<col min="${j + 1}" max="${j + 1}" width="${j === 0 ? 34 : 24}" customWidth="1"/>`).join('');
+    const LARG_LOTS = [34, 62, 24, 14, 14, 20, 16, 18, 14];
+    const largeurs = Array.from({ length: Math.max(nbCol, 3) }, (_, j) => `<col min="${j + 1}" max="${j + 1}" width="${lots ? LARG_LOTS[j] : j === 0 ? 34 : 24}" customWidth="1"/>`).join('');
     const logo = d.client.logo && /^data:image\/png;base64,/.test(d.client.logo.data || '') ? d.client.logo : null;
 
     const feuille = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -203,6 +225,14 @@ ${logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="applicatio
     const C = CLI(), { semaine, annee } = C.semaineIso(d.lundi), P = C.periode(d.lundi);
     const champ = v => { const t = String(v ?? ''); return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const nombre = v => v === null || v === undefined ? '' : C.arr(+v, 2).toFixed(2).replace('.', ',');
+    if (d.calcul.type === 'lots') {
+      const n5 = v => v === null || v === undefined ? '' : C.arr(+v, 5).toFixed(5).replace('.', ',');
+      const L = [['Client', 'Semaine', 'Du', 'Au', 'Lot', 'Désignation', 'Ville', 'Qté min. annuelle (L)', 'Qté max. annuelle (L)', 'Produit', 'Base', 'Barème DIREM HT (€/l)', 'Majoration ou remise (€/l)', 'Prix net HT (€/l)', 'Délai', 'Remarque']];
+      d.calcul.lots.forEach(l => L.push([d.client.nom, `S${String(semaine).padStart(2, '0')} ${annee}`, C.dateFr(P.debut), C.dateFr(P.fin), l.lot, l.designation, l.ville,
+        l.qmin, l.qmax, (C.PRODUIT[l.produit] || {}).nom || l.produit, l.base, n5(l.bareme_ht_l), C.arr(+l.ajust, 3).toFixed(3).replace('.', ','), n5(l.net_ht_l), l.delai, '']));
+      C.mentions(d.client.config).forEach(m => L.push([d.client.nom, '', '', '', 'Conditions', '', '', '', '', '', '', '', '', '', '', m]));
+      return '\uFEFF' + L.map(l => l.map(champ).join(';')).join('\r\n') + '\r\n';
+    }
     const lignes = [['Client', 'Semaine', 'Du', 'Au', 'Section', 'Livraison', 'Quantité livrée', 'Produit', 'Base', 'Base DIREM HT (€/m³)', 'Prix HT (€/m³)', 'Remarque']];
     d.calcul.sections.forEach(s => s.lignes.forEach(l => s.colonnes.forEach(k => {
       const v = l.prix[k.id];

@@ -25,11 +25,11 @@ I.cal = '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10
 const ROUTES = {
   'grilles/produits': { vue: 'grille', groupe: 'grilles', nom: 'Produits', long: 'Grille tarifaire · Produits', mots: 'grille fioul gnr fod prfod prgnr en vigueur particuliers agricole' },
   'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', nom: 'PRO · Générale', long: 'Grilles PRO · Grille générale', mots: 'chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
-  'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'PRO · Spécifiques', long: 'Grilles PRO · Grilles spécifiques', mots: 'clients malet nge offre envoi automatique hebdomadaire' },
-  'grilles/smdea': { vue: 'tp', tp: 'smdea', groupe: 'grilles', nom: 'PRO · SMDEA', long: 'Grilles PRO · SMDEA', mots: 'smdea lots bordereau litre' },
+  'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'PRO · Spécifiques', long: 'Grilles PRO · Grilles spécifiques', mots: 'clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
   'tableau-de-bord': { vue: 'donnees', groupe: 'tdb', nom: 'Tableau de bord', long: 'Tableau de bord', mots: 'donnees courbe evolution prix graphique variations' },
   'archives/produits': { vue: 'archives', groupe: 'archives', nom: 'Grilles produits', long: 'Archives · Grilles produits', mots: 'anciennes grilles date historique prix' },
   'archives/pro-generale': { vue: 'tp', tp: 'semaines', groupe: 'archives', nom: 'Grilles PRO · Générale', long: 'Archives · Grilles PRO générales', mots: 'semaines chantiers anciennes' },
+  'archives/pro-specifiques': { vue: 'tp', tp: 'archives-cli', groupe: 'archives', nom: 'Grilles PRO · Spécifiques', long: 'Archives · Grilles PRO spécifiques', mots: 'clients envois anciennes semaines smdea malet nge hebdo journaliere' },
   'historique': { vue: 'historique', groupe: 'historique', nom: 'Historique', long: 'Historique des actions', mots: 'journal qui quoi quand modifications acces', admin: true }
 };
 const GROUPES = [
@@ -38,9 +38,10 @@ const GROUPES = [
   { k: 'archives', nom: 'Archives', ic: 'archive', route: 'archives/produits' },
   { k: 'historique', nom: 'Historique', ic: 'clock', route: 'historique', admin: true }
 ];
-const ROUTE_TP = { chantiers: 'grilles/pro-generale', clients: 'grilles/pro-specifiques', smdea: 'grilles/smdea', semaines: 'archives/pro-generale' };
+const ROUTE_TP = { chantiers: 'grilles/pro-generale', clients: 'grilles/pro-specifiques', semaines: 'archives/pro-generale', 'archives-cli': 'archives/pro-specifiques' };
 // anciennes adresses (#grille, #tp…) : les favoris et liens déjà partagés continuent de fonctionner
-const ANCIENNES = { grille: 'grilles/produits', donnees: 'tableau-de-bord', archives: 'archives/produits', calcul: 'grilles/produits', historique: 'historique' };
+// « grilles/smdea » : SMDEA est devenue une grille spécifique par lots (lot 3)
+const ANCIENNES = { grille: 'grilles/produits', donnees: 'tableau-de-bord', archives: 'archives/produits', calcul: 'grilles/produits', historique: 'historique', 'grilles/smdea': 'grilles/pro-specifiques' };
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const groupesVisibles = () => GROUPES.filter(g => !g.admin || S.admin);

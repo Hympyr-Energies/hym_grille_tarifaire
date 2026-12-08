@@ -1,5 +1,5 @@
 /* =====================================================================
-   Grille tarifaire · onglet « Chantiers TP » (grille chantiers + SMDEA)
+   Grille tarifaire · grilles PRO (grille générale des chantiers, archives) ; SMDEA est une grille spécifique par lots
    Chargé après app.js : utilise ses outils communs ($, esc, ic, seg, toast, sb, S, transitions, fenêtres).
    - Une grille par semaine, calculée à partir du barème DIREM (prix moyens hebdomadaires du ministère).
    - Le barème est récupéré automatiquement par la fonction Edge gt-direm ; saisie manuelle si elle échoue.
@@ -15,7 +15,8 @@ I.link = '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><
 
 const ST = {
   params: null, grilles: [], absent: false,
-  vue: ['chantiers', 'clients', 'smdea', 'semaines'].includes(store.get('gt-tp-vue', 'chantiers')) ? store.get('gt-tp-vue', 'chantiers') : 'chantiers',
+  // « smdea » (ancien onglet) : SMDEA est désormais une grille spécifique par lots (refonte, lot 3)
+  vue: (v => v === 'smdea' ? 'clients' : ['chantiers', 'clients', 'semaines', 'archives-cli'].includes(v) ? v : 'chantiers')(store.get('gt-tp-vue', 'chantiers')),
   // unité de prix propre à chaque vue : € / m³ pour les chantiers, € / litre pour SMDEA (comme le bordereau)
   uCh: store.get('gt-tp-unite-ch', 'm3') === 'l' ? 'l' : 'm3', uSm: store.get('gt-tp-unite-sm', 'l') === 'm3' ? 'm3' : 'l',
   selId: null, edit: null, saisie: null, direm: null, diremEtat: null
@@ -85,9 +86,10 @@ async function transitionTP() {
 }
 
 /* ---------- consultation ---------- */
-const LIBELLE_VUE = { chantiers: 'Grille PRO générale', clients: 'Grilles PRO spécifiques', smdea: 'Grille PRO · SMDEA' };
+const LIBELLE_VUE = { chantiers: 'Grille PRO générale', clients: 'Grilles PRO spécifiques' };
 function renderConsultation(box) {
   if (ST.vue === 'semaines') return renderArchivesPro(box);
+  if (ST.vue === 'archives-cli') return renderArchivesCli(box);
   const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante(), lv = LIBELLE_VUE[ST.vue] || 'Grilles PRO';
   const modif = g && g.modifie_le ? ` Modifiée le ${dateHeure(g.modifie_le).j} par ${esc(g.modifie_par_email || '')}.` : '';
   const src = g ? (g.source === 'auto' ? 'récupéré automatiquement auprès du ministère' : 'saisi à la main') : '';
@@ -99,14 +101,14 @@ function renderConsultation(box) {
           : S.admin ? 'Enregistrez la première semaine : le barème DIREM est récupéré automatiquement, et toute la grille se calcule.' : 'La grille apparaîtra ici dès qu\'un administrateur aura enregistré la première semaine.'}</p>
         ${g && !cour ? `<div class="btn-row" style="margin-top:14px"><button class="btn ghost sm mag" data-tp="courante">${ic('undo')}Revenir à la semaine en cours</button></div>` : ''}</div>
       <div class="btn-row">
-        ${g ? `<button class="btn ghost mag" data-tp="pdf" data-id="${g.id}" ${ST.vue === 'clients' ? 'hidden' : ''}>${ic('down')}${ST.vue === 'smdea' ? 'PDF SMDEA' : 'PDF chantiers'}</button>` : ''}
+        ${g ? `<button class="btn ghost mag" data-tp="pdf" data-id="${g.id}" ${ST.vue === 'clients' ? 'hidden' : ''}>${ic('down')}PDF chantiers</button>` : ''}
         ${S.admin && g ? `<button class="btn ghost mag" data-tp="modifier" data-id="${g.id}">${ic('edit')}Modifier</button>` : ''}
         ${S.admin ? `<button class="btn mag" data-tp="nouvelle">${ic('plus')}Nouvelle semaine</button>` : ''}</div>
     </div>
     ${g ? `<div class="stats tp-stats" data-st>${TP.BAREMES.map(b => tuileBareme(b, g, p)).join('')}</div>` : ''}
     <div class="tp-bar" data-st ${ST.vue === 'clients' ? 'hidden' : ''}>
       <div class="btn-row"><div class="seg glass glide" id="tpUnite" aria-label="Unité de prix" ${ST.vue === 'semaines' || ST.vue === 'clients' ? 'hidden' : ''}></div>
-        ${S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients' ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}${ST.vue === 'smdea' ? 'Modifier les lots' : 'Modifier les chantiers'}</button>` : ''}</div>
+        ${S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients' ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}Modifier les chantiers</button>` : ''}</div>
     </div>
     <div id="tpCorps">${corpsVue(g, p)}</div>`;
   seg($('#tpUnite'), [['m3', '€ / m³'], ['l', '€ / litre']], ST.unite, k => { ST.unite = k; majCorps(); });
@@ -127,8 +129,8 @@ function tuileBareme(b, g, p) {
 }
 function corpsVue(g, p) {
   if (ST.vue === 'clients') return panneauClients(g, p);
-  if (ST.vue === 'smdea') return panneauSmdea(g);
   if (ST.vue === 'semaines') return panneauSemaines();
+  if (ST.vue === 'archives-cli') return panneauArchivesCli();
   return panneauChantiers(g, p);
 }
 
@@ -196,7 +198,7 @@ function panneauSmdea(g) {
 
 /* ---------- semaines enregistrées ---------- */
 function panneauSemaines() {
-  if (!ST.grilles.length) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Aucune semaine enregistrée</h3><p>Chaque semaine enregistrée apparaîtra ici, avec ses PDF chantiers et SMDEA.</p></div>`;
+  if (!ST.grilles.length) return `<div class="panel glass empty"><span class="ic">${ic('archive')}</span><h3>Aucune semaine enregistrée</h3><p>Chaque semaine enregistrée apparaîtra ici, avec son PDF chantiers.</p></div>`;
   const sel = tpSel();
   return `<div class="panel glass"><div class="list">${ST.grilles.map(g => `<div class="tile row ${g === sel ? 'current' : ''}">
     <div class="nom"><div><b>Semaine ${g.semaine} · ${g.annee}</b><span class="s">Barème du lundi ${TP.dateFr(g.lundi)}${g === tpCourante() ? ' · en cours' : ''}</span></div></div>
@@ -306,7 +308,7 @@ function renderSaisie(box) {
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${g ? 'Modifier une semaine' : 'Nouvelle semaine'}</span>
         <h1 style="margin-top:8px">${g ? `Semaine ${g.semaine} · ${g.annee}` : 'Barème DIREM de la semaine'}</h1>
-        <p>${g ? 'Corrigez le barème ou les prix saisis. La grille est recalculée et la modification est consignée dans l\'historique.' : 'Le barème est lu automatiquement sur le site du ministère. Vérifiez-le, complétez les prix saisis à la main, puis enregistrez : toute la grille chantiers et le tableau SMDEA se calculent.'}</p></div>
+        <p>${g ? 'Corrigez le barème ou les prix saisis. La grille est recalculée et la modification est consignée dans l\'historique.' : 'Le barème est lu automatiquement sur le site du ministère. Vérifiez-le, complétez les prix saisis à la main, puis enregistrez : la grille chantiers et les grilles spécifiques se calculent.'}</p></div>
       <div class="btn-row"><button class="btn ghost mag" data-tp="annuler">Annuler</button><button class="btn lg mag" id="tpSave" disabled>${ic('check')}${g ? 'Enregistrer les modifications' : 'Enregistrer la semaine'}</button></div>
     </div>
     <div id="tpDirem" class="tp-direm tile" data-st></div>
@@ -383,7 +385,7 @@ async function enregistrerSemaine() {
   trierTP();
   ST.selId = g.id; ST.saisie = null; ST.vue = ST.vue === 'semaines' ? 'chantiers' : ST.vue;
   await transitionTP();
-  toast(s.id ? `Semaine ${g.semaine} modifiée` : `Semaine ${g.semaine} enregistrée : grille chantiers et SMDEA calculées`);
+  toast(s.id ? `Semaine ${g.semaine} modifiée` : `Semaine ${g.semaine} enregistrée : grille chantiers et grilles spécifiques calculées`);
   chargerJournal();
 }
 
@@ -407,7 +409,8 @@ function normaliser(ed) {
   return { chantiers, smdea, pbs };
 }
 function renderEdition(box) {
-  const ed = ST.edit, chantiers = ST.vue !== 'smdea';
+  // les lots SMDEA se modifient désormais dans sa grille spécifique (Grilles PRO › Spécifiques › SMDEA)
+  const ed = ST.edit, chantiers = true;
   box.innerHTML = `
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${chantiers ? 'Modifier les chantiers' : 'Modifier les lots SMDEA'}</span>
@@ -415,16 +418,10 @@ function renderEdition(box) {
         <p>${chantiers ? 'Ajoutez, renommez ou supprimez un chantier, ses paliers, et choisissez pour chaque ligne son produit (couleur du prix), sa base (barème GNR, gazole, fioul, ou prix saisi chaque semaine) et le montant ajouté en euros par m³ (négatif pour une remise).'
           : 'Majoration ou remise en euros par litre HT, fixe pour la durée du marché. Le prix net suit le barème DIREM de chaque semaine.'}
           Les semaines déjà enregistrées ne changent pas.</p></div>
-      <div class="seg glass glide" id="tpEdVue" aria-label="Que modifier"></div>
     </div>
     <div id="tpEdCorps">${chantiers ? editeurChantiers(ed) : editeurSmdea(ed)}</div>
     <div class="calc-bar glass" id="tpEdBar"><span id="tpEdTxt"></span>
       <div class="btn-row"><button class="btn ghost sm mag" data-tp="ed-annuler">Annuler</button><button class="btn sm mag" id="tpEdSave">Enregistrer</button></div></div>`;
-  seg($('#tpEdVue'), [['chantiers', 'Chantiers'], ['smdea', 'Lots SMDEA']], chantiers ? 'chantiers' : 'smdea', async k => {
-    ST.vue = k; store.set('gt-tp-vue', k);
-    const c = $('#tpEdCorps'); await animOut(c, -4, 140); c.getAnimations().forEach(a => a.cancel());
-    renderEdition(box); stagger(box);
-  });
   $('#tpEdSave').onclick = enregistrerEdition;
   majEdition();
 }
@@ -583,8 +580,7 @@ document.addEventListener('click', async e => {
     case 'pdf': case 'pdf-ch': if (!g) break;
       b.disabled = true;
       try {
-        const smdea = b.dataset.tp === 'pdf' && ST.vue === 'smdea';
-        const pdf = smdea ? await GT_TP_PDF.smdea(g, ST.unite) : await GT_TP_PDF.chantiers(g, tpPrec(g), ST.unite);
+        const pdf = await GT_TP_PDF.chantiers(g, tpPrec(g), ST.unite);
         GT_PDF.telecharger(pdf);
       } catch (err) { console.error(err); toast('PDF impossible à créer : vérifiez votre connexion internet puis réessayez', 'alert'); }
       b.disabled = false; break;
