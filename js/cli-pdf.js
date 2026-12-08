@@ -163,10 +163,14 @@
       font('semibold', 6.2, K.action); doc.text('QUANTITÉ LIVRÉE', x + 5, yh + 5.6, { charSpace: .3 });
       cols.forEach((k, j) => {
         const cx = x + cPal + j * cwk + cwk / 2;
-        font('bold', 7, TEXTE_ETIQUETTE[k.produit] || K.deep);
-        const lib = txt(k.libelle).toUpperCase(), lw2 = doc.getTextWidth(lib) + 6;
+        // Pastille ajustée au nom : la largeur compte l'espacement des lettres (getTextWidth l'ignore),
+        // et la police se réduit si le nom dépasse la colonne.
+        const lib = txt(k.libelle).toUpperCase(), cs = .2, larg = () => doc.getTextWidth(lib) + cs * Math.max(0, lib.length - 1);
+        let tl = 7; font('bold', tl, TEXTE_ETIQUETTE[k.produit] || K.deep);
+        while (larg() + 6 > cwk - 2 && tl > 5) { tl -= .2; font('bold', tl, TEXTE_ETIQUETTE[k.produit] || K.deep); }
+        const tw = larg(), lw2 = tw + 6;
         fill(teinte(C.COULEUR_PRODUIT[k.produit].fond, .2)); doc.roundedRect(cx - lw2 / 2, yh + 2.2, lw2, 4.6, 2.3, 2.3, 'F');
-        doc.text(lib, cx, yh + 5.4, { align: 'center', charSpace: .2 });
+        doc.text(lib, cx - tw / 2, yh + 5.4, { charSpace: cs });
       });
       // paliers
       s.lignes.forEach((l, i) => {

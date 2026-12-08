@@ -163,7 +163,7 @@
     if (!k) return;
     const lib = TP.PRODUIT[k].nom.toUpperCase();
     font('bold', 6.4, TEXTE_ETIQUETTE[k]);
-    const w = doc.getTextWidth(lib) + 5, h = Math.min(4.2, rh - 1.6), py = y + (rh - h) / 2;
+    const w = doc.getTextWidth(lib) + .2 * Math.max(0, lib.length - 1) + 5, h = Math.min(4.2, rh - 1.6), py = y + (rh - h) / 2;
     fill(teinte(TP.COULEUR_PRODUIT[k].fond, .2)); doc.roundedRect(x, py, w, h, h / 2, h / 2, 'F');
     doc.text(lib, x + 2.5, py + h / 2 + .8, { charSpace: .2 });
   }
