@@ -87,3 +87,10 @@ test('modèle d\'e-mail : celui de la fréquence, tant qu\'il n\'est pas personn
   assert.equal(MAIL.modele(malet.config).objet, MAIL.MODELE_JOUR.objet);
   assert.deepEqual(MAIL.verifier({ objet: MAIL.MODELE_JOUR.objet, corps: MAIL.MODELE_JOUR.corps }), []);
 });
+
+test('journalière : GNR et gazole saisis chaque matin, garde-fou 8 % sur les deux', () => {
+  assert.deepEqual(C.BASES_JOUR, ['PGNRD', 'PGOD']);
+  assert.equal(C.horsNormeBases({ PGNRD: 1300, PGOD: 1700 }, { PGNRD: 1290, PGOD: 1500 }), true);
+  assert.deepEqual(C.ecartsBases({ PGNRD: 1300, PGOD: 1700 }, { PGNRD: 1290, PGOD: 1500 }).map(x => x.k), ['PGOD']);
+  assert.equal(C.horsNormeBases({ PGNRD: 1300, PGOD: 1510 }, { PGNRD: 1290, PGOD: 1500 }), false);
+});

@@ -202,12 +202,16 @@
     BASES.forEach(b => { const v = x && x[b.k] !== undefined && x[b.k] !== null && x[b.k] !== '' ? +x[b.k] : NaN; o[b.k] = Number.isFinite(v) && v > 0 ? arr(v, 2) : null; });
     return o;
   }
-  /* Variation du prix de base GNR (relative) d'une saisie à la précédente ; même garde-fou de 8 % que l'hebdo */
-  function variationBases(b, precedent) {
-    const a = precedent && precedent.PGNRD !== undefined && precedent.PGNRD !== null ? +precedent.PGNRD : NaN, n = b && b.PGNRD !== null && b.PGNRD !== undefined ? +b.PGNRD : NaN;
+  /* Prix saisis chaque matin pour les grilles journalières : GNR et gazole (décision Quentin, 08/12) */
+  const BASES_JOUR = ['PGNRD', 'PGOD'];
+  /* Variation relative d'un prix de base (GNR par défaut) d'une saisie à la précédente */
+  function variationBases(b, precedent, k = 'PGNRD') {
+    const a = precedent && precedent[k] !== undefined && precedent[k] !== null ? +precedent[k] : NaN, n = b && b[k] !== null && b[k] !== undefined ? +b[k] : NaN;
     return Number.isFinite(a) && a > 0 && Number.isFinite(n) ? (n - a) / a : null;
   }
-  const horsNormeBases = (b, precedent) => { const v = variationBases(b, precedent); return v !== null && Math.abs(v) > VARIATION_MAX; };
+  /* Prix du jour qui bougent de plus de 8 % (même garde-fou que l'hebdo), GNR puis gazole */
+  const ecartsBases = (b, precedent) => BASES_JOUR.map(k => ({ k, v: variationBases(b, precedent, k) })).filter(x => x.v !== null && Math.abs(x.v) > VARIATION_MAX);
+  const horsNormeBases = (b, precedent) => ecartsBases(b, precedent).length > 0;
   /* Contrôle d'une saisie du prix du jour (mêmes règles que gt_cli_jour_saisir en base) */
   function verifierPrixJour(b, requises = []) {
     const e = [], x = b || {};
@@ -341,7 +345,7 @@
   const ESSAI_A = ['quentin.d@hympyr.fr', 'andrea.d@hympyr.fr'];
 
   return {
-    FREQUENCES, frequence, estJour, HEURE_DEFAUT, heureValide, heureFr, minutes, PRIX_JOUR, nettoyerBases, variationBases, horsNormeBases,
+    FREQUENCES, frequence, estJour, HEURE_DEFAUT, heureValide, heureFr, minutes, PRIX_JOUR, BASES_JOUR, nettoyerBases, variationBases, ecartsBases, horsNormeBases,
     verifierPrixJour, basesDeGrille, jourFr, lundiDe, estOuvre, maintenantParis,
     TYPES, estLots, PRODUIT_DE_BASE, verifierLots, basesLitre, basesUtilisees, lotDepuisSmdea, MENTIONS_SMDEA,
     BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, FORMATS, FORMATS_DEFAUT, formats, phrasePieces, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
