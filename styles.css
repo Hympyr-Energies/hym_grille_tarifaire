@@ -629,15 +629,15 @@ main{padding-top:40px}
 
 /* rail */
 .rail{position:fixed;z-index:40;left:16px;top:16px;bottom:16px;width:var(--rail-w);display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:28px;
-  overflow:hidden;transition:width .5s var(--ease),box-shadow .5s var(--ease)}
+  overflow:hidden;transition:width .38s var(--ease),box-shadow .38s var(--ease)}
 .rail.open{width:var(--rail-open);box-shadow:var(--shadow),0 30px 80px -30px rgba(7,61,39,.45),inset 0 1px 0 var(--hi)}
-.rail .lib{white-space:nowrap;opacity:0;transform:translateX(-6px);transition:opacity .25s var(--ease),transform .45s var(--ease)}
-.rail.open .lib{opacity:1;transform:none;transition-delay:.08s}
+.rail .lib{white-space:nowrap;opacity:0;transform:translateX(-6px);transition:opacity .2s var(--ease),transform .36s var(--ease)}
+.rail.open .lib{opacity:1;transform:none;transition-delay:.02s}
 .rail-logo{position:relative;display:flex;align-items:center;height:52px;padding-left:8px;margin-bottom:6px;flex:none}
 .rail-logo .sym{width:36px;height:36px;transition:opacity .35s var(--ease),transform .5s var(--ease)}
 .rail-logo .full{position:absolute;left:8px;top:50%;height:32px;width:auto;opacity:0;transform:translate(-8px,-50%);transition:opacity .35s var(--ease),transform .5s var(--ease)}
 .rail.open .rail-logo .sym{opacity:0;transform:scale(.8)}
-.rail.open .rail-logo .full{opacity:1;transform:translate(0,-50%);transition-delay:.06s}
+.rail.open .rail-logo .full{opacity:1;transform:translate(0,-50%);transition-delay:.02s}
 html[data-theme="light"] .rail.open .rail-logo .full.on-dark,html[data-theme="dark"] .rail.open .rail-logo .full.on-light{opacity:0}
 .rail-item{position:relative;display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 0 0 15px;border-radius:999px;font-size:14px;font-weight:500;
   color:var(--muted);text-decoration:none;flex:none;transition:color .4s var(--ease),background .4s var(--ease)}
@@ -647,7 +647,7 @@ html[data-theme="light"] .rail.open .rail-logo .full.on-dark,html[data-theme="da
 .rail-item:hover{color:var(--text)}
 .rail-item.on{color:var(--on-primary)}
 .rail-nav{position:relative;isolation:isolate;display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.rail-subs{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s var(--ease)}
+.rail-subs{display:grid;grid-template-rows:0fr;transition:grid-template-rows .38s var(--ease)}
 .rail-subs > div{overflow:hidden;display:flex;flex-direction:column;gap:2px}
 .rail.open .rail-subs{grid-template-rows:1fr}
 .rail-sub{position:relative;display:flex;align-items:center;min-height:40px;padding:0 12px 0 51px;border-radius:999px;font-size:13px;font-weight:500;color:var(--muted);text-align:left;transition:color .4s var(--ease)}
@@ -657,11 +657,11 @@ html[data-theme="light"] .rail.open .rail-logo .full.on-dark,html[data-theme="da
 .rail-sub.on::before{background:var(--accent);transform:scale(1.25)}
 .rail-search{color:var(--text);background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--hair)}
 .rail-search .kbd{margin-left:auto;margin-right:12px;opacity:0;transition:opacity .25s var(--ease)}
-.rail.open .rail-search .kbd{opacity:1;transition-delay:.12s}
+.rail.open .rail-search .kbd{opacity:1;transition-delay:.05s}
 .rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:2px;padding-top:10px;border-top:1px solid var(--hair)}
 .rail-user{display:flex;align-items:center;gap:12px;min-height:56px;padding-left:6px;flex:none}
 .rail-user .who{text-align:left;max-width:none;white-space:nowrap;opacity:0;transition:opacity .25s var(--ease)}
-.rail.open .rail-user .who{opacity:1;transition-delay:.1s}
+.rail.open .rail-user .who{opacity:1;transition-delay:.04s}
 .av{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;letter-spacing:.04em;color:#fff;
   background:linear-gradient(140deg,var(--action),var(--deep));box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
 .kbd{display:inline-flex;align-items:center;min-height:22px;padding:0 7px;border-radius:7px;font:600 11px/1 Poppins,system-ui,sans-serif;color:var(--muted);

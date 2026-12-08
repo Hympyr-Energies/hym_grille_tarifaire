@@ -1,6 +1,6 @@
 /* =====================================================================
    Grille tarifaire · navigation
-   - Ordinateur : rail en verre à gauche. Icônes seules ; au survol (ou au clavier), il se déplie par-dessus la page
+   - Ordinateur : rail en verre à gauche. Icônes seules ; au survol (immédiatement) ou au clavier, il se déplie par-dessus la page
      pour afficher les noms et les sous-onglets, sans pousser le contenu.
    - Mobile : barre de 5 icônes en bas (Grilles au centre, mise en avant), la dernière ouvre le menu général.
    - Sous-onglets de la section en pilules en haut de la page.
@@ -134,13 +134,13 @@ function syncNav() {
   requestAnimationFrame(() => { const b = $('button.on', box); if (b && box.scrollWidth > box.clientWidth) box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2, behavior: RM ? 'auto' : 'smooth' }); });
 }
 
-/* ---------- rail : dépliage au survol avec une courte intention (pas d'ouverture au simple passage) ---------- */
+/* ---------- rail : dépliage immédiat au survol ; fermeture avec un court délai pour ne pas clignoter ---------- */
 (function () {
-  const rail = $('#rail'); let tOuvre = 0, tFerme = 0;
+  const rail = $('#rail'); let tFerme = 0;
   const ouvre = () => { clearTimeout(tFerme); rail.classList.add('open'); $$('.rail-sub', rail).forEach(b => b.tabIndex = 0); };
-  const ferme = () => { clearTimeout(tOuvre); if (rail.contains(document.activeElement) && document.activeElement.matches(':focus-visible')) return; rail.classList.remove('open'); $$('.rail-sub', rail).forEach(b => b.tabIndex = -1); };
-  rail.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; clearTimeout(tFerme); tOuvre = setTimeout(ouvre, 140); });
-  rail.addEventListener('pointerleave', e => { if (e.pointerType !== 'mouse') return; clearTimeout(tOuvre); tFerme = setTimeout(ferme, 220); });
+  const ferme = () => { if (rail.contains(document.activeElement) && document.activeElement.matches(':focus-visible')) return; rail.classList.remove('open'); $$('.rail-sub', rail).forEach(b => b.tabIndex = -1); };
+  rail.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; ouvre(); });
+  rail.addEventListener('pointerleave', e => { if (e.pointerType !== 'mouse') return; tFerme = setTimeout(ferme, 180); });
   rail.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) ouvre(); });
   rail.addEventListener('focusout', () => setTimeout(() => { if (!rail.contains(document.activeElement)) { rail.classList.remove('open'); $$('.rail-sub', rail).forEach(b => b.tabIndex = -1); } }, 0));
   // la largeur change pendant le dépliage : l'indicateur du groupe actif suit
