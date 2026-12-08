@@ -9,6 +9,7 @@
    ===================================================================== */
 'use strict';
 const CLI = window.GT_CLI;
+const MAILCLI = window.GT_CLI_MAIL;
 I.users = '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.6.7 2.7 2.2 3 4.6"/>';
 I.send = '<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>';
 I.flask = '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>';
@@ -49,7 +50,8 @@ function panneauClients(g, p) {
         ${S.admin ? `<p class="cl-dest">${ic('send')}<span><b>Client :</b> ${listeMails(c.destinataires) || '<span class="muted">aucun destinataire</span>'}${c.copies.length ? ` · <b>Cci :</b> ${listeMails(c.copies)}` : ''}</span></p>` : ''}</div>
         <div class="btn-row">
           ${g ? `<button class="btn ghost sm mag" data-cl="pdf">${ic('down')}PDF</button><button class="btn ghost sm mag" data-cl="xlsx">${ic('down')}Excel</button>` : ''}
-          ${S.admin ? `<button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
+          ${S.admin ? `<button class="btn ghost sm mag" data-cl="essai" title="Le même e-mail, seulement à ${esc(CLI.ESSAI_A.join(', '))}">${ic('flask')}Envoyer un essai</button>
+            <button class="btn ghost sm mag" data-cl="client" ${c.destinataires.length ? '' : 'disabled'}>${ic('send')}Envoyer au client</button>
             <button class="btn sm mag" data-cl="modifier">${ic('sliders')}Modifier</button>` : ''}</div></div>
       <div class="cl-secs">${(calc ? calc.sections : c.config.sections.map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, prix: {} })) }))).map((s, si) => tableSection(s, avant ? avant.sections[si] : null, c.config.sections[si])).join('')}</div>
       ${CLI.mentions(c.config).length ? `<ul class="cl-mentions">${CLI.mentions(c.config).map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
@@ -133,7 +135,7 @@ async function envoyerClient(c, action, btn) {
     res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-clients-envoi absente).' : `Erreur ${r.status}.` }));
   } catch (e) { /* message par défaut */ }
   btn.disabled = false; btn.innerHTML = html;
-  if (res.ok) toast(action === 'test' ? `Test envoyé à ${res.a.join(', ')}` : `Tarifs envoyés à ${c.nom} (${res.a.length} destinataire${res.a.length > 1 ? 's' : ''})`, 'send');
+  if (res.ok) toast(action === 'essai' ? `Essai envoyé à ${res.a.join(', ')}` : `Tarifs envoyés à ${c.nom} (${res.a.length} destinataire${res.a.length > 1 ? 's' : ''})`, 'send');
   else toast(res.message || 'L\'e-mail n\'est pas parti', 'alert');
   await chargerClients(); if (!ST.edit && !CL.edit && ST.vue === 'clients') majCorps();
   return res.ok;
@@ -162,6 +164,7 @@ function ouvrirEditionClient(c) {
     destinataires: base.destinataires.join(', '), copies: base.copies.join(', '), mentions: (base.config.mentions || []).join('\n'),
     sections: clone(base.config.sections).map(s => ({ ...s, lignes: s.lignes.map(l => ({ ...l, ajouts: Object.fromEntries(s.colonnes.map(k => [k.id, montantTxt(l.ajouts ? l.ajouts[k.id] : null)])) })) })),
     logo: base.logo && base.logo.data ? { data: base.logo.data, r: +base.logo.r } : null, logo_change: false,
+    mail_objet: MAILCLI.modele(base.config).objet, mail_corps: MAILCLI.modele(base.config).corps,
     origine: ''
   };
   // référence pour « modifications non enregistrées » : même transformation que l'enregistrement
@@ -175,10 +178,15 @@ function versClient(ed) {
   const ap = String(ed.adblue_prix || '').trim();
   const adblue = { prix: ap === '' ? null : (TP.lireMontant(ap, 3) ?? NaN), condition: String(ed.adblue_cond || '').trim() };
   return { nom: ed.nom.trim(), mode: ed.mode, actif: ed.actif, destinataires: CLI.nettoyerListe(ed.destinataires), copies: CLI.nettoyerListe(ed.copies),
-    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue } };
+    config: { titre: ed.titre.trim() || null, sections, mentions: ed.mentions.split('\n').map(m => m.trim()).filter(Boolean), adblue, mail: versMail(ed) } };
+}
+/* texte de l'e-mail : vide en base quand il est identique au modèle par défaut (il suit alors les évolutions du modèle) */
+function versMail(ed) {
+  const objet = String(ed.mail_objet || '').replace(/\s+/g, ' ').trim(), corps = String(ed.mail_corps || '').replace(/\r\n?/g, '\n').trim();
+  return { objet: objet === MAILCLI.MODELE.objet ? '' : objet, corps: corps === MAILCLI.MODELE.corps ? '' : corps };
 }
 function problemes(x) {
-  const pbs = CLI.verifier(x);
+  const pbs = [...CLI.verifier(x), ...MAILCLI.verifier(x.config.mail)];
   x.config.sections.forEach((s, i) => s.lignes.forEach(l => s.colonnes.forEach(k => { if (Number.isNaN(l.ajouts[k.id])) pbs.push(`Section ${i + 1}, ${l.palier || 'palier'} : montant illisible (ex. -15 ou 20,5).`); })));
   return [...new Set(pbs)];
 }
@@ -208,6 +216,17 @@ function renderEditionClient(box) {
         <label class="field"><span>Condition AdBlue <em class="opt">facultatif</em></span><input class="in" data-cf="adblue_cond" value="${esc(ed.adblue_cond)}" maxlength="60" placeholder="à partir de 600 litres"></label>
         <div class="field"><span>Envoi automatique après chaque barème</span><div class="seg glass glide" id="clMode" aria-label="Mode d'envoi"></div><small class="hint" id="clModeAide"></small></div>
         <label class="field wide"><span>Conditions en bas de grille <em class="opt">une par ligne</em></span><textarea class="in" data-cf="mentions" rows="3">${esc(ed.mentions)}</textarea></label>
+      </div>
+    </div>
+    <div class="panel glass" data-st>
+      <div class="panel-h"><div><h2>E-mail au client</h2><p>Les balises se remplacent à chaque envoi : les dates suivent la semaine du barème. <b>{grille}</b> marque l'emplacement des barèmes, des prix et des conditions. Ligne vide = nouveau paragraphe, **texte** = gras.</p></div>
+        <div class="btn-row"><button class="btn ghost sm mag" data-cle="mail-defaut">${ic('undo')}Texte par défaut</button></div></div>
+      <div class="cl-mail">
+        <div class="cl-mail-ed">
+          <label class="field"><span>Objet</span><input class="in" data-cf="mail_objet" value="${esc(ed.mail_objet)}" maxlength="${MAILCLI.LIMITES.objet}"></label>
+          <div class="cl-balises" aria-label="Insérer une balise">${MAILCLI.BALISES.map(b => `<button type="button" class="chip cl-balise" data-cle="balise" data-balise="${b.k}" title="${esc(b.aide)}">{${b.k}}</button>`).join('')}</div>
+          <label class="field"><span>Texte</span><textarea class="in cl-mail-corps" data-cf="mail_corps" rows="14" maxlength="${MAILCLI.LIMITES.corps}">${esc(ed.mail_corps)}</textarea></label></div>
+        <div class="cl-mail-apercu"><span class="label">Aperçu · semaine affichée</span><div class="cl-mail-objet" id="clMailObjet"></div><div class="cl-mail-html" id="clMailApercu"></div></div>
       </div>
     </div>
     <div class="tp-ed" id="clSecs">${ed.sections.map((s, si) => editeurSection(s, si)).join('')}
@@ -256,9 +275,25 @@ function majEditionClient() {
       res.textContent = a === null ? 'Sur demande' : !b || Number.isNaN(a) || b[k.base] === null ? '—' : `${CLI.format(CLI.arr(b[k.base] + a, 2))} € · S${g.semaine}`;
     });
   });
+  majApercuMail(x, g);
   const pbs = problemes(x), chg = JSON.stringify(x) !== ed.origine || ed.logo_change;
   $('#clEdTxt').innerHTML = pbs.length ? `<span style="color:var(--err)">${esc(pbs[0])}</span>` : chg ? 'Modifications non enregistrées' : 'Aucune modification';
   $('#clEdSave').disabled = !!pbs.length || !chg;
+}
+/* aperçu de l'e-mail : le même code que l'envoi (js/cli-mail.js), sur le barème de la semaine affichée */
+function majApercuMail(x, g) {
+  const box = $('#clMailApercu'); if (!box) return;
+  if (MAILCLI.verifier(x.config.mail).length) { box.classList.add('pale'); return; }
+  box.classList.remove('pale');
+  const lundi = g ? g.lundi : (d => { d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.toISOString().slice(0, 10); })(new Date());
+  const p = g ? tpPrec(g) : null;
+  let m;
+  try {
+    m = MAILCLI.composer(CLI, { client: { nom: x.nom || 'Client', config: x.config }, calcul: CLI.calculer(x.config, ttcDe(g) || {}, tvaTP()),
+      bases_prec: p ? CLI.bases(ttcDe(p), tvaTP()) : null, lundi, releve_le: g && g.releve_le ? g.releve_le : '', cible: 'client' });
+  } catch (err) { console.error(err); return; }
+  $('#clMailObjet').textContent = m.sujet;
+  box.innerHTML = m.html;
 }
 async function enregistrerClient() {
   const ed = CL.edit, x = versClient(ed); if (problemes(x).length) { majEditionClient(); return; }
@@ -325,6 +360,15 @@ $('#v-tp').addEventListener('change', async e => {
   const ps = $('[data-kf="produit"]', t.closest('[data-k]')); ps.value = k.produit; ps.className = `in xs prodsel ${k.produit}`;
   majEditionClient();
 });
+/* balise insérée là où se trouve le curseur (objet ou texte, le dernier champ utilisé) */
+let champMail = 'mail_corps';
+$('#v-tp').addEventListener('focusin', e => { const k = e.target.dataset && e.target.dataset.cf; if (k === 'mail_objet' || k === 'mail_corps') champMail = k; });
+function insererBalise(k) {
+  const champ = k === 'grille' ? 'mail_corps' : champMail, t = $(`[data-cf="${champ}"]`); if (!t) return;
+  const txt = `{${k}}`, a = t.selectionStart ?? t.value.length, b = t.selectionEnd ?? a;
+  t.focus(); t.setRangeText(txt, a, b, 'end');
+  CL.edit[champ] = t.value; majEditionClient();
+}
 /* structure : sections, colonnes, paliers ; la carte concernée se redessine en douceur */
 async function structureClient(action, card, el) {
   const ed = CL.edit, si = card ? +card.dataset.s : -1, s = si >= 0 ? ed.sections[si] : null;
@@ -347,6 +391,12 @@ async function structureClient(action, card, el) {
 document.addEventListener('click', async e => {
   const se = e.target.closest('[data-cle]');
   if (se && CL.edit && se.dataset.cle === 'logo-retirer') { CL.edit.logo = null; CL.edit.logo_change = true; majLogo(); return; }
+  if (se && CL.edit && se.dataset.cle === 'balise') { insererBalise(se.dataset.balise); return; }
+  if (se && CL.edit && se.dataset.cle === 'mail-defaut') {
+    CL.edit.mail_objet = MAILCLI.MODELE.objet; CL.edit.mail_corps = MAILCLI.MODELE.corps;
+    $('[data-cf="mail_objet"]').value = CL.edit.mail_objet; $('[data-cf="mail_corps"]').value = CL.edit.mail_corps;
+    majEditionClient(); toast('Texte par défaut rétabli', 'undo'); return;
+  }
   if (se && CL.edit) { structureClient(se.dataset.cle, se.closest('[data-s]'), se); return; }
   const b = e.target.closest('[data-cl]'); if (!b) return;
   const c = b.dataset.id ? CL.liste.find(x => x.id === +b.dataset.id) : clientSel();
@@ -357,6 +407,7 @@ document.addEventListener('click', async e => {
     case 'supprimer': fermerToutes(); $('#clSupprTexte').textContent = `${CL.edit.nom} : la grille, ses destinataires et son journal d'envois disparaissent. Une copie de la grille reste dans l'historique.`; ouvrir($('#clSupprOverlay')); break;
     case 'supprimer-ok': supprimerClient(b); break;
     case 'client': if (c) demanderEnvoiClient(c); break;
+    case 'essai': if (c) envoyerClient(c, 'essai', b); break;
     case 'client-ok': if (c && await envoyerClient(c, 'client', b)) fermer($('#clEnvoiOverlay')); break;
     case 'xlsx': {
       const g = tpSel(); if (!c || !g) break;
@@ -386,6 +437,7 @@ function decrireJournalCli(e) {
     if (a.mode !== d.mode) l.push(`Envoi : ${(CLI.MODES.find(m => m.k === a.mode) || {}).nom} → ${(CLI.MODES.find(m => m.k === d.mode) || {}).nom}`);
     if (JSON.stringify(a.destinataires) !== JSON.stringify(n.destinataires)) l.push(`Destinataires : ${(n.destinataires || []).join(', ') || 'aucun'}`);
     if (JSON.stringify(a.copies) !== JSON.stringify(n.copies)) l.push(`Copies : ${(n.copies || []).join(', ') || 'aucune'}`);
+    if (JSON.stringify((a.config && a.config.mail) || {}) !== JSON.stringify((n.config && n.config.mail) || {})) l.push(`Texte de l'e-mail ${n.config && n.config.mail && (n.config.mail.objet || n.config.mail.corps) ? 'modifié' : 'remis par défaut'}`);
     (n.config && n.config.sections || []).forEach(s => {
       const av = ((a.config && a.config.sections) || []).find(x => x.id === s.id);
       const desc = x => x.lignes.map(li => `${li.palier} : ${x.colonnes.map(k => CLI.decrire(k, li.ajouts[k.id])).join(' / ')}`).join(' ; ');

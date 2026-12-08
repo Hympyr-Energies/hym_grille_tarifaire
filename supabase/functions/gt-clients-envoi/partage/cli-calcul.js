@@ -194,9 +194,11 @@
     }
   };
   const COPIES_DEFAUT = ['romain.b@hympyr.fr', 'marie.c@hympyr.fr', 'andrea.d@hympyr.fr'];
+  // destinataires du bouton « Envoyer un essai » (jamais le client)
+  const ESSAI_A = ['quentin.d@hympyr.fr', 'andrea.d@hympyr.fr'];
 
   return {
-    BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT,
+    BASES, BASE, PRODUITS, PRODUIT, COULEUR_PRODUIT, MODES, VARIATION_MAX, LIMITES, ADBLUE_MAX, MODELES, COPIES_DEFAUT, ESSAI_A,
     arr, baseM3, bases, verifier, calculer, mentions, variationGnr, horsNorme, decrire, format, signe, dateFr, semaineIso,
     ajouterJours, periode, nomFichier, nouvelId, estMail, estInterne, nettoyerListe
   };

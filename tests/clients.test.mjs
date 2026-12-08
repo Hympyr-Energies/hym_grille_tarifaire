@@ -68,7 +68,7 @@ test('e-mail : un seul client, ses prix, le bon objet selon la cible', () => {
   assert.doesNotMatch(e.html, /Malet|malet/);
   assert.doesNotMatch(e.html, /Envoi de test/);
   assert.match(e.html, /du lundi 07\/12\/2026 au vendredi 11\/12\/2026/);
-  assert.match(e.texte, /du 07\/12\/2026 au 11\/12\/2026/);
+  assert.match(e.texte, /du lundi 07\/12\/2026 au vendredi 11\/12\/2026/);
   assert.deepEqual(C.periode('2026-12-07'), { debut: '2026-12-07', fin: '2026-12-11' });
   assert.match(e.html, /AdBlue vrac : 0,470 € HT \/ litre\./);
   const v = composerMessageClient(C, { ...d, cible: 'equipe', variation: -0.11 });
@@ -115,8 +115,35 @@ test('nom du fichier PDF', () => {
 
 test('la fonction Edge embarque les mêmes modules que la page', async () => {
   const fs = await import('node:fs');
-  for (const f of ['cli-calcul.js', 'cli-pdf.js', 'cli-xlsx.js']) {
+  for (const f of ['cli-calcul.js', 'cli-pdf.js', 'cli-xlsx.js', 'cli-mail.js']) {
     assert.equal(fs.readFileSync(new URL('../supabase/functions/gt-clients-envoi/partage/' + f, import.meta.url), 'utf8'),
       fs.readFileSync(new URL('../js/' + f, import.meta.url), 'utf8'), `copie de ${f} à refaire (cp js/${f} supabase/functions/gt-clients-envoi/partage/)`);
   }
+});
+
+test('e-mail modifiable : balises de date, {grille} obligatoire, envoi d\'essai', () => {
+  const M = createRequire(import.meta.url)('../js/cli-mail.js');
+  const m = C.MODELES.malet, calc = C.calculer(m.config, { gnr: 1.6003 });
+  const client = { ...m, config: { ...m.config, mail: { objet: 'Tarifs S{semaine} {annee} – {client}', corps: 'Bonjour **Franck**,\nprix valables {periode}.\n\n{grille}\n\nRelevé du {releve}. À bientôt' } } };
+  const d = { client, calcul: calc, bases_prec: null, lundi: '2026-12-14', releve_le: '2026-12-11' };
+  const e = composerMessageClient(C, { ...d, cible: 'client' });
+  assert.equal(e.sujet, 'Tarifs S51 2026 – Sablières Malet');
+  assert.match(e.html, /<p>Bonjour <b>Franck<\/b>,<br>prix valables du lundi 14\/12\/2026 au vendredi 18\/12\/2026\.<\/p>/);
+  assert.match(e.html, /Relevé du 11\/12\/2026\. À bientôt/);
+  assert.match(e.html, /Chantiers BAB/);
+  assert.ok(e.html.indexOf('Bonjour') < e.html.indexOf('Chantiers BAB') && e.html.indexOf('Chantiers BAB') < e.html.indexOf('Relevé du'));
+  assert.match(e.texte, /Bonjour Franck,/);
+  const t = composerMessageClient(C, { ...d, cible: 'test', essai_a: C.ESSAI_A });
+  assert.match(t.sujet, /^\[ESSAI\] Tarifs S51/);
+  assert.match(t.html, /quentin\.d@hympyr\.fr, andrea\.d@hympyr\.fr/);
+  // texte vide = modèle par défaut
+  assert.equal(M.modele({ mail: { objet: ' ', corps: '' } }).objet, M.MODELE.objet);
+  assert.deepEqual(M.verifier(M.MODELE), []);
+  assert.deepEqual(M.verifier({}), []);
+  assert.match(M.verifier({ corps: 'Bonjour {semaine}' }).join(), /\{grille\}/);
+  assert.match(M.verifier({ corps: '{grille} {date}' }).join(), /Balise inconnue : \{date\}/);
+  assert.match(M.verifier({ objet: '{grille}' }).join(), /objet/);
+  // pas d'injection HTML par le texte libre
+  const x = composerMessageClient(C, { ...d, client: { ...client, config: { ...client.config, mail: { corps: '<script>x</script>\n\n{grille}' } } } });
+  assert.doesNotMatch(x.html, /<script>/);
 });
