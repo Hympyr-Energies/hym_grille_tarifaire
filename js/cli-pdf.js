@@ -121,7 +121,7 @@
       fill(C.COULEUR_PRODUIT[NOMS[b][1]].fond); doc.roundedRect(x + 3, by + 3, 1.2, bh - 6, .6, .6, 'F');
       // libellé réduit si besoin pour ne jamais passer sous la pastille de variation (cartes étroites)
       const avant0 = d.bases_prec ? enUnite(d.bases_prec[b]) : null, avecPast = v !== null && avant0 !== null && avant0 !== undefined;
-      const libB = `BARÈME DIREM ${NOMS[b][0]} HT · ${b}`, place = cw - 9.5 - (avecPast ? largeurPastille(C.arr(v - avant0, dec)) + 3 : 0);
+      const libB = `BARÈME DIREM ${NOMS[b][0]} HT`, place = cw - 9.5 - (avecPast ? largeurPastille(C.arr(v - avant0, dec)) + 3 : 0);
       let tB = 6.2; font('semibold', tB, K.action);
       while (doc.getTextWidth(libB) + .3 * (libB.length - 1) > place && tB > 4.6) { tB -= .2; font('semibold', tB, K.action); }
       doc.text(libB, x + 6.5, by + 5.6, { charSpace: .3 });

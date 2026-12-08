@@ -164,7 +164,7 @@ test('GNR TP Esso Motor Plus en marron, fichiers joints au choix (PDF, Excel, CS
   const m = { ...C.MODELES.malet, config: { ...C.MODELES.malet.config, sections: C.MODELES.malet.config.sections.map(s => ({ ...s, colonnes: s.colonnes.map(k => ({ ...k, produit: 'gnr_plus' })) })) } };
   const csv = X.construireCsv({ client: m, calcul: C.calculer(m.config, { gnr: 1.6003 }), lundi: '2026-12-07', releve_le: '2026-12-04' });
   assert.ok(csv.startsWith('﻿Client;Semaine;Du;Au;'));
-  assert.match(csv, /Sablières Malet;S50 2026;07\/12\/2026;11\/12\/2026;Chantiers BAB;.*;< 500 L;GNR;PGNRD;1333,58;1393,58;/);
+  assert.match(csv, /Sablières Malet;S50 2026;07\/12\/2026;11\/12\/2026;Chantiers BAB;.*;< 500 L;GNR;Barème DIREM GNR;1333,58;1393,58;/);
   assert.equal(X.nomFichierCsv(m, '2026-12-07'), 'tarifs_malet_S50_2026.csv');
   const e = composerMessageClient(C, { client: { ...m, config: { ...m.config, formats: ['pdf', 'csv'] } }, calcul: C.calculer(m.config, { gnr: 1.6003 }), lundi: '2026-12-07', cible: 'client' });
   assert.match(e.html, /Vous trouverez la grille en pièces jointes, en PDF et en fichier CSV\./);

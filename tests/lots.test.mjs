@@ -68,3 +68,28 @@ test('e-mail, Excel et CSV d\'une grille par lots', () => {
   assert.match(feuille, /LE FOSSAT/);
   assert.match(feuille, /<v>1.93025<\/v>/);
 });
+
+// Demande de Quentin (08/12) : aucun code interne (PGNRD, PGOD, PFODD, PRGNR, PRFOD…) dans ce que reçoit le client.
+test('aucun code interne dans les documents client (PDF, Excel, CSV, e-mail)', () => {
+  const PDF = require('../js/cli-pdf.js');
+  const CODES = /\b(PGNRD|PGOD|PFODD|PRGNR|PRFOD|PRGOD)\b/;
+  // jsPDF simulé : on garde seulement les textes écrits sur la page
+  class FauxPdf {
+    constructor() { this.textes = []; return new Proxy(this, { get: (o, k) => k in o ? o[k] : (k === 'getTextWidth' ? s => String(s).length : k === 'splitTextToSize' ? s => [String(s)] : () => o) }); }
+    text(t) { this.textes.push([].concat(t).join(' ')); return this; }
+  }
+  const clients = [
+    { nom: 'SMDEA', slug: 'smdea', config },
+    { ...C.MODELES.malet, config: { ...C.MODELES.malet.config, formats: ['pdf', 'xlsx', 'csv'] } },
+    C.MODELES.nge,
+  ];
+  for (const cl of clients) {
+    const d = { client: cl, calcul: C.calculer(cl.config, ttc, 20), bases_prec: C.bases({ gazole: 2.3, gnr: 2.0, fod: 1.3 }, 20), lundi: '2026-12-07', releve_le: '2026-12-04', tva: 20, cible: 'client' };
+    const m = MAIL.composer(C, d);
+    const pdf = PDF.dessiner(FauxPdf, d, {});
+    const xl = XLSX.construire({ strToU8: t => Buffer.from(t, 'utf8'), zipSync: x => x }, d);
+    const sorties = { objet: m.sujet, html: m.html, texte: m.texte, csv: XLSX.construireCsv(d), excel: xl['xl/worksheets/sheet1.xml'].toString(), pdf: pdf.textes.join('\n') };
+    assert.ok(pdf.textes.length > 20, `${cl.nom} : PDF simulé vide`);
+    for (const [k, v] of Object.entries(sorties)) assert.doesNotMatch(v, CODES, `${cl.nom}, ${k}`);
+  }
+});
