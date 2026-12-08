@@ -86,11 +86,11 @@ async function transitionTP() {
 }
 
 /* ---------- consultation ---------- */
-const LIBELLE_VUE = { chantiers: 'Grille PRO générale', clients: 'Grilles PRO spécifiques' };
+const LIBELLE_VUE = { chantiers: 'Grille TP', clients: 'Grilles personnalisées' };
 function renderConsultation(box) {
   if (ST.vue === 'semaines') return renderArchivesPro(box);
   if (ST.vue === 'archives-cli') return renderArchivesCli(box);
-  const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante(), lv = LIBELLE_VUE[ST.vue] || 'Grilles PRO';
+  const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante(), lv = LIBELLE_VUE[ST.vue] || 'Grilles tarifaires';
   const modif = g && g.modifie_le ? ` Modifiée le ${dateHeure(g.modifie_le).j} par ${esc(g.modifie_par_email || '')}.` : '';
   const src = g ? (g.source === 'auto' ? 'récupéré automatiquement auprès du ministère' : 'saisi à la main') : '';
   box.innerHTML = `
@@ -136,7 +136,7 @@ function corpsVue(g, p) {
 
 /* ---------- archives des grilles PRO générales (une par semaine) ---------- */
 function renderArchivesPro(box) {
-  box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grilles PRO générales</span>
+  box.innerHTML = `<div class="head glass" data-st><div class="txt"><span class="label">Archives · Grille TP</span>
       <h1 style="margin-top:8px">Toutes les semaines</h1>
       <p>Une grille par barème DIREM publié le lundi. Les écarts affichés comparent chaque semaine à la précédente.</p></div></div>
     <div id="tpCorps" data-st>${panneauSemaines()}</div>`;
@@ -308,7 +308,7 @@ function renderSaisie(box) {
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${g ? 'Modifier une semaine' : 'Nouvelle semaine'}</span>
         <h1 style="margin-top:8px">${g ? `Semaine ${g.semaine} · ${g.annee}` : 'Barème DIREM de la semaine'}</h1>
-        <p>${g ? 'Corrigez le barème ou les prix saisis. La grille est recalculée et la modification est consignée dans l\'historique.' : 'Le barème est lu automatiquement sur le site du ministère. Vérifiez-le, complétez les prix saisis à la main, puis enregistrez : la grille chantiers et les grilles spécifiques se calculent.'}</p></div>
+        <p>${g ? 'Corrigez le barème ou les prix saisis. La grille est recalculée et la modification est consignée dans l\'historique.' : 'Le barème est lu automatiquement sur le site du ministère. Vérifiez-le, complétez les prix saisis à la main, puis enregistrez : la grille TP et les grilles personnalisées se calculent.'}</p></div>
       <div class="btn-row"><button class="btn ghost mag" data-tp="annuler">Annuler</button><button class="btn lg mag" id="tpSave" disabled>${ic('check')}${g ? 'Enregistrer les modifications' : 'Enregistrer la semaine'}</button></div>
     </div>
     <div id="tpDirem" class="tp-direm tile" data-st></div>
@@ -385,7 +385,7 @@ async function enregistrerSemaine() {
   trierTP();
   ST.selId = g.id; ST.saisie = null; ST.vue = ST.vue === 'semaines' ? 'chantiers' : ST.vue;
   await transitionTP();
-  toast(s.id ? `Semaine ${g.semaine} modifiée` : `Semaine ${g.semaine} enregistrée : grille chantiers et grilles spécifiques calculées`);
+  toast(s.id ? `Semaine ${g.semaine} modifiée` : `Semaine ${g.semaine} enregistrée : grille TP et grilles personnalisées calculées`);
   chargerJournal();
 }
 
