@@ -733,7 +733,7 @@ html[data-theme="light"] .rail.open .rail-logo .full.on-dark,html[data-theme="da
   .rch-pied{display:none}
   .calc-modal{padding:24px 20px 0}
 }
-@media (prefers-reduced-motion:reduce){.rail,.rail .lib,.rail-subs,.rail-logo .sym,.rail-logo .full{transition-duration:.12s}}
+@media (prefers-reduced-motion:reduce){.dd-pop,.dd-chev,.dd-ok{transition-duration:.01s !important}.rail,.rail .lib,.rail-subs,.rail-logo .sym,.rail-logo .full{transition-duration:.12s}}
 /* fenêtres de navigation : verre plus couvrant, le texte de la page ne doit pas transparaître */
 .recherche,.menu-sheet,.calc-modal{background:color-mix(in srgb,var(--bg) 84%,transparent)}
 
@@ -806,7 +806,23 @@ table.tp.cl-lots td.prixp{white-space:nowrap}
 .arch-cli-bar .btn-row{flex-wrap:wrap;gap:16px;align-items:flex-end}
 .arch-cli-bar .field > span{display:block;padding-left:4px;color:var(--muted);font-size:12.5px;line-height:16px}
 .arch-cli-client{width:280px;max-width:100%}
-.arch-cli-client .in{min-height:52px;height:52px;font-size:14px;cursor:pointer}
+.arch-cli-client .dd-btn{min-height:52px;height:52px;font-size:14px}
+/* liste déroulante maison (js/liste.js) : bouton au gabarit des champs, menu en verre */
+.dd{position:relative}
+.dd-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer}
+.dd-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-chev{width:18px;height:18px;flex:none;color:var(--muted);transition:transform .3s var(--ease)}
+.dd.open .dd-chev{transform:rotate(180deg)}
+.dd.open .dd-btn{border-color:color-mix(in srgb,var(--link) 70%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 20%,transparent)}
+.dd-pop{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 8px);display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:18px;max-height:320px;overflow:auto;overscroll-behavior:contain;
+  opacity:0;visibility:hidden;transform:translateY(-6px) scale(.98);transform-origin:top center;transition:opacity .2s var(--ease),transform .3s var(--ease),visibility 0s linear .3s}
+.dd.haut .dd-pop{top:auto;bottom:calc(100% + 8px);transform-origin:bottom center;transform:translateY(6px) scale(.98)}
+.dd.open .dd-pop{opacity:1;visibility:visible;transform:none;transition:opacity .2s var(--ease),transform .3s var(--ease),visibility 0s}
+.dd-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 12px 0 14px;border-radius:12px;font-size:14px;font-weight:500;color:var(--text);text-align:left;outline:none;transition:background .2s var(--ease),color .2s var(--ease)}
+.dd-opt:hover,.dd-opt:focus-visible,.dd-opt:focus{background:color-mix(in srgb,var(--text) 6%,transparent)}
+.dd-opt[aria-selected="true"]{color:var(--head);font-weight:600}
+.dd-ok{width:18px;height:18px;flex:none;color:var(--accent);opacity:0;transform:scale(.6);transition:opacity .2s var(--ease),transform .3s var(--ease)}
+.dd-opt[aria-selected="true"] .dd-ok{opacity:1;transform:none}
 .arch-sem{margin-top:22px}
 .arch-sem:first-child{margin-top:0}
 .arch-sem-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 4px 10px}
