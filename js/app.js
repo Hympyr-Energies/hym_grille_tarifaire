@@ -51,8 +51,9 @@ const S = {
   chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc'), periode: store.get('gt-chart-periode', '3m'), famille: store.get('gt-chart-famille', 'fioul') },
   archAnnee: 'tout', archDate: null, histFiltre: 'tout'
 };
-const TABS = [['grille', 'Grille', 'table'], ['tp', 'Chantiers TP', 'cone'], ['donnees', 'Données', 'chart'], ['archives', 'Archives', 'archive'], ['calcul', 'Mode de calcul', 'sliders'], ['historique', 'Historique', 'clock']];
-const TABS_MOBILE = ['donnees', 'archives', 'grille', 'tp', 'calcul', 'historique']; // fonction principale au centre
+/* Vues de la page (une <section data-view> chacune). La navigation (rail, barre mobile, sous-onglets, adresses,
+   recherche) est dans js/nav.js : elle choisit une adresse (#grilles/produits…) qui affiche l'une de ces vues. */
+const VUES = ['grille', 'tp', 'donnees', 'archives', 'historique'];
 const courante = () => S.grilles[0] || null;
 const precedente = () => S.grilles[1] || null;
 /* Ordre des grilles : 1 = en vigueur, 2 = précédente (base des variations), puis le reste.
@@ -84,7 +85,7 @@ function setupInd(box) {
   if (!box.contains(box._ind)) box.prepend(box._ind);
   return box._ind;
 }
-addEventListener('resize', () => $$('.seg,.tabs').forEach(b => { if (b._ind) place(b._ind, $('button.on', b), true); }));
+addEventListener('resize', () => $$('.seg,.tabs,.rail-nav').forEach(b => { if (b._ind) place(b._ind, $('button.on', b), true); }));
 
 /* Segment animé générique : items [[clé, libellé, couleur?]] */
 function seg(box, items, actif, surChoix) {
@@ -102,13 +103,17 @@ document.addEventListener('pointerdown', e => { const b = e.target.closest('.btn
 let toastT; function toast(m, i = 'check') { const t = $('#toast'); t.innerHTML = ic(i) + `<span>${esc(m)}</span>`; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3200); }
 
 /* thème : onde circulaire depuis l'angle supérieur droit */
-function syncTheme() { $('#themeBtn').setAttribute('aria-label', root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'); }
+function syncTheme() {
+  const l = root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre';
+  $$('.theme-btn').forEach(b => { b.setAttribute('aria-label', l); const t = $('.lib', b); if (t) t.textContent = root.dataset.theme === 'dark' ? 'Mode clair' : 'Mode sombre'; });
+}
 function setTheme(next) { const apply = () => { root.dataset.theme = next; store.set('hy-theme', next); syncTheme(); if (S.tab === 'donnees') { renderChart(); renderVariations(); } };
   if (!document.startViewTransition || RM) { root.classList.add('soft-swap'); apply(); setTimeout(() => root.classList.remove('soft-swap'), 760); return; }
   const vt = document.startViewTransition(apply);
   vt.ready.then(() => { const r = Math.hypot(innerWidth, innerHeight); root.animate({ clipPath: ['circle(0px at 100% 0%)', `circle(${r}px at 100% 0%)`] }, { duration: 950, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' }); }).catch(() => {});
   vt.finished.catch(() => {}); }
-$('#themeBtn').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+const basculerTheme = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+$$('.theme-btn').forEach(b => b.onclick = basculerTheme);
 
 /* ---------- formats ---------- */
 const eur = n => n === null || n === undefined ? '' : C.format(n) + ' €';
@@ -122,28 +127,12 @@ function msgErreur(e, defaut) { const m = (e && (e.message || e.error_descriptio
 /* =====================================================================
    NAVIGATION
    ===================================================================== */
-function renderNav() {
-  const t = $('#tabs');
-  t.innerHTML = TABS.map(([k, l, i]) => `<button type="button" data-tab="${k}" class="${k === S.tab ? 'on' : ''}">${ic(i)}<span>${l}</span></button>`).join('');
-  setupInd(t); setupGlide(t); requestAnimationFrame(() => place(t._ind, $('button.on', t), true));
-  t.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
-  const bb = $('#bottombar');
-  bb.innerHTML = TABS_MOBILE.map((k, n) => { const [, l, i] = TABS.find(x => x[0] === k); return `<button type="button" class="bb ${n === 2 ? 'main' : ''} ${k === S.tab ? 'on' : ''}" data-tab="${k}">${ic(i)}<span>${k === 'calcul' ? 'Calcul' : k === 'tp' ? 'Chantiers' : l}</span></button>`; }).join('');
-  bb.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
-}
-function syncNav() {
-  const t = $('#tabs');
-  $$('button[data-tab]', t).forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
-  place(t._ind, $('button.on', t), false);
-  $$('#bottombar .bb').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
-  $$('.scene').forEach(s => s.classList.toggle('on', s.dataset.scene === S.tab));
-}
 let viewTok = 0;
-async function go(tab, { instant } = {}) {
-  if (!TABS.some(t => t[0] === tab)) tab = 'grille';
+/* Affiche une vue avec un fondu (sortie de l'ancienne, entrée échelonnée de la nouvelle). Appelée par naviguer() (js/nav.js). */
+async function afficherVue(tab, { instant } = {}) {
+  if (!VUES.includes(tab)) tab = 'grille';
   if (tab === S.tab && !instant) { if (tab === 'grille' && S.nouvelle) fermerNouvelle(); return; }
-  const prev = S.tab; S.tab = tab; const tok = ++viewTok; syncNav();
-  history.replaceState(null, '', '#' + tab);
+  const prev = S.tab; S.tab = tab; const tok = ++viewTok;
   const from = $('#v-' + prev); if (!instant && prev !== tab) await animOut(from);
   if (tok !== viewTok) return;
   renderTab(tab);
@@ -153,7 +142,6 @@ async function go(tab, { instant } = {}) {
   requestAnimationFrame(() => $$('.seg', to).forEach(b => { if (b._ind) place(b._ind, $('button.on', b), true); }));
   stagger(to);
 }
-$$('[data-tab-link]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tabLink); });
 function renderTab(tab) {
   if (tab === 'grille') { if (S.enregistrement) { S.nouvelle = false; S.enregistrement = null; } renderGrille(); } // revenir sur l'onglet après un enregistrement montre la grille en vigueur
   else if (tab === 'tp') renderTP();
@@ -224,7 +212,8 @@ function renderGrille() {
       <div class="txt"><span class="label">Grille en vigueur${S.manuel && S.manuel[1] ? ' · choisie à la main' : ''}</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
         <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}.${modif} Prix en € par m³, TVA ${C.format(g.tva, 0)} %.</p>
         ${S.admin ? `<div class="btn-row" style="margin-top:14px">${actionsGrille(g)}</div>` : ''}</div>
-      <div class="btn-row"><button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
+      <div class="btn-row"><button class="btn ghost mag" data-act="mode-calcul">${ic('sliders')}Mode de calcul</button>
+        <button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
         ${S.admin ? `<button class="btn mag" data-act="nouvelle">${ic('plus')}Nouvelle grille</button>` : ''}</div>
     </div>
     <div class="stats" data-st>
@@ -917,6 +906,7 @@ document.addEventListener('click', async e => {
   const g = b.dataset.id ? S.grilles.find(x => String(x.id) === b.dataset.id) : null;
   switch (b.dataset.act) {
     case 'nouvelle': ouvrirNouvelle(); break;
+    case 'mode-calcul': ouvrirCalcul(); break;
     case 'annuler-nouvelle': fermerNouvelle(); break;
     case 'voir-courante': fermerNouvelle(); break;
     case 'voir': if (g) voirGrille(g); break;
@@ -956,7 +946,7 @@ $('#ticketForm').onsubmit = async e => {
   s.classList.toggle('bad', s.value.trim().length < 3); b.classList.toggle('bad', b.value.trim().length < 5);
   if (s.value.trim().length < 3 || b.value.trim().length < 5) { toast('Indiquez un sujet et un message', 'alert'); return; }
   const g = courante();
-  const message = `${b.value.trim()}\n\nOnglet : ${S.tab}${g ? ` · grille en vigueur n° ${g.id} (${periode(g)})` : ''}`;
+  const message = `${b.value.trim()}\n\nOnglet : ${S.route || S.tab}${g ? ` · grille en vigueur n° ${g.id} (${periode(g)})` : ''}`;
   btn.disabled = true; btn.textContent = 'Envoi en cours';
   const { error } = await sb.from('portail_tickets').insert({ type: $('#tType').value, sujet: s.value.trim().slice(0, 140), message: message.slice(0, 4000), outil_slug: OUTIL, user_id: S.user.id, auteur_email: S.user.email });
   btn.disabled = false; btn.textContent = 'Envoyer le ticket';
@@ -1011,13 +1001,8 @@ async function entrer(session) {
   const gate = $('#gate');
   await gate.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.98)' }], { duration: RM ? 100 : 320, easing: EASE, fill: 'forwards' }).done;
   gate.hidden = true; $('#app').hidden = false;
-  const h = location.hash.replace('#', '');
-  S.tab = TABS.some(t => t[0] === h) ? h : 'grille';
-  renderNav(); syncNav(); renderTab(S.tab);
-  $$('main > .view').forEach(v => v.hidden = v.dataset.view !== S.tab);
-  $('.topbar').animate([{ opacity: 0, transform: 'translate(-50%,-14px)' }, { opacity: 1, transform: 'translate(-50%,0)' }], { duration: 620, easing: EASE });
+  demarrerNavigation(); // js/nav.js : rail, barre mobile, adresse de départ, recherche
   $('#ticketBtn').animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 300, easing: EASE, fill: 'backwards' });
-  stagger($('#v-' + S.tab));
   if (window.HYM_NOM_OUTIL) $$('[data-nom-outil]').forEach(x => x.textContent = HYM_NOM_OUTIL());
 }
 /* Démarrage après le chargement de tous les scripts de la page (js/tp.js est chargé après ce fichier). */
