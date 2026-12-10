@@ -611,6 +611,7 @@ async function supprimerTP(g, btn) {
    ===================================================================== */
 function decrireJournalTP(e) {
   if (e.action.startsWith('cli_') && typeof decrireJournalCli === 'function') return decrireJournalCli(e);
+  if (e.action.startsWith('spec_') && typeof decrireJournalSpec === 'function') return decrireJournalSpec(e);
   const d = e.detail || {}, f4 = v => v === undefined || v === null ? '' : TP.format(v, 4) + ' €';
   const bar = x => `GNR ${f4(x.gnr_ttc)} · FOD ${f4(x.fod_ttc)} · Gazole ${f4(x.gazole_ttc)} TTC / l`;
   switch (e.action) {

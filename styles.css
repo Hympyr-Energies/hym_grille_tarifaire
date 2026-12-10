@@ -905,3 +905,57 @@ body:has(#v-tp .calc-bar) .ticket-fab{opacity:0;pointer-events:none;transform:tr
 @media (max-width:640px){.cl-jour-f{grid-template-columns:minmax(0,1fr)}.cl-jour-act{padding-top:0}.cl-jour h2 .chip{display:table;margin:10px 0 0}}
 .pal-f .err{font-size:12.5px;color:var(--err)}
 @media (max-width:720px){ .pal-row > .icon-btn{grid-column:4;grid-row:1} }
+
+/* ===== Grilles spécifiques (js/spec.js) ===== */
+#v-spec{display:flex;flex-direction:column;gap:24px}
+.sp-parite{display:flex;flex-direction:column;gap:4px;padding:18px 22px;border-radius:var(--r-lg);min-width:260px;max-width:340px}
+.sp-parite b{font-size:30px;font-weight:700;letter-spacing:-.01em;color:var(--head);font-variant-numeric:tabular-nums}
+.sp-parite-a{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.sp-parite-a label{display:flex;align-items:center;gap:8px}
+.sp-parite-a .in.xs{width:auto}
+.sp-cartes .cl-carte{min-height:150px}
+.sp-cartes .cl-carte.on{box-shadow:inset 0 0 0 2px var(--accent),0 18px 40px -26px var(--accent)}
+.sp-tools{width:auto}
+.sp-saisie{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));margin-bottom:8px}
+.sp-saisie.sp-3{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.sp-h3{font-size:14px;font-weight:600;color:var(--head);margin:28px 0 12px}
+.sp-note{margin:10px 0 14px}
+.sp-jaune .in,.sp-j .in,table.sp-t tr.jaune td{background:color-mix(in srgb,#F5C518 14%,var(--field))}
+table.sp-t tr.jaune td.sp-fix{background:color-mix(in srgb,#F5C518 14%,var(--glass-2))}
+.sp-scroll{overflow-x:auto;border-radius:var(--r-md);box-shadow:inset 0 0 0 1px var(--hair);-webkit-overflow-scrolling:touch}
+table.sp-t th,table.sp-t td{padding-left:14px;padding-right:14px}
+table.sp-t th.c{text-align:center}
+table.sp-t th.sp-tranche{white-space:normal;min-width:118px;max-width:150px;font-size:10.5px;letter-spacing:.04em;line-height:1.35}
+table.sp-t td.sp-tr{height:auto;padding-top:10px;padding-bottom:10px;vertical-align:top}
+table.sp-t td.sp-tr small{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px;white-space:normal;min-width:110px}
+table.sp-t td.sp-tr b{display:block;font-size:16px;font-weight:700;color:var(--head)}
+table.sp-t td.sp-tr.base b{color:var(--link)}
+table.sp-t td.sp-tr .in.xs{width:110px}
+table.sp-t .in.xs.r{width:96px}
+table.sp-t .in.xs.wide{min-width:220px}
+table.sp-t .in.xs.sp-id{width:72px}
+table.sp-t .in.xs.sp-cp{width:84px}
+table.sp-t tr.fort td{font-weight:700;color:var(--head)}
+.sp-fix{position:sticky;left:0;z-index:1;background:var(--glass-2);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);min-width:250px;white-space:normal!important;line-height:1.35}
+td.sp-fix small{display:block;font-size:11px}
+.sp-lots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:16px}
+.sp-lot .sp-scroll{border-radius:0}
+.sp-lot{border-radius:var(--r-lg);overflow:hidden}
+.sp-lot-h{display:flex;flex-direction:column;gap:2px;padding:16px 18px 12px}
+.sp-lot-h b{color:var(--head);font-size:15px}
+.sp-lot .sp-scroll,.sp-lot table{box-shadow:none}
+.sp-chiffres{display:flex;flex-wrap:wrap;gap:10px 24px;font-size:13px;color:var(--muted);margin:4px 0 0}
+.sp-chiffres b{color:var(--head);font-variant-numeric:tabular-nums;margin-left:4px}
+.sp-pied{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-top:28px;padding-top:20px;border-top:1px solid var(--hair)}
+.sp-err p{display:flex;gap:8px;align-items:flex-start;color:var(--warn);font-size:13px;margin:0;max-width:640px}
+.sp-err svg.i{flex:none;width:18px;height:18px}
+.sp-btns{width:auto;margin-left:auto}
+.btn.danger-t{color:var(--danger)}
+.sp-arch{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 18px;border-radius:var(--r-md);box-shadow:inset 0 0 0 1px var(--hair)}
+.sp-arch .row-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sp-arch .row-t b{color:var(--head)}
+.sp-arch .btn-row{width:auto}
+@media (max-width:760px){.sp-parite{max-width:none;width:100%}.sp-fix{min-width:170px}.sp-btns{width:100%;margin-left:0}.sp-tools{width:100%}}
+table.sp-t tr.sp-ref td{background:var(--ref-bg)}
+table.sp-sites .in.xs.wide{min-width:300px}
+@media (max-width:760px){.sp-cartes{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;-webkit-overflow-scrolling:touch}.sp-cartes .cl-carte{flex:0 0 72%;min-height:128px;padding:18px;scroll-snap-align:start}.sp-cartes .cl-carte-logo{height:36px;margin-bottom:4px}.sp-cartes .cl-carte-ini{width:36px;height:36px}}

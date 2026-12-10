@@ -1,0 +1,577 @@
+/* =====================================================================
+   Grille tarifaire · Grilles spécifiques (Département du Tarn, cadre de cotation 20MC0353AOO, Colas)
+   Demande de Quentin du 10/12/2026 : éditer facilement, depuis l'outil, les tableaux imposés par ces clients,
+   chacun avec son propre mode de calcul (js/spec-calcul.js), et produire le fichier Excel au format du client
+   (js/spec-xlsx.js, le fichier déposé par l'administrateur sert de modèle).
+   - Cotation : seules les valeurs du jour (ou du mois) se saisissent ; tout le reste se calcule.
+   - Parité €/$ : taux de référence de la BCE, lu automatiquement chaque jour (SQL 49d-49e), modifiable.
+   - TICPE GNR : TICPE GNR TP de la grille interne, en HT, modifiable.
+   - Paramètres (administrateurs) : écarts, remises, frais, sites, destinataires. Archives : chaque cotation enregistrée.
+   Chargé après clients.js (chargerFflate) et avant nav.js.
+   ===================================================================== */
+'use strict';
+const SPC = window.GT_SPEC;
+const SPX = window.GT_SPEC_XLSX;
+I.upload = '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>';
+I.euro = '<path d="M17 6.5A6.5 6.5 0 1 0 17 17.5"/><path d="M4 10h9M4 14h9"/>';
+
+const SP = { liste: [], absent: false, sel: store.get('gt-spec-sel', null), cot: [], onglet: 'cotation', ttc: false,
+  saisie: null, config: null, dirty: false, parites: [], reglage: null, charge: false, gabarits: {} };
+
+/* ---------- données ---------- */
+async function chargerSpec() {
+  const r = await sb.from('gt_spec').select('id,nom,modele,config,gabarit_nom,destinataires,ordre,maj_le,maj_par_email').order('ordre').order('id');
+  SP.absent = !!r.error; SP.liste = r.error ? [] : r.data || [];
+  const p = await sb.from('gt_parite').select('jour,usd_eur,lu_le').order('jour', { ascending: false }).limit(120);
+  SP.parites = p.error ? [] : p.data || [];
+  const g = await sb.from('gt_parite_reglage').select('heure,lu_le,statut').eq('id', 1).maybeSingle();
+  SP.reglage = g.error ? null : g.data;
+  if (!SP.liste.some(s => s.id === SP.sel)) SP.sel = SP.liste.length ? SP.liste[0].id : null;
+  SP.charge = true;
+  await chargerCotations();
+}
+async function chargerCotations() {
+  SP.cot = [];
+  if (!SP.sel) return;
+  const r = await sb.from('gt_spec_cotations').select('*').eq('spec_id', SP.sel).order('jour', { ascending: false }).order('id', { ascending: false }).limit(60);
+  SP.cot = r.error ? [] : r.data || [];
+}
+const specSel = () => SP.liste.find(s => s.id === SP.sel) || null;
+const jourParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+const tvaSpec = () => (typeof tvaTP === 'function' ? tvaTP() : 20);
+// TICPE GNR TP de la grille interne en vigueur (saisie en TTC, convertie en HT)
+const ticpeInterne = () => { const g = typeof courante === 'function' ? courante() : null; return g ? SPC.ticpeGnrHt(+g.ticpe_gnr, +g.tva || 20) : null; };
+const pariteJour = j => SPC.pariteDu(SP.parites, j);
+
+// copie de travail de la grille choisie : paramètres + saisie pré-remplie (dernière cotation, parité et TICPE du jour)
+function preparer() {
+  const s = specSel();
+  if (!s) { SP.config = SP.saisie = null; return; }
+  SP.config = clone(s.config); SP.dirty = false;
+  const prev = SP.cot[0] ? SP.cot[0].saisie : s.config.saisie_initiale || null;
+  const j = jourParis(), par = pariteJour(j);
+  SP.saisie = SPC.nouvelleSaisie(s.modele, prev, { jour: j, parite: par ? par.valeur : null, ticpe_gnr: ticpeInterne() });
+  if (s.modele !== 'tarn') { SP.saisie.parite_auto = !!par; SP.saisie.parite_jour = par ? par.jour : null; }
+}
+
+/* ---------- formats ---------- */
+const nf = (x, d) => SPC.num(x) ? SPC.format(x, d, d) : '';
+const inVal = x => SPC.num(x) ? String(x).replace('.', ',') : '';
+const DEC = { tarn: 3, ccj: 4, colas: 2 };
+const prixAff = (modele, x) => SPC.num(x) ? nf(SP.ttc ? SPC.ttc(x, tvaSpec()) : x, DEC[modele]) : '';
+const htTtc = () => SP.ttc ? 'TTC' : 'HT';
+const lib = s => String(s || '').replace(/\s*\r?\n\s*/g, ' ').trim();
+
+/* ---------- chemins (data-s = saisie, data-c = paramètres) ---------- */
+function lirePath(o, p) { return p.split('.').reduce((a, k) => a == null ? a : a[k], o); }
+function ecrirePath(o, p, v) { const k = p.split('.'); let a = o; for (let i = 0; i < k.length - 1; i++) { if (a[k[i]] == null) a[k[i]] = {}; a = a[k[i]]; } a[k[k.length - 1]] = v; }
+
+/* =====================================================================
+   RENDU
+   ===================================================================== */
+function renderSpec() {
+  const v = $('#v-spec');
+  if (!SP.charge) { v.innerHTML = `<div class="panel glass" data-st><div class="spin" style="width:24px;height:24px;margin:24px auto"></div></div>`; chargerSpec().then(() => { preparer(); if (S.tab === 'spec') { renderSpec(); stagger(v); } }); return; }
+  if (SP.absent) {
+    v.innerHTML = `${enteteSpec()}<div class="panel glass empty" data-st><span class="ic">${ic('table')}</span><h3>Grilles spécifiques à installer</h3><p>Un administrateur exécute dans Supabase › SQL Editor les scripts <b>49a</b>, <b>49b</b>, <b>49c</b>, <b>49d</b> puis <b>49e</b> (un onglet par fichier), puis recharge la page.</p></div>`;
+    return;
+  }
+  if (!SP.config && specSel()) preparer();
+  v.innerHTML = `${enteteSpec()}
+    <div class="cl-cartes sp-cartes" data-st>
+      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-sp="importer"><span class="cl-carte-ic">${ic('upload')}</span><b>Ajouter une grille</b><small>Déposer le fichier Excel du client</small></button>` : ''}
+      ${SP.liste.map(carteSpec).join('')}
+      ${!SP.liste.length && !S.admin ? '<p class="muted">Aucune grille spécifique pour le moment.</p>' : ''}
+    </div>
+    <div id="spCorps">${corpsSpec()}</div>
+    <input type="file" id="spFichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>`;
+  brancherSpec();
+}
+function enteteSpec() {
+  const p = SP.parites[0], r = SP.reglage;
+  return `<div class="head glass" data-st>
+    <div class="txt"><span class="label">Grilles tarifaires</span><h1 style="margin-top:8px">Grilles spécifiques</h1>
+      <p>Les tableaux imposés par certains clients, chacun avec son propre mode de calcul. Saisissez les valeurs du jour ou du mois : l'outil calcule tout le reste et produit le fichier Excel au format du client.</p></div>
+    <div class="sp-parite glass">
+      <span class="label">Parité USD / EURO · BCE</span>
+      <b>${p ? nf(+p.usd_eur, 4) : '—'}</b>
+      <span class="hint">${p ? `Taux de référence du ${SPC.dateFr(p.jour)} (USD pour 1 €)` : 'Aucun taux lu pour le moment'}${r ? ` · lecture automatique à ${esc(r.heure.replace(':', ' h '))}, jours ouvrés` : ''}</span>
+      ${S.admin && r ? `<div class="sp-parite-a"><button class="btn ghost sm mag" data-sp="parite">${ic('refresh')}Actualiser</button>
+        <label class="hint">Heure <input class="in xs" type="time" id="spHeure" value="${esc(r.heure)}"></label></div>` : ''}
+    </div></div>`;
+}
+function carteSpec(s) {
+  const M = SPC.MODELES[s.modele] || {};
+  const der = s.id === SP.sel ? SP.cot[0] : null;
+  return `<button type="button" class="cl-carte mag ${s.id === SP.sel ? 'on' : ''}" data-sp="choisir" data-id="${s.id}" aria-pressed="${s.id === SP.sel}">
+    <span class="cl-carte-logo"><span class="cl-carte-ini">${esc((s.nom || '?').trim().slice(0, 2).toUpperCase())}</span></span>
+    <b>${esc(s.nom)}</b><small>${esc(M.nom || s.modele)} · ${esc(M.frequence || '')}</small>
+    <span class="cl-carte-chips">${der ? `<span class="chip">Dernière : ${esc(libCotation(s.modele, der))}</span>` : s.id === SP.sel ? '<span class="chip wait">Aucune cotation</span>' : ''}</span>
+  </button>`;
+}
+const libCotation = (modele, c) => modele === 'tarn' ? SPC.moisFr((c.saisie && c.saisie.mois) || c.jour.slice(0, 7)) : SPC.dateFr(c.jour);
+
+function corpsSpec() {
+  const s = specSel();
+  if (!s) return SP.liste.length ? '' : S.admin ? `<div class="panel glass empty" data-st><span class="ic">${ic('upload')}</span><h3>Déposez le premier fichier</h3><p>Ajoutez la grille du Département du Tarn, le cadre de cotation journalière ou le tarif Colas : l'outil reconnaît le tableau et reprend ses paramètres.</p></div>` : '';
+  const M = SPC.MODELES[s.modele];
+  const ongl = [['cotation', s.modele === 'tarn' ? 'Cotation du mois' : 'Cotation du jour'], ['parametres', 'Paramètres'], ['archives', `Archives (${SP.cot.length})`]];
+  return `<div class="panel glass sp-panel" data-st>
+    <div class="panel-h"><div><span class="label">${esc(M.nom)} · ${esc(M.frequence)}</span><h2 style="margin-top:4px">${esc(s.nom)}</h2>
+        <p>${esc(M.long)}.${s.gabarit_nom ? ` Modèle Excel : ${esc(s.gabarit_nom)}.` : ''}</p></div>
+      <div class="btn-row sp-tools"><div class="seg glass glide" id="spOnglets" aria-label="Vue"></div><div class="seg glass glide" id="spTaxe" aria-label="Prix HT ou TTC"></div></div></div>
+    <div id="spOnglet">${ongletSpec(s)}</div></div>`;
+}
+function ongletSpec(s) {
+  if (SP.onglet === 'parametres') return parametresSpec(s);
+  if (SP.onglet === 'archives') return archivesSpec(s);
+  return cotationSpec(s);
+}
+
+/* ---------- champs ---------- */
+const champNum = (path, lib, unite, { hint = '', dec, cls = '', attrs = '', cible = 's' } = {}) => {
+  const v = lirePath(cible === 's' ? SP.saisie : SP.config, path);
+  return `<label class="field ${cls}">${lib}<div class="money"><input class="in" data-${cible}="${path}" data-t="n" inputmode="decimal" autocomplete="off" value="${esc(inVal(v))}" ${S.admin ? '' : 'readonly'} ${attrs}><em>${unite}</em></div>${hint ? `<span class="hint">${hint}</span>` : ''}</label>`;
+};
+const champDate = (path, lib, type = 'date') => `<label class="field">${lib}<input class="in" type="${type}" data-s="${path}" data-t="d" value="${esc(lirePath(SP.saisie, path) || '')}" ${S.admin ? '' : 'readonly'}></label>`;
+const celNum = (path, v, { cls = '', cible = 'c', place = '' } = {}) => `<input class="in xs r ${cls}" data-${cible}="${path}" data-t="n" inputmode="decimal" autocomplete="off" value="${esc(inVal(v))}" placeholder="${place}" ${S.admin ? '' : 'readonly'}>`;
+const celTxt = (path, v, { cls = '', max = 120 } = {}) => `<input class="in xs ${cls}" data-c="${path}" data-t="t" maxlength="${max}" value="${esc(v || '')}" ${S.admin ? '' : 'readonly'}>`;
+
+/* =====================================================================
+   COTATION
+   ===================================================================== */
+function cotationSpec(s) {
+  const err = SPC.verifier(s.modele, SP.config, SP.saisie);
+  const corps = { tarn: cotationTarn, ccj: cotationCcj, colas: cotationColas }[s.modele](s);
+  return `${corps}
+    <div class="sp-pied">
+      <div class="sp-err" id="spErr">${listeErreurs(err)}</div>
+      <div class="btn-row sp-btns">
+        <button class="btn ghost mag" data-sp="excel" ${s.gabarit_nom ? '' : 'disabled title="Aucun modèle Excel"'}>${ic('xls')}Fichier Excel</button>
+        ${S.admin ? `<button class="btn mag" data-sp="enregistrer-cot" ${err.length ? 'disabled' : ''}>${ic('check')}Enregistrer la cotation</button>` : ''}
+      </div></div>`;
+}
+const listeErreurs = err => err.length ? `<p>${ic('alert')}<span>${err.map(esc).join(' ')}</span></p>` : '';
+
+/* ---------- Tarn ---------- */
+function cotationTarn(s) {
+  const c = SP.config;
+  return `<div class="fields sp-saisie">
+      ${champDate('mois', 'Mois de la grille', 'month')}
+      ${champDate('date_remise', 'Date de remise de la cotation')}
+      ${champDate('date_livraison', 'Date de livraison')}
+    </div>
+    <h3 class="sp-h3">Prix de base · plus grosse tranche, € HT par litre</h3>
+    <div class="fields sp-saisie sp-jaune">${c.produits.map(p => champNum('bases.' + p.id, `${esc(lib(p.libelle))} · ${esc(lib(p.tranches[p.base].libelle))}`, '€ HT / L')).join('')}</div>
+    <h3 class="sp-h3">Onglet LOT · prix non remisés, € ${htTtc()} par litre</h3>
+    <div class="sp-scroll"><table class="g sp-t"><thead><tr><th>Produit</th><th colspan="4">Tranches de volume (litres)</th></tr></thead><tbody>
+      ${c.produits.map(p => `<tr><td class="pal">${esc(lib(p.libelle))}</td>${p.tranches.map((t, i) => `<td class="sp-tr ${i === p.base ? 'base' : ''}"><small>${esc(lib(t.libelle))}</small><b data-o="m:${p.id}:${i}"></b></td>`).join('')}${'<td></td>'.repeat(4 - p.tranches.length)}</tr>`).join('')}
+    </tbody></table></div>
+    <h3 class="sp-h3">Lots · prix remisés, € ${htTtc()} par litre</h3>
+    <div class="sp-lots">${c.lots.map((l, li) => `<article class="sp-lot glass">
+      <div class="sp-lot-h"><b>${esc(l.nom)}</b><span class="hint">${esc(l.reference)}</span></div>
+      <div class="sp-scroll"><table class="g sp-t"><tbody>${l.produits.map(lp => { const p = c.produits.find(x => x.id === lp.id) || {}; return `<tr><td class="pal">${esc(lib(p.libelle))}</td>${lp.cols.map((_, i) => `<td class="sp-tr"><small>${esc(lib(lp.tranches[i] || ''))}</small><b data-o="l:${li}:${lp.id}:${i}"></b><span class="hint" data-o="lr:${li}:${lp.id}:${i}"></span></td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
+    </article>`).join('')}</div>`;
+}
+function sortiesTarn(res) {
+  const o = {}, c = SP.config;
+  for (const p of c.produits) res.maitre[p.id].forEach((v, i) => { o[`m:${p.id}:${i}`] = prixAff('tarn', v); });
+  res.lots.forEach((l, li) => l.produits.forEach(lp => lp.prix.forEach((v, i) => {
+    o[`l:${li}:${lp.id}:${i}`] = prixAff('tarn', lp.remise_prix[i]);
+    o[`lr:${li}:${lp.id}:${i}`] = SPC.num(v) ? `${prixAff('tarn', v)} − ${nf(lp.remises[i], 3)} €` : '';
+  })));
+  return o;
+}
+
+/* ---------- CCJ ---------- */
+const LIGNES_AFF = [
+  ['A', 'Platt\'s en USD / tonne', 3, true], ['B', 'Densité (tonne / m³)', 3, true], ['C', 'Parité USD / EURO', 4, true], ['D', 'Platt\'s en € / m³ · D = A × B × C', 4],
+  ['E', 'Taxes pétrolières réglementaires € / m³', 2], ['F', 'Transport routier € / m³', 2], ['G', 'Frais de structure € / m³', 2], ['H', 'Biocarburants € / m³', 2],
+  ['PP', 'Prix public € / m³ · PP = D + E + F + G + H', 4], ['R1', 'Remise contractuelle', 4], ['R2', 'Remise conjoncturelle', 4, true],
+  ['PN', 'Prix net € / m³ · PN = PP × R1 × R2', 4], ['L', 'Prix net € / litre', 4]
+];
+function enTetesCcj(c) {
+  const groupes = []; for (const k of c.colonnes) { const g = groupes[groupes.length - 1]; if (g && g.nom === k.groupe) g.n++; else groupes.push({ nom: k.groupe, n: 1 }); }
+  return `<tr><th class="sp-fix"></th>${groupes.map(g => `<th colspan="${g.n}" class="c">${esc(lib(g.nom))}</th>`).join('')}</tr>
+    <tr><th class="sp-fix">Tranche</th>${c.colonnes.map(k => `<th class="r sp-tranche">${esc(lib(k.tranche))}</th>`).join('')}</tr>`;
+}
+function cotationCcj(s) {
+  const c = SP.config, sa = SP.saisie, par = pariteJour(sa.jour), ti = ticpeInterne();
+  const groupes = SPC.PLATTS_CCJ.filter(g => c.colonnes.some(k => k.platts === g.k));
+  return `<div class="fields sp-saisie">
+      ${champDate('jour', 'Date de la cotation')}
+      ${champNum('parite', 'Parité USD / EURO (ligne C)', 'USD / €', { hint: `<span id="spPariteHint">${hintParite(par)}</span>`, cls: 'sp-j' })}
+      ${groupes.map(g => champNum('platts.' + g.k, `Platt's ${esc(g.nom)} (ligne A)`, 'USD / t', { cls: 'sp-j' })).join('')}
+      ${c.colonnes.some(k => k.ticpe === 'gnr') ? champNum('ticpe_gnr', 'TICPE GNR TP (ligne E des colonnes GNR)', '€ HT / m³', { hint: ti !== null ? `TICPE GNR TP de la grille interne : ${nf(ti, 2)} € HT par m³` : '' }) : ''}
+    </div>
+    <p class="hint sp-note">Cellules jaunes : saisies chaque jour (la remise conjoncturelle R2 se saisit dans le tableau). Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
+    <div class="sp-scroll"><table class="g sp-t sp-ccj"><thead>${enTetesCcj(c)}</thead><tbody>
+      ${LIGNES_AFF.map(([k, l, d, jaune]) => `<tr class="${jaune ? 'jaune' : ''} ${k === 'PN' || k === 'L' ? 'fort' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}</td>${c.colonnes.map(col => k === 'R2'
+        ? `<td class="r">${celNum('r2.' + col.id, sa.r2[col.id], { cible: 's' })}</td>`
+        : `<td class="r" data-o="${k}:${col.id}"></td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+}
+function hintParite(par) {
+  const sa = SP.saisie;
+  if (sa.parite_auto && par) return `Taux BCE du ${SPC.dateFr(par.jour)}`;
+  return `Saisie à la main${par ? ` · <button type="button" class="lien" data-sp="bce">reprendre la BCE (${nf(par.valeur, 4)})</button>` : ''}`;
+}
+function sortiesCcj(res) {
+  const o = {};
+  for (const col of res.colonnes) for (const [k, , d] of LIGNES_AFF) {
+    if (k === 'R2') continue;
+    const v = col[k];
+    o[`${k}:${col.id}`] = (k === 'PN' || k === 'L') ? (SPC.num(v) ? nf(SP.ttc ? SPC.ttc(v, tvaSpec()) : v, d) : '') : nf(v, d);
+  }
+  return o;
+}
+
+/* ---------- Colas ---------- */
+function cotationColas(s) {
+  const c = SP.config, sa = SP.saisie, par = pariteJour(sa.date_cotation), ti = ticpeInterne();
+  const plus = c.sites.length && SPC.num(c.differentiels.gazole_plus);
+  return `<div class="fields sp-saisie sp-3">
+      ${champDate('jour', 'Date de livraison')}
+      ${champDate('date_cotation', 'Date de cotation')}
+      ${champNum('parite', 'Parité €/$', 'USD / €', { hint: `<span id="spPariteHint">${hintParite(par)}</span>`, cls: 'sp-j' })}
+      ${champNum('platts_gazole', 'Platt\'s gazole', 'USD / t', { cls: 'sp-j' })}
+      ${champNum('platts_gnr', 'Platt\'s gazole non routier', 'USD / t', { cls: 'sp-j' })}
+      ${champNum('ticpe_go', 'TICPE gazole', '€ / m³')}
+      ${champNum('ticpe_gnr', 'TICPE GNR TP', '€ HT / m³', { hint: ti !== null ? `Grille interne : ${nf(ti, 2)} € HT par m³` : '' })}
+    </div>
+    <p class="hint sp-note">${esc(c.formule || '')}</p>
+    <div class="sp-chiffres"><span>Platt's gazole en € / m³ <b data-o="pgo"></b></span><span>Platt's GNR en € / m³ <b data-o="pgnr"></b></span>
+      <span>Site de référence : gazole <b data-o="rgo"></b> · GNR <b data-o="rgnr"></b></span></div>
+    <h3 class="sp-h3">Livraison cuve · € ${htTtc()} par m³</h3>
+    <div class="sp-scroll"><table class="g sp-t"><thead><tr><th>ID</th><th>Site</th><th>Ville</th><th class="r">Gazole</th>${plus ? '<th class="r">Gazole +</th>' : ''}<th class="r">GNR</th><th class="r">GNR +</th></tr></thead><tbody>
+      ${c.sites.map((x, i) => `<tr class="${x.ref ? 'sp-ref' : ''}"><td class="id">${esc(x.id)}</td><td>${esc(x.activite)}</td><td>${esc(x.ville)}</td><td class="r ttc" data-o="s:${i}:gazole"></td>${plus ? `<td class="r" data-o="s:${i}:gazole_plus"></td>` : ''}<td class="r ttc" data-o="s:${i}:gnr"></td><td class="r" data-o="s:${i}:gnr_plus"></td></tr>`).join('')}
+    </tbody></table></div>
+    ${c.bord ? `<h3 class="sp-h3">Bord à engin · GNR, € ${htTtc()} par m³</h3>
+    <div class="sp-scroll"><table class="g sp-t"><thead><tr><th>Département</th><th>Nom</th><th>Zone Platt's</th><th class="r">GNR</th></tr></thead><tbody>
+      ${c.bord.lignes.map(l => `<tr><td class="id">${esc(l.dep)}</td><td>${esc(l.nom)}</td><td>${esc(l.zone)}</td><td class="r ttc" data-o="bord"></td></tr>`).join('')}
+    </tbody></table></div>` : ''}`;
+}
+function sortiesColas(res) {
+  const o = { pgo: nf(res.part_gazole, 2), pgnr: nf(res.part_gnr, 2), rgo: prixAff('colas', res.ref_gazole), rgnr: prixAff('colas', res.ref_gnr), bord: prixAff('colas', res.bord) };
+  res.sites.forEach((x, i) => { for (const k of ['gazole', 'gazole_plus', 'gnr', 'gnr_plus']) o[`s:${i}:${k}`] = prixAff('colas', x[k]); });
+  return o;
+}
+
+/* mise à jour des cellules calculées, sans redessiner les champs (le curseur reste en place) */
+function majSorties() {
+  const s = specSel(); if (!s || SP.onglet !== 'cotation') return;
+  const res = SPC.calculer(s.modele, SP.config, SP.saisie);
+  const o = { tarn: sortiesTarn, ccj: sortiesCcj, colas: sortiesColas }[s.modele](res);
+  $$('#spOnglet [data-o]').forEach(el => { const k = el.dataset.o; el.textContent = k in o ? o[k] : ''; });
+  const bo = $$('[data-o="bord"]'); bo.forEach(el => { el.textContent = o.bord || ''; });
+  const err = SPC.verifier(s.modele, SP.config, SP.saisie);
+  const e = $('#spErr'); if (e) e.innerHTML = listeErreurs(err);
+  const b = $('[data-sp="enregistrer-cot"]'); if (b) b.disabled = !!err.length;
+}
+
+/* =====================================================================
+   PARAMÈTRES
+   ===================================================================== */
+function parametresSpec(s) {
+  const corps = { tarn: paramsTarn, ccj: paramsCcj, colas: paramsColas }[s.modele]();
+  return `${S.admin ? '' : '<p class="hint sp-note">Lecture seule : seuls les administrateurs modifient les paramètres.</p>'}
+    <div class="fields sp-saisie">
+      <label class="field">Nom de la grille<input class="in" data-c="__nom" data-t="t" maxlength="80" value="${esc(s.nom)}" ${S.admin ? '' : 'readonly'}></label>
+      <label class="field">Destinataires (séparés par des virgules)<input class="in" data-c="__dest" data-t="t" value="${esc((s.destinataires || []).join(', '))}" placeholder="adresse@client.fr" ${S.admin ? '' : 'readonly'}><span class="hint">Pour mémoire : l'envoi par e-mail viendra dans un second temps.</span></label>
+    </div>
+    ${corps}
+    ${S.admin ? `<div class="sp-pied"><div class="btn-row sp-btns">
+      <button class="btn ghost mag" data-sp="remplacer">${ic('upload')}Remplacer le modèle Excel</button>
+      <button class="btn ghost mag danger-t" data-sp="supprimer">${ic('trash')}Supprimer la grille</button>
+      <button class="btn mag" data-sp="enregistrer-par" disabled>${ic('check')}Enregistrer les paramètres</button></div></div>` : ''}`;
+}
+function paramsTarn() {
+  const c = SP.config;
+  return `<h3 class="sp-h3">Onglet LOT · écart de chaque tranche par rapport au prix de base, € par litre</h3>
+    <div class="sp-scroll"><table class="g sp-t"><tbody>${c.produits.map((p, pi) => `<tr><td class="pal">${esc(lib(p.libelle))}</td>${p.tranches.map((t, i) => `<td class="sp-tr"><small>${esc(lib(t.libelle))}</small>${i === p.base ? '<span class="chip">Prix de base</span>' : celNum(`produits.${pi}.tranches.${i}.ecart`, t.ecart)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <h3 class="sp-h3">Remise de chaque lot, € par litre</h3>
+    <div class="sp-lots">${c.lots.map((l, li) => `<article class="sp-lot glass"><div class="sp-lot-h"><b>${esc(l.nom)}</b><span class="hint">${esc(l.reference)}</span></div>
+      <div class="sp-scroll"><table class="g sp-t"><tbody>${l.produits.map((lp, pi) => { const p = c.produits.find(x => x.id === lp.id) || {}; return `<tr><td class="pal">${esc(lib(p.libelle))}</td>${lp.remises.map((r, i) => `<td class="sp-tr"><small>${esc(lib(lp.tranches[i] || ''))}</small>${celNum(`lots.${li}.produits.${pi}.remises.${i}`, r)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div></article>`).join('')}</div>`;
+}
+function paramsCcj() {
+  const c = SP.config;
+  const L = [['B', 'Densité (tonne / m³)', 'Ligne jaune, change rarement'], ['E', 'Taxes pétrolières € / m³', 'Colonnes GNR : TICPE de la cotation du jour'], ['F', 'Transport € / m³', 'Révisé chaque trimestre'], ['G', 'Frais de structure € / m³', 'Fixe (bordereau de prix)'], ['H', 'Biocarburants € / m³', 'Révisable sur justificatif'], ['R1', 'Remise contractuelle', 'Fixe (bordereau de prix)']];
+  return `<p class="hint sp-note">Une case vide reste vide (elle compte 0 dans le prix public, comme dans le fichier du client).</p>
+    <div class="fields sp-saisie"><label class="field">Entreprise<input class="in" data-c="entreprise" data-t="t" maxlength="60" value="${esc(c.entreprise || '')}" ${S.admin ? '' : 'readonly'}></label></div>
+    <div class="sp-scroll"><table class="g sp-t sp-ccj"><thead>${enTetesCcj(c)}</thead><tbody>
+      ${L.map(([k, l, h]) => `<tr class="${k === 'B' ? 'jaune' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}<small class="hint">${esc(h)}</small></td>${c.colonnes.map((col, i) => `<td class="r">${k === 'E' && col.ticpe === 'gnr' ? '<span class="hint">TICPE GNR</span>' : celNum(`colonnes.${i}.${k}`, col[k])}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+}
+function paramsColas() {
+  const c = SP.config;
+  return `<h3 class="sp-h3">Différentiels du site de référence et densités</h3>
+    <div class="fields sp-saisie sp-3">
+      ${champNum('differentiels.gazole', 'Différentiel gazole', '€ / m³', { cible: 'c' })}
+      ${champNum('differentiels.gnr', 'Différentiel GNR', '€ / m³', { cible: 'c' })}
+      ${champNum('differentiels.gnr_plus', 'Supplément GNR +', '€ / m³', { cible: 'c' })}
+      ${champNum('differentiels.gazole_plus', 'Supplément gazole + (vide = pas de prix)', '€ / m³', { cible: 'c' })}
+      ${champNum('densites.gazole', 'Densité gazole (à 15 °C)', 't / m³', { cible: 'c' })}
+      ${champNum('densites.gnr', 'Densité GNR (à 15 °C)', 't / m³', { cible: 'c' })}
+      ${c.bord ? champNum('bord.diff', 'Bord à engin : différentiel', '€ / m³', { cible: 'c' }) + champNum('bord.plus', 'Bord à engin : supplément', '€ / m³', { cible: 'c' }) : ''}
+    </div>
+    <h3 class="sp-h3">Sites · écart avec le site de référence, € par m³ (vide = produit non livré)</h3>
+    <div class="sp-scroll"><table class="g sp-t sp-sites"><thead><tr><th>Réf.</th><th>ID</th><th>Site</th><th>Ville</th><th>CP</th><th class="r">Écart gazole</th><th class="r">Écart GNR</th><th></th></tr></thead><tbody>
+      ${c.sites.map((x, i) => `<tr class="${x.ref ? 'sp-ref' : ''}">
+        <td><input type="radio" name="spRef" data-sp="ref" data-i="${i}" ${x.ref ? 'checked' : ''} ${S.admin ? '' : 'disabled'} aria-label="Site de référence"></td>
+        <td>${celNum(`sites.${i}.id`, x.id, { cls: 'sp-id' })}</td><td>${celTxt(`sites.${i}.activite`, x.activite, { cls: 'wide' })}</td>
+        <td>${celTxt(`sites.${i}.ville`, x.ville)}</td><td>${celNum(`sites.${i}.cp`, x.cp, { cls: 'sp-cp' })}</td>
+        <td class="r">${x.ref ? '<span class="chip">Référence</span>' : celNum(`sites.${i}.ecarts.gazole`, x.ecarts.gazole, { place: '—' })}</td>
+        <td class="r">${x.ref ? '<span class="chip">Référence</span>' : celNum(`sites.${i}.ecarts.gnr`, x.ecarts.gnr, { place: '—' })}</td>
+        <td>${S.admin && !x.ref ? `<button class="icon-btn sm mag" data-sp="suppr-site" data-i="${i}" aria-label="Retirer le site ${esc(x.activite)}" title="Retirer le site">${ic('x')}</button>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${S.admin ? `<div style="padding-top:12px"><button type="button" class="lien" data-sp="ajout-site">${ic('plus')}Ajouter un site</button></div>` : ''}`;
+}
+
+/* =====================================================================
+   ARCHIVES
+   ===================================================================== */
+function archivesSpec(s) {
+  if (!SP.cot.length) return `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune cotation enregistrée</h3><p>Chaque cotation enregistrée est conservée ici avec ses valeurs et ses paramètres du moment.</p></div>`;
+  return `<div class="list">${SP.cot.map(c => {
+    const d = dateHeure(c.cree_le);
+    return `<div class="row sp-arch"><div class="row-t"><b>${esc(libCotation(s.modele, c))}</b><span class="hint">Enregistrée le ${d.j} à ${d.h}${c.cree_par_email ? ' par ' + esc(c.cree_par_email) : ''} · ${esc(resumeCotation(s.modele, c))}</span></div>
+      <div class="btn-row"><button class="btn ghost sm mag" data-sp="reprendre" data-id="${c.id}">${ic('undo')}Reprendre</button>
+        <button class="btn ghost sm mag" data-sp="excel-arch" data-id="${c.id}" ${s.gabarit_nom ? '' : 'disabled'}>${ic('xls')}Excel</button>
+        ${S.admin ? `<button class="icon-btn sm mag" data-sp="suppr-cot" data-id="${c.id}" aria-label="Supprimer la cotation" title="Supprimer">${ic('trash')}</button>` : ''}</div></div>`;
+  }).join('')}</div>`;
+}
+function resumeCotation(modele, c) {
+  const s = c.saisie || {};
+  if (modele === 'tarn') return Object.entries(s.bases || {}).map(([k, v]) => `${k.replace('_sup', ' sup.').toUpperCase()} ${nf(v, 3)}`).join(' · ');
+  if (modele === 'ccj') return `Parité ${nf(s.parite, 4)} · Platt's ${Object.values(s.platts || {}).map(v => nf(v, 2)).join(' / ')}`;
+  return `Parité ${nf(s.parite, 4)} · Platt's gazole ${nf(s.platts_gazole, 2)} · GNR ${nf(s.platts_gnr, 2)}`;
+}
+
+/* =====================================================================
+   ÉVÉNEMENTS
+   ===================================================================== */
+function brancherSpec() {
+  const s = specSel();
+  if (s) {
+    seg($('#spOnglets'), [['cotation', s.modele === 'tarn' ? 'Cotation du mois' : 'Cotation du jour'], ['parametres', 'Paramètres'], ['archives', `Archives (${SP.cot.length})`]], SP.onglet, k => changerOnglet(k));
+    seg($('#spTaxe'), [['ht', 'HT'], ['ttc', 'TTC']], SP.ttc ? 'ttc' : 'ht', k => { SP.ttc = k === 'ttc'; redessinerOnglet(false); });
+    majSorties();
+  }
+  const v = $('#v-spec');
+  v.oninput = surSaisie; v.onchange = surChangement; v.onclick = surClic;
+}
+async function changerOnglet(k) {
+  if (SP.onglet === 'parametres' && SP.dirty && k !== 'parametres') {
+    if (!confirm('Les paramètres modifiés ne sont pas enregistrés. Les abandonner ?')) { redessinerCorps(); return; }
+    SP.config = clone(specSel().config); SP.dirty = false; delete SP._nom; delete SP._dest;
+  }
+  SP.onglet = k; await redessinerOnglet(true);
+}
+function redessinerCorps() { const box = $('#spCorps'); if (!box) return; box.innerHTML = corpsSpec(); brancherSpec(); }
+async function redessinerOnglet(anime) {
+  const box = $('#spOnglet'), s = specSel(); if (!box || !s) return;
+  if (anime) await animOut(box, -4, 140);
+  box.innerHTML = ongletSpec(s);
+  box.getAnimations().forEach(a => a.cancel());
+  if (anime) box.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 150 : 360, easing: EASE });
+  majSorties();
+  const b = $('[data-sp="enregistrer-par"]'); if (b) b.disabled = !SP.dirty;
+}
+async function choisirSpec(id) {
+  if (SP.dirty && !confirm('Les paramètres modifiés ne sont pas enregistrés. Les abandonner ?')) return;
+  SP.sel = id; store.set('gt-spec-sel', id); SP.onglet = 'cotation';
+  const box = $('#spCorps'); await animOut(box, -6, 160);
+  await chargerCotations(); preparer();
+  $$('.sp-cartes [data-sp="choisir"]').forEach(b => { const on = +b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  box.innerHTML = corpsSpec(); box.getAnimations().forEach(a => a.cancel());
+  brancherSpec(); stagger(box);
+}
+
+function surSaisie(e) {
+  const el = e.target; if (!el.matches('input[data-s],input[data-c]')) return;
+  const t = el.dataset.t;
+  const v = t === 'n' ? (el.value.trim() === '' ? null : SPC.lireNombre(el.value)) : el.value;
+  el.classList.toggle('bad', t === 'n' && el.value.trim() !== '' && v === null);
+  if (t === 'n' && el.value.trim() !== '' && v === null) return;
+  if (el.dataset.s) {
+    ecrirePath(SP.saisie, el.dataset.s, v);
+    if (el.dataset.s === 'parite') { SP.saisie.parite_auto = false; const h = $('#spPariteHint'); if (h) h.innerHTML = hintParite(pariteJour(dateParite())); }
+    majSorties();
+  } else {
+    const p = el.dataset.c;
+    if (p === '__nom' || p === '__dest') SP['_' + p.slice(2)] = v; else ecrirePath(SP.config, p, v);
+    SP.dirty = true; const b = $('[data-sp="enregistrer-par"]'); if (b) b.disabled = false;
+  }
+}
+const dateParite = () => specSel().modele === 'colas' ? SP.saisie.date_cotation : SP.saisie.jour;
+function surChangement(e) {
+  const el = e.target;
+  if (el.id === 'spHeure') return reglerHeure(el.value);
+  if (el.matches('input[data-sp="ref"]')) return changerReference(+el.dataset.i);
+  if (!el.matches('input[data-s][data-t="d"]')) return;
+  ecrirePath(SP.saisie, el.dataset.s, el.value);
+  if (el.dataset.s === 'mois' && el.value && !SP.saisie.date_remise) SP.saisie.date_remise = el.value + '-01';
+  // la parité suit la date tant qu'elle n'a pas été saisie à la main
+  const s = specSel();
+  if (s.modele !== 'tarn' && (el.dataset.s === 'jour' || el.dataset.s === 'date_cotation')) {
+    const par = pariteJour(dateParite());
+    if (SP.saisie.parite_auto && par) { SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; const i = $('input[data-s="parite"]'); if (i) i.value = inVal(par.valeur); }
+    const h = $('#spPariteHint'); if (h) h.innerHTML = hintParite(par);
+  }
+  majSorties();
+}
+// nouveau site de référence : les écarts et les différentiels sont recalés pour que les prix ne bougent pas
+function changerReference(i) {
+  const c = SP.config, n = c.sites[i], df = c.differentiels;
+  for (const k of ['gazole', 'gnr']) {
+    const e0 = SPC.num(n.ecarts[k]) ? n.ecarts[k] : 0;
+    if (SPC.num(df[k])) df[k] = SPC.arr(df[k] + e0, 4);
+    for (const x of c.sites) if (SPC.num(x.ecarts[k])) x.ecarts[k] = SPC.arr(x.ecarts[k] - e0, 4);
+  }
+  c.sites.forEach((x, j) => { x.ref = j === i; });
+  SP.dirty = true; redessinerOnglet(false);
+}
+async function surClic(e) {
+  const b = e.target.closest('[data-sp]'); if (!b || b.matches('input')) return;
+  const a = b.dataset.sp, id = +b.dataset.id;
+  if (a === 'choisir') return choisirSpec(id);
+  if (a === 'importer') { SP.remplacer = false; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
+  if (a === 'remplacer') { SP.remplacer = true; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
+  if (a === 'parite') return actualiserParite(b);
+  if (a === 'bce') { const par = pariteJour(dateParite()); if (!par) return; SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; SP.saisie.parite_auto = true; const i = $('input[data-s="parite"]'); if (i) { i.value = inVal(par.valeur); i.classList.remove('bad'); } $('#spPariteHint').innerHTML = hintParite(par); return majSorties(); }
+  if (a === 'excel') return exporterExcel(b, specSel(), SP.config, SP.saisie);
+  if (a === 'excel-arch') { const c = SP.cot.find(x => x.id === id); return c && exporterExcel(b, specSel(), c.config, c.saisie); }
+  if (a === 'reprendre') { const c = SP.cot.find(x => x.id === id); if (!c) return; SP.saisie = clone(c.saisie); SP.onglet = 'cotation'; redessinerCorps(); return toast(`Valeurs reprises (${libCotation(specSel().modele, c)}) : vérifiez la date avant d'enregistrer`); }
+  if (a === 'enregistrer-cot') return enregistrerCotation(b);
+  if (a === 'suppr-cot') return supprimerCotation(b, id);
+  if (a === 'enregistrer-par') return enregistrerParametres(b);
+  if (a === 'supprimer') return supprimerSpec(b);
+  if (a === 'ajout-site') { const r = SP.config.sites.find(x => x.ref) || {}; SP.config.sites.push({ id: null, ref: false, filiale: r.filiale || '', site: r.site || '', activite: '', adresse: '', cp: null, ville: '', zone: r.zone || '', type_cuve: '', acces_gp: '', gp_pp: '', stock_gnr: null, stock_gazole: null, stock_fioul: null, conso_gnr: null, conso_gazole: null, conso_fioul: null, ecarts: { gazole: null, gnr: 0 } }); SP.dirty = true; await redessinerOnglet(false); const l = $$('.sp-sites tbody tr'); const tr = l[l.length - 1]; if (tr) { const i = $('input[data-c$=".activite"]', tr); if (i) i.focus(); } return; }
+  if (a === 'suppr-site') { SP.config.sites.splice(+b.dataset.i, 1); SP.dirty = true; return redessinerOnglet(false); }
+}
+
+/* ---------- import du fichier Excel du client ---------- */
+const enBase64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const depuisBase64 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+async function importerFichier() {
+  const f = $('#spFichier').files[0]; if (!f) return;
+  if (f.size > 2e6) return toast('Fichier trop lourd (2 Mo au plus)', 'alert');
+  try {
+    await chargerFflate();
+    const u8 = new Uint8Array(await f.arrayBuffer());
+    const imp = SPX.importer(fflate.unzipSync(u8));
+    const s = SP.remplacer ? specSel() : null;
+    if (s && s.modele !== imp.modele) return toast(`Ce fichier est un autre type de grille (${SPC.MODELES[imp.modele].nom}) : ajoutez-le comme nouvelle grille`, 'alert');
+    if (s && !confirm(`Remplacer le modèle Excel de « ${s.nom} » par « ${f.name} » ? La structure et les paramètres sont repris du nouveau fichier ; les archives ne changent pas.`)) return;
+    imp.config.saisie_initiale = imp.saisie;
+    const corps = { nom: s ? s.nom : imp.nom, modele: imp.modele, config: imp.config, destinataires: s ? s.destinataires : [], gabarit: enBase64(u8), gabarit_nom: f.name };
+    const r = await sb.rpc('gt_spec_enregistrer', { p_id: s ? s.id : null, p_spec: corps });
+    if (r.error) throw r.error;
+    SP.sel = r.data; store.set('gt-spec-sel', r.data); SP.onglet = s ? 'parametres' : 'cotation'; delete SP.gabarits[r.data];
+    await chargerSpec(); preparer(); renderSpec(); stagger($('#v-spec'));
+    toast(s ? 'Modèle Excel remplacé' : `Grille « ${corps.nom} » ajoutée : valeurs reprises du fichier, à vérifier`);
+  } catch (e) { toast(msgErreur(e, 'Lecture du fichier impossible'), 'alert'); }
+}
+
+/* ---------- export Excel au format du client ---------- */
+async function exporterExcel(btn, s, config, saisie) {
+  if (!s) return;
+  btn.disabled = true;
+  try {
+    await chargerFflate();
+    if (!SP.gabarits[s.id]) {
+      const r = await sb.from('gt_spec').select('gabarit').eq('id', s.id).single();
+      if (r.error || !r.data.gabarit) throw r.error || new Error('Aucun modèle Excel pour cette grille.');
+      SP.gabarits[s.id] = r.data.gabarit;
+    }
+    const fichiers = fflate.unzipSync(depuisBase64(SP.gabarits[s.id]));
+    const res = SPC.calculer(s.modele, config, saisie);
+    const out = SPX.exporter(fichiers, s.modele, config, saisie, res);
+    const blob = new Blob([fflate.zipSync(out)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = SPX.nomFichier(s.nom, s.modele, saisie);
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    toast('Fichier Excel prêt');
+  } catch (e) { toast(msgErreur(e, 'Export Excel impossible'), 'alert'); }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- enregistrements ---------- */
+async function enregistrerCotation(btn) {
+  const s = specSel(), err = SPC.verifier(s.modele, SP.config, SP.saisie);
+  if (err.length) return toast(err[0], 'alert');
+  const jour = SPC.jourCotation(s.modele, SP.saisie);
+  const deja = SP.cot.find(c => c.jour === jour);
+  if (deja && !confirm(`Une cotation existe déjà pour ${libCotation(s.modele, deja)}. En enregistrer une nouvelle ? (l'ancienne reste dans les archives)`)) return;
+  btn.disabled = true;
+  const res = SPC.calculer(s.modele, SP.config, SP.saisie);
+  const r = await sb.rpc('gt_spec_coter', { p_spec_id: s.id, p_jour: jour, p_saisie: SP.saisie, p_config: SP.config, p_resultat: res });
+  if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Enregistrement impossible'), 'alert'); }
+  await chargerCotations();
+  toast('Cotation enregistrée');
+  redessinerCorps();
+  $$('.sp-cartes [data-sp="choisir"]').forEach(b => { if (+b.dataset.id === s.id) b.outerHTML = carteSpec(s); });
+}
+async function supprimerCotation(btn, id) {
+  const s = specSel(), c = SP.cot.find(x => x.id === id); if (!c) return;
+  if (!confirm(`Supprimer la cotation de ${libCotation(s.modele, c)} ? Une copie reste dans l'historique.`)) return;
+  btn.disabled = true;
+  const r = await sb.rpc('gt_spec_cotation_supprimer', { p_id: id });
+  if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Suppression impossible'), 'alert'); }
+  await chargerCotations(); SP.onglet = 'archives';
+  redessinerCorps(); toast('Cotation supprimée');
+}
+async function enregistrerParametres(btn) {
+  const s = specSel();
+  const nom = (SP._nom ?? s.nom).trim();
+  const dest = (SP._dest ?? s.destinataires.join(', ')).split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  if (!nom) return toast('Le nom est obligatoire', 'alert');
+  if (s.modele === 'colas' && !SP.config.sites.some(x => x.ref)) return toast('Choisissez le site de référence', 'alert');
+  btn.disabled = true;
+  const r = await sb.rpc('gt_spec_enregistrer', { p_id: s.id, p_spec: { nom, modele: s.modele, config: SP.config, destinataires: dest } });
+  if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Enregistrement impossible'), 'alert'); }
+  SP.dirty = false; delete SP._nom; delete SP._dest;
+  const saisie = SP.saisie;
+  await chargerSpec(); preparer(); SP.saisie = saisie; renderSpec();
+  toast('Paramètres enregistrés');
+}
+async function supprimerSpec(btn) {
+  const s = specSel();
+  if (!confirm(`Supprimer la grille « ${s.nom} » et ses ${SP.cot.length} cotation(s) ? Une copie des paramètres reste dans l'historique.`)) return;
+  btn.disabled = true;
+  const r = await sb.rpc('gt_spec_supprimer', { p_id: s.id });
+  if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Suppression impossible'), 'alert'); }
+  SP.sel = null; SP.dirty = false; SP.onglet = 'cotation'; SP.config = null;
+  await chargerSpec(); preparer(); renderSpec(); toast('Grille supprimée');
+}
+
+/* ---------- parité ---------- */
+async function actualiserParite(btn) {
+  btn.disabled = true;
+  const r = await sb.rpc('gt_parite_actualiser');
+  if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Lecture de la BCE impossible'), 'alert'); }
+  let etat = r.data;
+  for (let i = 0; i < 8 && etat !== 'lu' && etat !== 'erreur'; i++) {
+    await new Promise(ok => setTimeout(ok, 1500));
+    const s = await sb.rpc('gt_parite_suivre'); etat = s.error ? 'erreur' : s.data;
+    if (etat === 'rien') break;
+  }
+  await chargerSpec();
+  if (SP.saisie && SP.saisie.parite_auto) { const par = pariteJour(dateParite()); if (par) { SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; } }
+  renderSpec();
+  toast(etat === 'erreur' ? 'La BCE n\'a pas répondu : nouvel essai automatique dans 5 minutes' : `Parité BCE à jour : ${nf(+SP.parites[0].usd_eur, 4)}`, etat === 'erreur' ? 'alert' : 'check');
+}
+async function reglerHeure(h) {
+  const r = await sb.rpc('gt_parite_regler', { p_heure: h });
+  if (r.error) return toast(msgErreur(r.error, 'Heure non enregistrée'), 'alert');
+  SP.reglage.heure = h; toast(`Lecture automatique de la parité à ${h.replace(':', ' h ')}`);
+}
+
+/* ---------- historique (appelé par decrireJournalTP) ---------- */
+function decrireJournalSpec(e) {
+  const d = e.detail || {};
+  if (e.action === 'spec_grille_enregistree') return { t: `Grille spécifique ${d.avant ? 'modifiée' : 'ajoutée'} : ${d.nom}`, i: 'table', c: '', p: SPC.MODELES[d.modele] ? SPC.MODELES[d.modele].nom : '', l: d.apres && d.apres.destinataires && d.apres.destinataires.length ? [`Destinataires : ${d.apres.destinataires.join(', ')}`] : [] };
+  if (e.action === 'spec_grille_supprimee') return { t: `Grille spécifique supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
+  if (e.action === 'spec_cotation_enregistree') return { t: `Cotation enregistrée : ${d.nom}`, i: 'check', c: '', p: SPC.dateFr(d.jour), l: [] };
+  if (e.action === 'spec_cotation_supprimee') return { t: 'Cotation spécifique supprimée', i: 'trash', c: 'err', p: SPC.dateFr(d.jour), l: [] };
+  return null;
+}
