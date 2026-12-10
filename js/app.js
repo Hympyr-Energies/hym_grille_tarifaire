@@ -53,7 +53,7 @@ const S = {
 };
 /* Vues de la page (une <section data-view> chacune). La navigation (rail, barre mobile, sous-onglets, adresses,
    recherche) est dans js/nav.js : elle choisit une adresse (#grilles/produits…) qui affiche l'une de ces vues. */
-const VUES = ['grille', 'tp', 'donnees', 'archives', 'historique'];
+const VUES = ['grille', 'tp', 'spec', 'donnees', 'archives', 'historique'];
 const courante = () => S.grilles[0] || null;
 const precedente = () => S.grilles[1] || null;
 /* Ordre des grilles : 1 = en vigueur, 2 = précédente (base des variations), puis le reste.
@@ -145,6 +145,7 @@ async function afficherVue(tab, { instant } = {}) {
 function renderTab(tab) {
   if (tab === 'grille') { if (S.enregistrement) { S.nouvelle = false; S.enregistrement = null; } renderGrille(); } // revenir sur l'onglet après un enregistrement montre la grille en vigueur
   else if (tab === 'tp') renderTP();
+  else if (tab === 'spec') renderSpec();
   else if (tab === 'donnees') renderDonnees();
   else if (tab === 'archives') renderArchives();
   else if (tab === 'calcul') renderCalcul();
@@ -966,7 +967,7 @@ $('#calcEnregistrer').onclick = async () => {
 /* =====================================================================
    ONGLET HISTORIQUE
    ===================================================================== */
-const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['tp', 'Chantiers TP'], ['formules', 'Mode de calcul'], ['acces', 'Accès'], ['envoi', 'E-mails']];
+const HIST_F = [['tout', 'Tout'], ['grille', 'Grilles'], ['tp', 'Grilles PRO'], ['formules', 'Mode de calcul'], ['acces', 'Accès'], ['envoi', 'E-mails']];
 function renderHistorique() {
   seg($('#histFiltre'), HIST_F, S.histFiltre, k => { S.histFiltre = k; listeHistorique(true); });
   listeHistorique(false);
@@ -1026,7 +1027,7 @@ function decrireJournal(e) {
 }
 function listeHistorique(anim) {
   const box = $('#histList');
-  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_') || e.action.startsWith('cli_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
+  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_') || e.action.startsWith('cli_') || e.action.startsWith('spec_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
   const l = S.journal.filter(fl);
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
   box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);

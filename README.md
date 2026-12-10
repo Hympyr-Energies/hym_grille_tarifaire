@@ -50,6 +50,24 @@ Demandé par Quentin le 04/12/2026.
 - Test : `select public.gt_tp_alerte_declencher(true);` puis `select * from public.gt_tp_alertes order by id desc;`
 - Destinataires : `update public.gt_tp_alerte set destinataires = array['andrea.d@hympyr.fr'] where id = 1;` · suspendre : `set actif = false`.
 
+## Grilles spécifiques (Département du Tarn, cadre de cotation 20MC0353AOO, Colas)
+
+Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposés par certains clients, chacun avec son propre mode de calcul, et produire le fichier Excel au format du client. Adresse : `#grilles/specifiques`.
+
+| Modèle | Calcul (`js/spec-calcul.js`) | Saisie |
+| --- | --- | --- |
+| Lots mensuels (Tarn) | Prix d'une tranche = prix de base du produit + écart de la tranche (€ HT/L). L'onglet « LOT » conditionne les lots : prix remisé = prix de la tranche − remise du lot. | Mois, dates, un prix de base par produit |
+| Cotation journalière Platt's (CCJ) | D = A × B × C ; PP = D + E + F + G + H ; PN = arrondi(PP × R1 × R2, 4) ; PN ÷ 1 000 = €/L. Une case blanche vide reste vide (0 dans la somme). | Date, Platt's par produit, parité (BCE), TICPE GNR, R2 par colonne |
+| Tarif journalier par site (Colas) | Site de référence = Platt's × densité ÷ parité + différentiel + TICPE ; autres sites = référence + écart du site ; GNR+ = GNR + supplément ; bord à engin = Platt's GNR € + TICPE GNR + différentiel + supplément. | Dates, Platt's gazole et GNR, parité (BCE), TICPE gazole et GNR |
+
+- **Ajout d'une grille** : un administrateur dépose le fichier Excel du client ; l'outil reconnaît le tableau (`js/spec-xlsx.js`), reprend sa structure et ses paramètres, et garde le fichier comme modèle de l'export.
+- **Export** : le modèle du client est rempli (cellules de saisie, valeurs des formules), ses formules et mises en forme sont gardées ; Excel recalcule à l'ouverture. Tarn : les onglets lots renvoient à l'onglet LOT (`=LOT!F12`). Colas : la colonne GNR utilise les cases Platt's GNR et densité GNR ; les lignes de sites suivent la liste de l'outil.
+- **Parité USD / EURO** : taux de référence de la BCE (fichier public des 90 derniers jours), lu par la base chaque jour ouvré à l'heure réglée (16 h 30 par défaut, publication BCE vers 16 h) ; bouton « Actualiser ». La cotation prend le dernier taux publié au plus tard à sa date, modifiable à la main.
+- **TICPE GNR** : TICPE GNR TP de la grille interne en vigueur, en HT (396 € TTC = 330 € HT par m³), modifiable dans chaque cotation.
+- **HT / TTC** : calcul en HT ; l'affichage peut passer en TTC (× 1 + TVA). Le fichier Excel reste au format HT du client.
+- **Archives** : chaque cotation enregistrée garde sa saisie, ses paramètres et son résultat ; « Reprendre » recharge ses valeurs, « Excel » régénère son fichier.
+- **Mise en service** : Supabase › SQL Editor, `supabase/sql/49a` à `49e`, un fichier par onglet, dans l'ordre. Le 49e programme la lecture de la parité (pg_cron toutes les 5 minutes, pg_net) et fait une première lecture.
+
 ## Droits
 
 Rôles de l'outil dans `portail_acces` : `admin` (édition) et `lecteur` (lecture seule). Ils se donnent dans le portail, Administration > Collaborateurs, avec une date de fin facultative pour un administrateur temporaire.
@@ -74,6 +92,8 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `js/tp.js`, `js/tp-pdf.js` | Onglet Chantiers TP et ses deux PDF (grille chantiers interne, bordereau SMDEA) |
 | `supabase/sql/24_grille_chantiers_tp.sql` | Chantiers TP : tables, calcul, droits, historique (à exécuter après le 23) |
 | `supabase/functions/gt-direm` | Lecture automatique du barème DIREM sur le site du ministère |
+| `js/spec-calcul.js`, `js/spec-xlsx.js`, `js/spec.js` | Grilles spécifiques : calcul, lecture et remplissage des Excel des clients, écran |
+| `supabase/sql/49a…49e_*.sql` | Grilles spécifiques et parité BCE (à exécuter dans l'ordre, un fichier par onglet) |
 | `tests/` | `node --test tests/*.mjs` |
 
 Aucun build. Bibliothèques chargées depuis un CDN : supabase-js 2.45.4, Chart.js 4.4.1, jsPDF 2.5.1 (à la demande), police Poppins.

@@ -26,6 +26,7 @@ const ROUTES = {
   'grilles/produits': { vue: 'grille', groupe: 'grilles', nom: 'Grille interne', long: 'Grilles tarifaires · Grille interne', mots: 'produits grille interne fioul gnr fod prfod prgnr en vigueur particuliers agricole' },
   'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', nom: 'Grille TP', long: 'Grilles tarifaires · Grille TP', mots: 'pro generale chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
   'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'Grilles personnalisées', long: 'Grilles tarifaires · Grilles personnalisées', mots: 'pro specifiques personnalisees clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
+  'grilles/specifiques': { vue: 'spec', groupe: 'grilles', nom: 'Grilles spécifiques', long: 'Grilles tarifaires · Grilles spécifiques', mots: 'specifiques cotation journaliere mensuelle tarn departement lots colas ccj 20mc0353aoo groupement platts parite bce excel' },
   'tableau-de-bord': { vue: 'donnees', groupe: 'tdb', nom: 'Tableau de bord', long: 'Tableau de bord', mots: 'donnees courbe evolution prix graphique variations' },
   'archives/produits': { vue: 'archives', groupe: 'archives', nom: 'Grille interne', long: 'Archives · Grille interne', mots: 'produits anciennes grilles date historique prix' },
   'archives/pro-generale': { vue: 'tp', tp: 'semaines', groupe: 'archives', nom: 'Grille TP', long: 'Archives · Grille TP', mots: 'pro generale tp semaines chantiers anciennes' },
@@ -41,7 +42,7 @@ const GROUPES = [
 const ROUTE_TP = { chantiers: 'grilles/pro-generale', clients: 'grilles/pro-specifiques', semaines: 'archives/pro-generale', 'archives-cli': 'archives/pro-specifiques' };
 // anciennes adresses (#grille, #tp…) : les favoris et liens déjà partagés continuent de fonctionner
 // « grilles/smdea » : SMDEA est devenue une grille spécifique par lots (lot 3)
-const ANCIENNES = { grille: 'grilles/produits', donnees: 'tableau-de-bord', archives: 'archives/produits', calcul: 'grilles/produits', historique: 'historique', 'grilles/smdea': 'grilles/pro-specifiques' };
+const ANCIENNES = { spec: 'grilles/specifiques', grille: 'grilles/produits', donnees: 'tableau-de-bord', archives: 'archives/produits', calcul: 'grilles/produits', historique: 'historique', 'grilles/smdea': 'grilles/pro-specifiques' };
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const groupesVisibles = () => GROUPES.filter(g => !g.admin || S.admin);

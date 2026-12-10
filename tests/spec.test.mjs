@@ -1,0 +1,168 @@
+// Grilles spécifiques (Tarn, cadre de cotation journalière, Colas) : calcul, lecture et remplissage des fichiers Excel.
+// Valeurs fictives : les fichiers réels des clients ne sont pas dans le dépôt (public).
+// node --test tests/*.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const SPEC = require('../js/spec-calcul.js');
+const X = require('../js/spec-xlsx.js');
+const TE = new TextEncoder(), TD = new TextDecoder();
+
+/* ---------- mini classeur : { feuille: { A1: valeur | { f, v } } } -> fichiers OOXML ---------- */
+function classeur(feuilles, { table } = {}) {
+  const noms = Object.keys(feuilles), ss = [];
+  const sIdx = s => { let i = ss.indexOf(s); if (i < 0) { ss.push(s); i = ss.length - 1; } return i; };
+  const out = {};
+  noms.forEach((n, i) => {
+    const lignes = {};
+    for (const [ref, x] of Object.entries(feuilles[n])) { const r = +ref.match(/\d+/)[0]; (lignes[r] = lignes[r] || []).push([ref, x]); }
+    const rows = Object.keys(lignes).map(Number).sort((a, b) => a - b).map(r => `<row r="${r}">${lignes[r].sort((a, b) => X.colNum(a[0].match(/[A-Z]+/)[0]) - X.colNum(b[0].match(/[A-Z]+/)[0])).map(([ref, x]) => {
+      if (x && typeof x === 'object') return `<c r="${ref}" s="1"><f>${x.f}</f><v>${x.v}</v></c>`;
+      if (typeof x === 'number') return `<c r="${ref}" s="2"><v>${x}</v></c>`;
+      return `<c r="${ref}" t="s"><v>${sIdx(x)}</v></c>`;
+    }).join('')}</row>`).join('');
+    out[`xl/worksheets/sheet${i + 1}.xml`] = TE.encode(`<?xml version="1.0"?><worksheet><sheetData>${rows}</sheetData></worksheet>`);
+  });
+  out['xl/workbook.xml'] = TE.encode(`<workbook><sheets>${noms.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr calcId="191029"/></workbook>`);
+  out['xl/_rels/workbook.xml.rels'] = TE.encode(`<Relationships>${noms.map((n, i) => `<Relationship Id="rId${i + 1}" Type="ws" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId99" Type="calc" Target="calcChain.xml"/></Relationships>`);
+  out['xl/sharedStrings.xml'] = TE.encode(`<sst>${ss.map(s => `<si><t>${s.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</t></si>`).join('')}</sst>`);
+  out['xl/calcChain.xml'] = TE.encode('<calcChain/>');
+  out['[Content_Types].xml'] = TE.encode('<Types><Override PartName="/xl/calcChain.xml" ContentType="calc"/></Types>');
+  if (table) out['xl/tables/table1.xml'] = TE.encode(`<table id="1" name="T" ref="${table}"><autoFilter ref="${table}"/></table>`);
+  return out;
+}
+const cellule = (fichiers, feuille, ref) => X.lire(fichiers).feuilles.find(f => f.nom === feuille).cellules[ref] || null;
+
+/* ================================================================ Tarn */
+const tarnXlsx = () => classeur({
+  LOT: { A1: 'Grille tarifaire du mois aout 2026\nPrix HT non remisé en € par litres', C5: 'Date de remise de la cotation', D5: 46283, C6: 'Date de livraison', D6: 46284,
+    B10: 'GAZOLE', D10: 'GNR', A11: 'Tranche de volume', B11: '100 à 1499', C11: 'Au delà de 1500', D11: '100 à 1499', E11: 'Au delà de 1500',
+    A12: 'Prix ht/l non remise', B12: { f: 'C12+0.02', v: 2.02 }, C12: 2, D12: { f: 'E12+0.03', v: 1.53 }, E12: 1.5 },
+  'LOT 1': { A1: 'Grille tarifaire du mois de JUIN 2026\nPrix HT remisé\nLot 1 n°X-1', D3: { f: 'LOT!D5', v: 46283 }, D4: { f: 'LOT!D6', v: 46284 },
+    C8: 'GNR', B9: 'Tranche', C9: '100 à 1499', D9: 'Au delà de 1500', B10: 'Prix HT/L', C10: { f: 'D10+0.126', v: 1.626 }, D10: { f: 'LOT!E12', v: 1.5 },
+    B11: 'Remise', C11: 0.1, D11: 0.1, B12: 'Prix remisé HT/ L', C12: { f: 'C10-C11', v: 1.526 }, D12: { f: 'D10-D11', v: 1.4 } }
+});
+test('Tarn : lecture du fichier, l\'onglet LOT conditionne les lots', () => {
+  const imp = X.importer(tarnXlsx());
+  assert.equal(imp.modele, 'tarn');
+  assert.deepEqual(imp.saisie.bases, { gazole: 2, gnr: 1.5 });
+  assert.deepEqual(imp.config.produits.map(p => p.tranches.map(t => t.ecart)), [[0.02, 0], [0.03, 0]]);
+  assert.equal(imp.config.lots[0].reference, 'Lot 1 n°X-1');
+  const r = SPEC.calculer('tarn', imp.config, imp.saisie);
+  // la petite tranche du lot reprend l'écart de l'onglet LOT (+0,03), pas le +0,126 en cascade de l'onglet lot
+  assert.deepEqual(r.lots[0].produits[0].prix, [1.53, 1.5]);
+  assert.deepEqual(r.lots[0].produits[0].remise_prix, [1.43, 1.4]);
+});
+test('Tarn : export, formules vers l\'onglet LOT, mois et recalcul à l\'ouverture', () => {
+  const f = tarnXlsx(), imp = X.importer(f);
+  const saisie = { ...imp.saisie, mois: '2026-12', date_remise: '2026-12-10', date_livraison: '2026-12-12', bases: { gazole: 2.1, gnr: 1.6 } };
+  const out = X.exporter(f, 'tarn', imp.config, saisie, SPEC.calculer('tarn', imp.config, saisie));
+  assert.deepEqual(cellule(out, 'LOT', 'E12'), { v: 1.6, f: null });
+  assert.equal(cellule(out, 'LOT', 'D12').f, 'E12+0.03');
+  assert.deepEqual(cellule(out, 'LOT 1', 'C10'), { v: 1.63, f: 'LOT!D12' });
+  assert.equal(cellule(out, 'LOT 1', 'C12').v, 1.53);
+  assert.match(cellule(out, 'LOT 1', 'A1').v, /^Grille tarifaire du mois de DÉCEMBRE 2026\nPrix HT remisé\nLot 1/);
+  assert.equal(cellule(out, 'LOT', 'D6').v, X.versSerie('2026-12-12'));
+  assert.match(TD.decode(out['xl/workbook.xml']), /fullCalcOnLoad="1"/);
+  assert.equal(out['xl/calcChain.xml'], undefined);
+});
+
+/* ================================================================ CCJ */
+const lignesCcj = { A: 13, B: 14, C: 15, D: 16, E: 17, F: 18, G: 19, H: 20, PP: 21, R1: 22, R2: 23, PN: 24 };
+function ccjXlsx() {
+  const c = { A1: 'MARCHE TEST - FOURNITURES DE CARBURANTS', B6: 'ENTREPRISE : ', C6: 'HYMPYR', B7: 'DATE DE LA COTATION :', C7: 46283,
+    C10: 'ULSD', C11: 'GAZOLE', D11: 'GNR', C12: '100 à 1500', D12: '100 à 1500', B21: 'PRIX PUBLIC', B24: 'PRIX NET', B25: 'Pour information' };
+  for (const [k, r] of Object.entries(lignesCcj)) c['A' + r] = k === 'PP' || k === 'PN' || k === 'D' ? k : `${k} (1)`;
+  Object.assign(c, { C13: 1000, D13: 1000, C14: 0.8, D14: 0.8, C15: 1.1, D15: 1.1, C17: 600, D17: 300, C18: 100, D18: 100, C19: 50, D19: ' ', C20: 80, D20: 80,
+    C22: 0.9, D22: 0.95, C23: 0.9, D23: 0.8 });
+  for (const col of ['C', 'D']) {
+    c[col + 16] = { f: `${col}13*${col}14*${col}15`, v: 0 }; c[col + 21] = { f: `SUM(${col}16:${col}20)`, v: 0 };
+    c[col + 24] = { f: `ROUND((${col}21*${col}22*${col}23),4)`, v: 0 }; c[col + 25] = { f: `${col}24/1000`, v: 0 };
+  }
+  return classeur({ BP: c });
+}
+test('CCJ : lecture du cadre, formule D = A × B × C et PN arrondi à 4 décimales', () => {
+  const imp = X.importer(ccjXlsx());
+  assert.equal(imp.modele, 'ccj');
+  assert.equal(imp.nom, 'MARCHE TEST');
+  assert.deepEqual(imp.config.colonnes.map(c => [c.id, c.platts, c.ticpe, c.G]), [['C', 'ulsd', null, 50], ['D', 'ulsd', 'gnr', null]]);
+  assert.equal(imp.saisie.ticpe_gnr, 300);
+  const r = SPEC.calculer('ccj', imp.config, { ...imp.saisie, ticpe_gnr: 330 });
+  const [g, n] = r.colonnes;
+  assert.equal(SPEC.arr(g.D, 6), 880);                 // 1000 × 0,8 × 1,1
+  assert.equal(SPEC.arr(g.PP, 6), 1710);               // 880 + 600 + 100 + 50 + 80
+  assert.equal(g.PN, 1385.1);                          // 1710 × 0,9 × 0,9
+  assert.equal(SPEC.arr(n.PP, 6), 1390);               // case G vide = 0 ; TICPE GNR de la cotation (330)
+  assert.equal(n.PN, 1056.4);
+  assert.deepEqual(SPEC.verifier('ccj', imp.config, imp.saisie), []);
+  assert.ok(SPEC.verifier('ccj', imp.config, { ...imp.saisie, r2: {} }).length);
+});
+test('CCJ : export, lignes jaunes remplies, formules du cadre gardées', () => {
+  const f = ccjXlsx(), imp = X.importer(f);
+  const saisie = { ...imp.saisie, jour: '2026-12-10', parite: 1.09, ticpe_gnr: 330 };
+  const res = SPEC.calculer('ccj', imp.config, saisie);
+  const out = X.exporter(f, 'ccj', imp.config, saisie, res);
+  assert.equal(cellule(out, 'BP', 'C15').v, 1.09);
+  assert.equal(cellule(out, 'BP', 'D17').v, 330);
+  assert.equal(cellule(out, 'BP', 'D19').v, null);
+  assert.deepEqual(cellule(out, 'BP', 'C24'), { v: res.colonnes[0].PN, f: 'ROUND((C21*C22*C23),4)' });
+  assert.equal(cellule(out, 'BP', 'C7').v, X.versSerie('2026-12-10'));
+});
+
+/* ================================================================ Colas */
+function colasXlsx() {
+  const v = { B1: 'PRIX = PLATTS x DENSITE / PARITE + TICPE + DIFFERENTIEL', B4: 'Décalage PLATTS', E4: 2, B5: "Platt's GAZOLE", E5: 1000, B6: "Platt's GAZOLE NON ROUTIER", E6: 1000,
+    B7: 'PARITE €/$', E7: 1.25, B9: 'TICPE GO', E9: 600, B10: 'TICPE GNR', E10: 300, B11: 'DATE DE LIVRAISON', E11: 46284, B12: 'DATE DE COTATION', E12: 46283,
+    B14: 'Densité GAZOLE (à 15°C)', E14: 0.8, B15: 'Densité GNR (à 15°C)', E15: 0.8, B16: 'Densité FIOUL DOMESTIQUE (à 15°C)', E16: 0.8,
+    A24: 'ID', D24: 'ACTIVITE', G24: 'VILLE ', L24: 'STOCKAGE GNR', M24: 'STOCKAGE GAZOLE', N24: 'STOCKAGE FIOUL', O24: 'TOTAL STOCKAGE', P24: 'CONSO GNR', Q24: 'CONSO GAZOLE', R24: 'CONSO FIOUL', S24: 'TOTAL CONSO',
+    T24: 'GAZOLE', U24: 'GAZOLE +', V24: 'GNR ', W24: 'GNR +',
+    A25: 1, D25: 'SITE A', G25: 'Ville A', T25: { f: 'E5*E14/E7+200+E9', v: 1440 }, V25: { f: 'E5*E14/E7+100+E10', v: 1040 }, W25: { f: 'V25+15', v: 1055 },
+    A26: 2, D26: 'SITE B', G26: 'Ville B', V26: { f: 'V25-10', v: 1030 }, W26: { f: 'V26+15', v: 1045 } };
+  const b = { C6: 'N°Département', C7: 31, D7: 'HAUTE GARONNE', E7: 'NWE', F7: { f: '245+VRAC!$E$10+(VRAC!$E$5*VRAC!$E$14/VRAC!$E$7)+50', v: 1235 } };
+  return classeur({ VRAC: v, 'Bord à Engin ': b }, { table: 'A24:W26' });
+}
+test('Colas : lecture, différentiels et écarts par site', () => {
+  const imp = X.importer(colasXlsx());
+  assert.equal(imp.modele, 'colas');
+  assert.deepEqual(imp.config.differentiels, { gazole: 200, gnr: 100, gazole_plus: null, gnr_plus: 15 });
+  assert.deepEqual(imp.config.sites.map(s => [s.id, s.ecarts.gazole, s.ecarts.gnr, s.ref]), [[1, 0, 0, true], [2, null, -10, false]]);
+  assert.deepEqual([imp.config.bord.diff, imp.config.bord.plus], [245, 50]);
+  const r = SPEC.calculer('colas', imp.config, imp.saisie);
+  assert.equal(r.part_gazole, 640);                    // 1000 × 0,8 ÷ 1,25
+  assert.deepEqual(r.sites.map(s => [s.gazole, s.gnr, s.gnr_plus]), [[1440, 1040, 1055], [null, 1030, 1045]]);
+  assert.equal(r.bord, 1235);                          // 640 + 300 + 245 + 50
+});
+test('Colas : export, sites réécrits (ajout), tableau Excel agrandi, colonne GNR sur les cases GNR', () => {
+  const f = colasXlsx(), imp = X.importer(f);
+  imp.config.sites.push({ id: 3, ref: false, activite: 'SITE C', ville: 'Ville C', ecarts: { gazole: 5, gnr: 2 } });
+  const saisie = { ...imp.saisie, platts_gnr: 1100 };
+  const res = SPEC.calculer('colas', imp.config, saisie);
+  const out = X.exporter(f, 'colas', imp.config, saisie, res);
+  assert.equal(cellule(out, 'VRAC', 'V25').f, '$E$6*$E$15/$E$7+100+$E$10');
+  assert.deepEqual(cellule(out, 'VRAC', 'T27'), { v: res.sites[2].gazole, f: 'T25+5' });
+  assert.deepEqual(cellule(out, 'VRAC', 'W27'), { v: res.sites[2].gnr_plus, f: 'V27+15' });
+  assert.equal(cellule(out, 'VRAC', 'D27').v, 'SITE C');
+  assert.equal(cellule(out, 'VRAC', 'T26').v, null);
+  assert.match(TD.decode(out['xl/tables/table1.xml']), /ref="A24:W27"/);
+  assert.equal(cellule(out, 'Bord à Engin ', 'F7').v, res.bord);
+});
+
+/* ================================================================ outils */
+test('parité du jour : dernier taux BCE publié au plus tard ce jour-là', () => {
+  const l = [{ jour: '2026-12-08', usd_eur: '1.0846' }, { jour: '2026-12-09', usd_eur: '1.088' }];
+  assert.deepEqual(SPEC.pariteDu(l, '2026-12-10'), { jour: '2026-12-09', valeur: 1.088 });
+  assert.deepEqual(SPEC.pariteDu(l, '2026-12-08'), { jour: '2026-12-08', valeur: 1.0846 });
+  assert.equal(SPEC.pariteDu(l, '2026-12-01'), null);
+});
+test('TICPE GNR TP de la grille interne : 396 € TTC = 330 € HT par m³', () => {
+  assert.equal(SPEC.ticpeGnrHt(396, 20), 330);
+});
+test('saisie : virgule acceptée, texte refusé', () => {
+  assert.equal(SPEC.lireNombre('1 583,5'), 1583.5);
+  assert.equal(SPEC.lireNombre('-0,15'), -0.15);
+  assert.equal(SPEC.lireNombre('abc'), null);
+});
+test('fichier non reconnu : message clair', () => {
+  assert.throws(() => X.importer(classeur({ Feuil1: { A1: 'rien' } })), /non reconnu/);
+});
