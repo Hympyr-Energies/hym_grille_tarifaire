@@ -99,7 +99,9 @@ begin
   end if;
   -- identifiants courts et uniques, produits connus, palier existant
   if exists (select 1 from jsonb_array_elements(p_formules) f
-             where coalesce(f ->> 'id', '') !~ '^[A-Z][A-Z0-9_]{0,11}$'
+             -- (pas de signe dollar dans cette expression : l editeur SQL de Supabase coupe le bloc a cet endroit)
+             where length(coalesce(f ->> 'id', '')) not between 1 and 12
+                or f ->> 'id' !~ '^[A-Z]' or f ->> 'id' ~ '[^A-Z0-9_]'
                 or not (f ->> 'produit' = any (v_produits))
                 or jsonb_typeof(f -> 'palier') is distinct from 'number'
                 or (f ->> 'palier')::numeric not in (select generate_series(0, n - 1))) then
