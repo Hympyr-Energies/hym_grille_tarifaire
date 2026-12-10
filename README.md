@@ -66,7 +66,7 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `supabase/sql/12_grille_tarifaire.sql` | Installation : outil dans le portail, tables, calcul, droits, historique, accès de quentin.d@hympyr.fr |
 | `supabase/sql/13_grille_modifier_supprimer.sql` | Modifier ou supprimer une grille, avec trace dans l'historique (à exécuter après le 12) |
 | `supabase/sql/14_grille_ordre.sql` | Choix manuel de la grille en vigueur et de la grille précédente (à exécuter après le 13) |
-| `supabase/sql/48_grille_paliers.sql` | Paliers de quantité modifiables (ajouter, modifier, supprimer) depuis le mode de calcul ; chaque grille garde ses paliers |
+| `supabase/sql/48a…48e_paliers_*.sql` | (à exécuter dans l'ordre, un fichier par onglet : l'éditeur Supabase tronque les longs scripts) Paliers de quantité modifiables (ajouter, modifier, supprimer) depuis le mode de calcul ; chaque grille garde ses paliers |
 | `supabase/sql/23_grille_envoi_interne.sql` | Liste des destinataires de l'envoi par e-mail, calculée par la base (à exécuter après le 14) |
 | `supabase/sql/25_grille_envoi_commentaire.sql` | Conserve le commentaire de la direction envoyé avec la grille (à exécuter après le 23) |
 | `supabase/functions/gt-envoi` | Envoi du PDF par e-mail aux équipes, par Microsoft 365 depuis appro@hympyr.fr (voir plus bas) |
