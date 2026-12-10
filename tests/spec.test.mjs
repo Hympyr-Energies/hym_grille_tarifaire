@@ -166,3 +166,35 @@ test('saisie : virgule acceptée, texte refusé', () => {
 test('fichier non reconnu : message clair', () => {
   assert.throws(() => X.importer(classeur({ Feuil1: { A1: 'rien' } })), /non reconnu/);
 });
+
+/* ---------- PDF et CSV à la mise en page du fichier de base (js/spec-doc.js) ---------- */
+const DOC = require('../js/spec-doc.js');
+const CODES_INTERNES = /\b(PRGNR|PRFOD|PGNRD|PGOD|PFODD)\b/;
+test('CCJ : CSV au format du cadre (lignes A à L, une colonne par tranche, virgule décimale)', () => {
+  const imp = X.importer(ccjXlsx());
+  const d = DOC.contenu('ccj', { nom: imp.nom, config: imp.config, saisie: { ...imp.saisie, ticpe_gnr: 330 } });
+  assert.deepEqual(d.tableaux[0].lignes.map(l => l.cel[0].split(' ')[0]), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'PP', 'R1', 'R2', 'PN', 'L']);
+  assert.deepEqual(d.tableaux[0].lignes.filter(l => l.jaune).map(l => l.cel[0][0] + (l.cel[0][1] === '2' ? '2' : '')), ['A', 'B', 'C', 'R2']);
+  const csv = DOC.csv(d);
+  assert.ok(csv.startsWith('﻿'));
+  assert.match(csv, /;1385,1000;1056,4000\r\n/);       // ligne PN
+  assert.doesNotMatch(csv, CODES_INTERNES);
+});
+test('Colas : TTC sur demande, case vide = produit non livré', () => {
+  const imp = X.importer(colasXlsx());
+  const ht = DOC.contenu('colas', { nom: 'Colas', config: imp.config, saisie: imp.saisie });
+  const ttc = DOC.contenu('colas', { nom: 'Colas', config: imp.config, saisie: imp.saisie, ttc: true, tva: 20 });
+  const gazole = d => d.tableaux[0].lignes.map(l => l.cel[7].n);
+  assert.deepEqual(gazole(ht), [1440, null]);
+  assert.deepEqual(gazole(ttc), [1728, null]);
+  assert.match(ttc.tableaux[0].titre, /TTC/);
+  assert.match(DOC.csv(ht), /;;1030,00;1045,00\r\n/);
+});
+test('Tarn : lots au format du fichier (prix non remisé, remise, prix remisé)', () => {
+  const imp = X.importer(tarnXlsx());
+  const d = DOC.contenu('tarn', { nom: 'Département', config: imp.config, saisie: imp.saisie });
+  assert.equal(d.tableaux.length, 1 + imp.config.lots.length);
+  assert.deepEqual(d.tableaux[1].lignes.map(l => l.cel[0]), ['Prix HT non remisé en € par litre', 'Remise en € par litre', 'Prix HT remisé en € par litre']);
+  assert.match(d.titre, /^Grille tarifaire du mois de /);
+  assert.equal(DOC.nomFichier('Tarn_122026.xlsx', 'pdf'), 'Tarn_122026.pdf');
+});

@@ -6,12 +6,17 @@
    - Cotation : seules les valeurs du jour (ou du mois) se saisissent ; tout le reste se calcule.
    - Parité €/$ : taux de référence de la BCE, lu automatiquement chaque jour (SQL 49d-49e), modifiable.
    - TICPE GNR : TICPE GNR TP de la grille interne, en HT, modifiable.
-   - Paramètres (administrateurs) : écarts, remises, frais, sites, destinataires. Archives : chaque cotation enregistrée.
+   - Paramètres (administrateurs) : écarts, remises, frais, sites ; envoi : destinataires, copies cachées (Cci, @hympyr.fr),
+     fichiers produits (PDF, Excel au format du client, CSV) et logo du client (SQL 50a-50c). Archives : chaque cotation enregistrée.
+   - PDF et CSV (js/spec-doc.js) : même mise en page que le fichier de base du client, logo du client en haut à gauche.
    Chargé après clients.js (chargerFflate) et avant nav.js.
    ===================================================================== */
 'use strict';
 const SPC = window.GT_SPEC;
 const SPX = window.GT_SPEC_XLSX;
+const SPD = window.GT_SPEC_DOC;
+const FORMATS_SPEC = [{ k: 'pdf', nom: 'PDF', ic: 'files' }, { k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
+const formatsSpec = s => { const f = Array.isArray(s && s.formats) ? FORMATS_SPEC.map(x => x.k).filter(k => s.formats.includes(k)) : []; return f.length ? f : ['xlsx']; };
 I.upload = '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>';
 I.euro = '<path d="M17 6.5A6.5 6.5 0 1 0 17 17.5"/><path d="M4 10h9M4 14h9"/>';
 
@@ -20,8 +25,11 @@ const SP = { liste: [], absent: false, sel: store.get('gt-spec-sel', null), cot:
 
 /* ---------- données ---------- */
 async function chargerSpec() {
-  const r = await sb.from('gt_spec').select('id,nom,modele,config,gabarit_nom,destinataires,ordre,maj_le,maj_par_email').order('ordre').order('id');
-  SP.absent = !!r.error; SP.liste = r.error ? [] : r.data || [];
+  let r = await sb.from('gt_spec').select('id,nom,modele,config,gabarit_nom,destinataires,copies,formats,logo,ordre,maj_le,maj_par_email').order('ordre').order('id');
+  // SQL 50a pas encore exécuté : colonnes d'envoi absentes, le reste fonctionne
+  SP.sansEnvoi = !!r.error;
+  if (r.error) r = await sb.from('gt_spec').select('id,nom,modele,config,gabarit_nom,destinataires,ordre,maj_le,maj_par_email').order('ordre').order('id');
+  SP.absent = !!r.error; SP.liste = r.error ? [] : (r.data || []).map(x => ({ copies: [], formats: ['xlsx'], logo: null, ...x }));
   const p = await sb.from('gt_parite').select('jour,usd_eur,lu_le').order('jour', { ascending: false }).limit(120);
   SP.parites = p.error ? [] : p.data || [];
   const g = await sb.from('gt_parite_reglage').select('heure,lu_le,statut').eq('id', 1).maybeSingle();
@@ -104,7 +112,7 @@ function carteSpec(s) {
   const M = SPC.MODELES[s.modele] || {};
   const der = s.id === SP.sel ? SP.cot[0] : null;
   return `<button type="button" class="cl-carte mag ${s.id === SP.sel ? 'on' : ''}" data-sp="choisir" data-id="${s.id}" aria-pressed="${s.id === SP.sel}">
-    <span class="cl-carte-logo"><span class="cl-carte-ini">${esc((s.nom || '?').trim().slice(0, 2).toUpperCase())}</span></span>
+    <span class="cl-carte-logo">${s.logo && s.logo.data ? `<img src="${esc(s.logo.data)}" alt="">` : `<span class="cl-carte-ini">${esc((s.nom || '?').trim().slice(0, 2).toUpperCase())}</span>`}</span>
     <b>${esc(s.nom)}</b><small>${esc(M.nom || s.modele)} · ${esc(M.frequence || '')}</small>
     <span class="cl-carte-chips">${der ? `<span class="chip">Dernière : ${esc(libCotation(s.modele, der))}</span>` : s.id === SP.sel ? '<span class="chip wait">Aucune cotation</span>' : ''}</span>
   </button>`;
@@ -147,10 +155,14 @@ function cotationSpec(s) {
     <div class="sp-pied">
       <div class="sp-err" id="spErr">${listeErreurs(err)}</div>
       <div class="btn-row sp-btns">
-        <button class="btn ghost mag" data-sp="excel" ${s.gabarit_nom ? '' : 'disabled title="Aucun modèle Excel"'}>${ic('xls')}Fichier Excel</button>
+        ${boutonsFichiers(s, null, '')}
         ${S.admin ? `<button class="btn mag" data-sp="enregistrer-cot" ${err.length ? 'disabled' : ''}>${ic('check')}Enregistrer la cotation</button>` : ''}
       </div></div>`;
 }
+// un bouton par fichier choisi dans Paramètres (PDF, Excel au format du client, CSV)
+const boutonsFichiers = (s, id, taille) => formatsSpec(s).map(k => { const f = FORMATS_SPEC.find(x => x.k === k);
+  const off = k === 'xlsx' && !s.gabarit_nom;
+  return `<button class="btn ghost ${taille} mag" data-sp="fichier" data-f="${k}" ${id ? `data-id="${id}"` : ''} ${off ? 'disabled title="Aucun modèle Excel"' : ''}>${ic(f.ic)}${f.nom}</button>`; }).join('');
 const listeErreurs = err => err.length ? `<p>${ic('alert')}<span>${err.map(esc).join(' ')}</span></p>` : '';
 
 /* ---------- Tarn ---------- */
@@ -277,13 +289,31 @@ function parametresSpec(s) {
   return `${S.admin ? '' : '<p class="hint sp-note">Lecture seule : seuls les administrateurs modifient les paramètres.</p>'}
     <div class="fields sp-saisie">
       <label class="field">Nom de la grille<input class="in" data-c="__nom" data-t="t" maxlength="80" value="${esc(s.nom)}" ${S.admin ? '' : 'readonly'}></label>
-      <label class="field">Destinataires (séparés par des virgules)<input class="in" data-c="__dest" data-t="t" value="${esc((s.destinataires || []).join(', '))}" placeholder="adresse@client.fr" ${S.admin ? '' : 'readonly'}><span class="hint">Pour mémoire : l'envoi par e-mail viendra dans un second temps.</span></label>
     </div>
+    ${envoiSpec(s)}
     ${corps}
     ${S.admin ? `<div class="sp-pied"><div class="btn-row sp-btns">
       <button class="btn ghost mag" data-sp="remplacer">${ic('upload')}Remplacer le modèle Excel</button>
       <button class="btn ghost mag danger-t" data-sp="supprimer">${ic('trash')}Supprimer la grille</button>
       <button class="btn mag" data-sp="enregistrer-par" disabled>${ic('check')}Enregistrer les paramètres</button></div></div>` : ''}`;
+}
+/* envoi : destinataires, copies cachées, fichiers produits, logo du client */
+function envoiSpec(s) {
+  if (SP.sansEnvoi) return `<p class="hint sp-note">${ic('alert')} Pour régler les copies cachées, les fichiers et le logo, un administrateur exécute les scripts SQL <b>50a</b>, <b>50b</b> puis <b>50c</b>.</p>`;
+  const ro = S.admin ? '' : 'readonly', fm = SP._fmt || formatsSpec(s);
+  return `<h3 class="sp-h3">Envoi et fichiers</h3>
+    <div class="fields sp-saisie sp-envoi">
+      <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-c="__dest" data-t="t" value="${esc(SP._dest ?? (s.destinataires || []).join(', '))}" placeholder="adresse@client.fr" inputmode="email" ${ro}></label>
+      <label class="field wide"><span>Copies cachées (Cci) <em class="opt">@hympyr.fr, invisibles pour le client</em></span><input class="in" data-c="__cop" data-t="t" value="${esc(SP._cop ?? (s.copies || []).join(', '))}" placeholder="prenom.n@hympyr.fr" inputmode="email" ${ro}></label>
+      <div class="field"><span>Fichiers produits</span>
+        <div class="cl-formats" role="group" aria-label="Fichiers produits">${FORMATS_SPEC.map(f => `<button type="button" class="cl-format" data-sp="format" data-f="${f.k}" aria-pressed="${fm.includes(f.k)}" ${S.admin ? '' : 'disabled'}>${ic('check')}${f.nom}${f.k === 'xlsx' ? ' (format du client)' : ''}</button>`).join('')}</div>
+        <span class="hint">PDF et CSV reprennent la mise en page du fichier de base, avec le logo du client.</span></div>
+      <div class="field"><span>Logo du client <em class="opt">en haut à gauche du PDF</em></span>
+        <div class="cl-logo-ed"><div class="cl-logo-apercu" id="spLogoApercu">${s.logo && s.logo.data ? `<img src="${esc(s.logo.data)}" alt="Logo ${esc(s.nom)}">` : '<span class="muted">Aucun logo</span>'}</div>
+          ${S.admin ? `<button type="button" class="btn ghost sm mag" data-sp="logo">${ic('upload')}Choisir une image</button>
+          <button type="button" class="btn ghost sm mag" data-sp="logo-retirer" ${s.logo ? '' : 'disabled'}>${ic('trash')}Retirer</button>` : ''}</div></div>
+    </div>
+    <input type="file" id="spLogoFichier" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>`;
 }
 function paramsTarn() {
   const c = SP.config;
@@ -336,7 +366,7 @@ function archivesSpec(s) {
     const d = dateHeure(c.cree_le);
     return `<div class="row sp-arch"><div class="row-t"><b>${esc(libCotation(s.modele, c))}</b><span class="hint">Enregistrée le ${d.j} à ${d.h}${c.cree_par_email ? ' par ' + esc(c.cree_par_email) : ''} · ${esc(resumeCotation(s.modele, c))}</span></div>
       <div class="btn-row"><button class="btn ghost sm mag" data-sp="reprendre" data-id="${c.id}">${ic('undo')}Reprendre</button>
-        <button class="btn ghost sm mag" data-sp="excel-arch" data-id="${c.id}" ${s.gabarit_nom ? '' : 'disabled'}>${ic('xls')}Excel</button>
+        ${boutonsFichiers(s, c.id, 'sm')}
         ${S.admin ? `<button class="icon-btn sm mag" data-sp="suppr-cot" data-id="${c.id}" aria-label="Supprimer la cotation" title="Supprimer">${ic('trash')}</button>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
@@ -363,7 +393,7 @@ function brancherSpec() {
 async function changerOnglet(k) {
   if (SP.onglet === 'parametres' && SP.dirty && k !== 'parametres') {
     if (!confirm('Les paramètres modifiés ne sont pas enregistrés. Les abandonner ?')) { redessinerCorps(); return; }
-    SP.config = clone(specSel().config); SP.dirty = false; delete SP._nom; delete SP._dest;
+    SP.config = clone(specSel().config); SP.dirty = false; oublierEnvoi();
   }
   SP.onglet = k; await redessinerOnglet(true);
 }
@@ -399,7 +429,7 @@ function surSaisie(e) {
     majSorties();
   } else {
     const p = el.dataset.c;
-    if (p === '__nom' || p === '__dest') SP['_' + p.slice(2)] = v; else ecrirePath(SP.config, p, v);
+    if (p === '__nom' || p === '__dest' || p === '__cop') SP['_' + p.slice(2)] = v; else ecrirePath(SP.config, p, v);
     SP.dirty = true; const b = $('[data-sp="enregistrer-par"]'); if (b) b.disabled = false;
   }
 }
@@ -439,8 +469,13 @@ async function surClic(e) {
   if (a === 'remplacer') { SP.remplacer = true; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
   if (a === 'parite') return actualiserParite(b);
   if (a === 'bce') { const par = pariteJour(dateParite()); if (!par) return; SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; SP.saisie.parite_auto = true; const i = $('input[data-s="parite"]'); if (i) { i.value = inVal(par.valeur); i.classList.remove('bad'); } $('#spPariteHint').innerHTML = hintParite(par); return majSorties(); }
-  if (a === 'excel') return exporterExcel(b, specSel(), SP.config, SP.saisie);
-  if (a === 'excel-arch') { const c = SP.cot.find(x => x.id === id); return c && exporterExcel(b, specSel(), c.config, c.saisie); }
+  if (a === 'fichier') { const c = id ? SP.cot.find(x => x.id === id) : null; if (id && !c) return; return exporterFichier(b, b.dataset.f, specSel(), c ? c.config : SP.config, c ? c.saisie : SP.saisie); }
+  if (a === 'format') { const f = b.dataset.f, l = SP._fmt || formatsSpec(specSel()), on = l.includes(f);
+    if (on && l.length === 1) return toast('Gardez au moins un fichier', 'alert');
+    SP._fmt = FORMATS_SPEC.map(x => x.k).filter(k => k === f ? !on : l.includes(k)); b.setAttribute('aria-pressed', !on);
+    SP.dirty = true; const e = $('[data-sp="enregistrer-par"]'); if (e) e.disabled = false; return; }
+  if (a === 'logo') { const i = $('#spLogoFichier'); i.value = ''; i.onchange = () => changerLogo(i.files[0]); return i.click(); }
+  if (a === 'logo-retirer') { if (!confirm('Retirer le logo du client ?')) return; return enregistrerLogo(b, null); }
   if (a === 'reprendre') { const c = SP.cot.find(x => x.id === id); if (!c) return; SP.saisie = clone(c.saisie); SP.onglet = 'cotation'; redessinerCorps(); return toast(`Valeurs reprises (${libCotation(specSel().modele, c)}) : vérifiez la date avant d'enregistrer`); }
   if (a === 'enregistrer-cot') return enregistrerCotation(b);
   if (a === 'suppr-cot') return supprimerCotation(b, id);
@@ -465,12 +500,54 @@ async function importerFichier() {
     if (s && !confirm(`Remplacer le modèle Excel de « ${s.nom} » par « ${f.name} » ? La structure et les paramètres sont repris du nouveau fichier ; les archives ne changent pas.`)) return;
     imp.config.saisie_initiale = imp.saisie;
     const corps = { nom: s ? s.nom : imp.nom, modele: imp.modele, config: imp.config, destinataires: s ? s.destinataires : [], gabarit: enBase64(u8), gabarit_nom: f.name };
+    // nouvelle grille : mêmes copies cachées par défaut que les grilles personnalisées, fichier Excel du client
+    if (!s && !SP.sansEnvoi) { corps.copies = [...CLI.COPIES_DEFAUT]; corps.formats = ['xlsx']; }
     const r = await sb.rpc('gt_spec_enregistrer', { p_id: s ? s.id : null, p_spec: corps });
     if (r.error) throw r.error;
     SP.sel = r.data; store.set('gt-spec-sel', r.data); SP.onglet = s ? 'parametres' : 'cotation'; delete SP.gabarits[r.data];
     await chargerSpec(); preparer(); renderSpec(); stagger($('#v-spec'));
     toast(s ? 'Modèle Excel remplacé' : `Grille « ${corps.nom} » ajoutée : valeurs reprises du fichier, à vérifier`);
   } catch (e) { toast(msgErreur(e, 'Lecture du fichier impossible'), 'alert'); }
+}
+
+/* ---------- fichiers : PDF et CSV à la mise en page du fichier de base, Excel au format du client ---------- */
+function contenuDoc(s, config, saisie) {
+  return SPD.contenu(s.modele, { nom: s.nom, config, saisie, resultat: SPC.calculer(s.modele, config, saisie), ttc: SP.ttc, tva: tvaSpec() });
+}
+async function exporterFichier(btn, f, s, config, saisie) {
+  if (!s) return;
+  if (f === 'xlsx') return exporterExcel(btn, s, config, saisie);
+  const nom = SPD.nomFichier(SPX.nomFichier(s.nom, s.modele, saisie), f);
+  if (f === 'csv') { GT_PDF.telecharger({ blob: new Blob([SPD.csv(contenuDoc(s, config, saisie))], { type: 'text/csv;charset=utf-8' }), nom }); return toast('Fichier CSV prêt'); }
+  btn.disabled = true;
+  try {
+    const O = GT_PDF.outils; await O.charger();
+    const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
+    const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
+    const doc = SPD.pdf(window.jspdf.jsPDF, contenuDoc(s, config, saisie), { polices, logo, logo_client: s.logo });
+    GT_PDF.telecharger({ blob: doc.output('blob'), nom });
+    toast('PDF prêt');
+  } catch (e) { toast(msgErreur(e, 'PDF impossible'), 'alert'); }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- logo du client (enregistré tout de suite) ---------- */
+async function changerLogo(f) {
+  if (!f) return;
+  try { await enregistrerLogo($('[data-sp="logo"]'), await lireLogo(f)); }
+  catch (e) { toast(e.message || 'Image illisible', 'alert'); }
+}
+async function enregistrerLogo(btn, logo) {
+  const s = specSel(); if (btn) btn.disabled = true;
+  const r = await sb.rpc('gt_spec_logo', { p_id: s.id, p_logo: logo });
+  if (btn) btn.disabled = false;
+  if (r.error) return toast(msgErreur(r.error, 'Logo non enregistré'), 'alert');
+  s.logo = logo;
+  const a = $('#spLogoApercu');
+  if (a) { await animOut(a, 0, 140); a.innerHTML = logo ? `<img src="${esc(logo.data)}" alt="Logo ${esc(s.nom)}">` : '<span class="muted">Aucun logo</span>'; a.getAnimations().forEach(x => x.cancel()); a.animate([{ opacity: 0 }, { opacity: 1 }], { duration: RM ? 120 : 260, easing: EASE }); }
+  const rt = $('[data-sp="logo-retirer"]'); if (rt) rt.disabled = !logo;
+  $$('.sp-cartes [data-sp="choisir"]').forEach(b => { if (+b.dataset.id === s.id) b.outerHTML = carteSpec(s); });
+  toast(logo ? 'Logo enregistré' : 'Logo retiré');
 }
 
 /* ---------- export Excel au format du client ---------- */
@@ -523,17 +600,26 @@ async function supprimerCotation(btn, id) {
 async function enregistrerParametres(btn) {
   const s = specSel();
   const nom = (SP._nom ?? s.nom).trim();
-  const dest = (SP._dest ?? s.destinataires.join(', ')).split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  const liste = t => [...new Set(t.split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean))];
+  const dest = liste(SP._dest ?? s.destinataires.join(', '));
+  const cop = liste(SP._cop ?? (s.copies || []).join(', '));
   if (!nom) return toast('Le nom est obligatoire', 'alert');
+  const mauvais = dest.find(m => !CLI.estMail(m));
+  if (mauvais) return toast(`Adresse invalide : ${mauvais}`, 'alert');
+  const externe = cop.find(m => !CLI.estInterne(m));
+  if (externe) return toast(`Copie cachée : adresses @hympyr.fr uniquement (${externe})`, 'alert');
   if (s.modele === 'colas' && !SP.config.sites.some(x => x.ref)) return toast('Choisissez le site de référence', 'alert');
   btn.disabled = true;
-  const r = await sb.rpc('gt_spec_enregistrer', { p_id: s.id, p_spec: { nom, modele: s.modele, config: SP.config, destinataires: dest } });
+  const corps = { nom, modele: s.modele, config: SP.config, destinataires: dest };
+  if (!SP.sansEnvoi) { corps.copies = cop; corps.formats = SP._fmt || formatsSpec(s); }
+  const r = await sb.rpc('gt_spec_enregistrer', { p_id: s.id, p_spec: corps });
   if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Enregistrement impossible'), 'alert'); }
-  SP.dirty = false; delete SP._nom; delete SP._dest;
+  SP.dirty = false; oublierEnvoi();
   const saisie = SP.saisie;
   await chargerSpec(); preparer(); SP.saisie = saisie; renderSpec();
   toast('Paramètres enregistrés');
 }
+const oublierEnvoi = () => { delete SP._nom; delete SP._dest; delete SP._cop; delete SP._fmt; };
 async function supprimerSpec(btn) {
   const s = specSel();
   if (!confirm(`Supprimer la grille « ${s.nom} » et ses ${SP.cot.length} cotation(s) ? Une copie des paramètres reste dans l'historique.`)) return;
@@ -569,7 +655,14 @@ async function reglerHeure(h) {
 /* ---------- historique (appelé par decrireJournalTP) ---------- */
 function decrireJournalSpec(e) {
   const d = e.detail || {};
-  if (e.action === 'spec_grille_enregistree') return { t: `Grille spécifique ${d.avant ? 'modifiée' : 'ajoutée'} : ${d.nom}`, i: 'table', c: '', p: SPC.MODELES[d.modele] ? SPC.MODELES[d.modele].nom : '', l: d.apres && d.apres.destinataires && d.apres.destinataires.length ? [`Destinataires : ${d.apres.destinataires.join(', ')}`] : [] };
+  if (e.action === 'spec_grille_enregistree') {
+    const a = d.apres || {}, l = [];
+    if (a.destinataires && a.destinataires.length) l.push(`Destinataires : ${a.destinataires.join(', ')}`);
+    if (a.copies && a.copies.length) l.push(`Cci : ${a.copies.join(', ')}`);
+    if (a.formats && a.formats.length) l.push(`Fichiers : ${a.formats.map(k => (FORMATS_SPEC.find(f => f.k === k) || { nom: k }).nom).join(', ')}`);
+    return { t: `Grille spécifique ${d.avant ? 'modifiée' : 'ajoutée'} : ${d.nom}`, i: 'table', c: '', p: SPC.MODELES[d.modele] ? SPC.MODELES[d.modele].nom : '', l };
+  }
+  if (e.action === 'spec_logo_modifie') return { t: `Logo ${d.logo ? 'modifié' : 'retiré'} : ${d.nom}`, i: 'users', c: '', p: 'Grille spécifique', l: [] };
   if (e.action === 'spec_grille_supprimee') return { t: `Grille spécifique supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
   if (e.action === 'spec_cotation_enregistree') return { t: `Cotation enregistrée : ${d.nom}`, i: 'check', c: '', p: SPC.dateFr(d.jour), l: [] };
   if (e.action === 'spec_cotation_supprimee') return { t: 'Cotation spécifique supprimée', i: 'trash', c: 'err', p: SPC.dateFr(d.jour), l: [] };
