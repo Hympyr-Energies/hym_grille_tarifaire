@@ -80,7 +80,7 @@
     function fleche(x, y, delta) {
       const up = delta > 0, down = delta < 0;
       const coul = up ? K.hausse : down ? K.baisse : K.neutre;
-      const lib = up ? '+' + euro(delta) : down ? '−' + euro(-delta) : 'Inchangé';
+      const lib = up ? '+' + euro(delta) : down ? '-' + euro(-delta) : 'Inchangé';
       font('semibold', 7.4, K.blanc);
       const w = doc.getTextWidth(lib) + 10.5, h = 5.6;
       box(x - w, y, w, h, 2.8, coul);
@@ -187,14 +187,22 @@
     y += prodH + gap;
 
     // lignes de prix. Les paliers où tout est « décideur » sont regroupés en une seule ligne.
-    const paliers = [0, 1, 2, 3, 4];
+    const PAL = C.paliersDe(g), paliers = PAL.map((_, i) => i);   // paliers de cette grille (copiés à son enregistrement)
     const toutDecideur = pal => ordre.every(k => { const c = cell(k, pal); return !c || c.mode === 'decideur'; });
     const groupes = [];
     paliers.forEach(pal => { const last = groupes[groupes.length - 1]; if (toutDecideur(pal) && last && last.dec) last.pal.push(pal); else groupes.push({ dec: toutDecideur(pal), pal: [pal] }); });
     const libPalier = pals => {
-      if (pals.length === 1) return txt(C.PALIERS[pals[0]]).replace(' – ', ' à ').replace('+ ', 'plus de ') + ' m³';
-      return 'Plus de ' + txt(C.PALIERS[pals[0]].split(' – ')[0]).replace(/,\d+$/, '').replace(/^3$/, '3') + ' m³';
+      if (pals.length === 1) return txt(C.libPalier(PAL[pals[0]])).replace(' – ', ' à ').replace('+ ', 'plus de ') + ' m³';
+      return txt(C.libGroupe(PAL, pals));
     };
+    // hauteur des lignes de prix : la grille tient toujours sur une page, quel que soit le nombre de paliers.
+    // Place disponible = jusqu'au pied de page, moins gasoil (15,5 mm) et prise de commande (21,8 mm) ;
+    // s'il reste trop peu de place, la zone de prise de commande (à remplir à la main) est retirée.
+    const nPrix = groupes.filter(gp => !gp.dec).length, nDec = groupes.length - nPrix;
+    const place = bas => (bas - y - nDec * (9 + gap) - nPrix * gap) / Math.max(nPrix, 1);
+    const limite = H - M - 4.2 - 3 - 15.5;
+    const priseCommande = place(limite - 21.8) >= 10;
+    const hPrix = Math.max(8, Math.min(16.5, place(priseCommande ? limite - 21.8 : limite)));
     groupes.forEach(gp => {
       if (gp.dec) {
         const h = 9;
@@ -204,17 +212,17 @@
         font('semibold', 7.6, K.gris); doc.text('DEMANDE À DÉCIDEUR', x0 + (W - M - x0) / 2, y + 5.8, { align: 'center', charSpace: .5 });
         y += h + gap; return;
       }
-      const pal = gp.pal[0], h = 16.5;
+      const pal = gp.pal[0], h = hPrix, serre = h < 13, tres = h < 10.5;
       box(M, y, lab, h, 2.6, K.blanc, [K.filet, .25]);
-      font('bold', 9.2, K.deep); doc.text(libPalier([pal]), M + 4, y + h / 2 + .4);
-      font('normal', 6.4, K.gris); doc.text(pal === 1 ? 'Palier de référence' : 'Livraison', M + 4, y + h / 2 + 4.4);
+      font('bold', 9.2, K.deep); doc.text(libPalier([pal]), M + 4, y + h / 2 + (tres ? 1.2 : serre ? -.4 : .4));
+      if (!tres) { font('normal', 6.4, K.gris); doc.text(lignes.some(l => l.palier === pal && l.mode === 'ref') ? 'Palier de référence' : 'Livraison', M + 4, y + h / 2 + (serre ? 3.2 : 4.4)); }
       ordre.forEach((k, i) => {
         const p = P[k], x = colX(i), c = cell(k, pal);
         box(x, y, cw6, h, 2.6, teinte(p.couleur, .09));   // pas d'encadré « prix de référence » (demande de Quentin, 27/11)
         fill(p.couleur); doc.roundedRect(x + 1.3, y + 2.2, 1.1, h - 4.4, .55, .55, 'F');   // filet de couleur produit
         if (!c || c.mode === 'decideur') { font('semibold', 7, K.gris); doc.text('DÉCIDEUR', x + cw6 / 2 + .8, y + h / 2 + 1, { align: 'center', charSpace: .3 }); return; }
-        font('bold', 12.6, K.deep); doc.text(euro(c.ttc), x + cw6 / 2 + .8, y + h / 2 + .6, { align: 'center' });
-        font('bold', 7.8, K.graphite); doc.text(txt(`HT ${euro(c.ht)}`), x + cw6 / 2 + .8, y + h / 2 + 5, { align: 'center' });   // HT lisible, le TTC reste le prix mis en valeur
+        font('bold', tres ? 9.6 : serre ? 11.4 : 12.6, K.deep); doc.text(euro(c.ttc), x + cw6 / 2 + .8, y + h / 2 + (serre ? 0 : .6), { align: 'center' });
+        font('bold', tres ? 6.2 : serre ? 7 : 7.8, K.graphite); doc.text(txt(`HT ${euro(c.ht)}`), x + cw6 / 2 + .8, y + h / 2 + (tres ? 3.2 : serre ? 3.9 : 5), { align: 'center' });   // HT lisible, le TTC reste le prix mis en valeur
       });
       y += h + gap;
     });
@@ -232,6 +240,7 @@
     }
 
     /* ---------- 3. prise de commande (zone à remplir à la main, comme le modèle papier) ---------- */
+    if (priseCommande) {
     font('semibold', 6.4, K.action); doc.text('PRISE DE COMMANDE', M, y + 2.2, { charSpace: .45 });
     const lpc = doc.getTextWidth('PRISE DE COMMANDE') + 17 * .45 + 4;
     font('normal', 6.4, K.gris); doc.text('Notez le litrage et les commentaires, pas le tarif.', M + lpc, y + 2.2);
@@ -247,6 +256,7 @@
     [1, 2].forEach(i => doc.line(M, y + i * rh, W - M, y + i * rh));
     ordre.forEach((k, i) => doc.line(colX(i) - gap / 2, y, colX(i) - gap / 2, y + 3 * rh));
     y += 3 * rh;
+    }
 
     /* ---------- 4. pied de page ---------- */
     stroke(K.filet, .3); doc.line(M, H - M - 4.2, W - M, H - M - 4.2);

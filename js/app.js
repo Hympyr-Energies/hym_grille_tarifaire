@@ -48,7 +48,7 @@ const S = {
   grilles: [], params: null, journal: [],
   tab: 'grille', segment: 'tous', nouvelle: false, draft: null, enregistrement: null,
   edit: null, editTva: null, editRaw: {},
-  chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier', 1), mesure: store.get('gt-chart-mesure', 'ttc'), periode: store.get('gt-chart-periode', '3m'), famille: store.get('gt-chart-famille', 'fioul') },
+  chart: { produits: new Set(store.get('gt-chart-produits', ['FOD_O', 'GNR_AGRI_O'])), palier: store.get('gt-chart-palier-min', null), mesure: store.get('gt-chart-mesure', 'ttc'), periode: store.get('gt-chart-periode', '3m'), famille: store.get('gt-chart-famille', 'fioul') },
   archAnnee: 'tout', archDate: null, histFiltre: 'tout'
 };
 /* Vues de la page (une <section data-view> chacune). La navigation (rail, barre mobile, sous-onglets, adresses,
@@ -154,7 +154,8 @@ function renderTab(tab) {
 /* =====================================================================
    TABLEAU DE GRILLE (onglet Grille, aperçu, archives)
    ===================================================================== */
-function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true } = {}) {
+function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true, paliers = C.PALIERS_DEFAUT } = {}) {
+  const libP = i => C.libPalier(paliers[i]);
   const prev = avant ? Object.fromEntries(avant.map(l => [l.id, l])) : null;
   return `<div class="produits">${C.PRODUITS.map(p => {
     const ls = lignes.filter(l => l.produit === p.k).sort((a, b) => a.palier - b.palier);
@@ -165,10 +166,10 @@ function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true }
         <div class="t"><b>${esc(p.nom)}</b><span>Code ${p.code} · ${esc(seg.nom)}</span></div></div>
       <table class="g"><thead><tr><th>Quantité (m³)</th><th class="r">Prix HT</th><th class="r">Prix TTC</th></tr></thead><tbody>
       ${ls.map(l => {
-        if (l.mode === 'decideur') return `<tr class="dec"><td>${esc(C.PALIERS[l.palier])}</td><td class="dec r" colspan="2">Demande à décideur</td></tr>`;
+        if (l.mode === 'decideur') return `<tr class="dec"><td>${esc(libP(l.palier))}</td><td class="dec r" colspan="2">Demande à décideur</td></tr>`;
         let d = '';
         if (prev && prev[l.id] && prev[l.id].ttc !== null && l.ttc !== null) d = deltaHTML(C.arrondi(l.ttc - prev[l.id].ttc));
-        return `<tr class="${l.mode === 'ref' ? 'ref' : ''}"><td class="pal">${esc(C.PALIERS[l.palier])}</td><td class="r">${eur(l.ht)}</td><td class="r ttc">${eur(l.ttc)}${d}</td></tr>`;
+        return `<tr class="${l.mode === 'ref' ? 'ref' : ''}"><td class="pal">${esc(libP(l.palier))}</td><td class="r">${eur(l.ht)}</td><td class="r ttc">${eur(l.ttc)}${d}</td></tr>`;
       }).join('')}</tbody></table></article>`;
   }).join('')}
   <article class="prod glass autres ${segment !== 'tous' && segment !== 'pro_tp' ? 'out' : ''}" data-seg="pro_tp" ${idSt ? 'data-st' : ''}>
@@ -223,7 +224,7 @@ function renderGrille() {
       <div class="tile stat"><span>Montant TICPE GNR ${g.ticpe_annee} · TTC</span><b>${eur(g.ticpe_gnr)}</b><small>Soit ${eur(C.arrondi(g.ticpe_gnr / (1 + g.tva / 100)))} HT · ajouté aux GNR TP</small></div>
     </div>
     <div data-st><div class="seg glass glide" id="segClient" aria-label="Clientèle"></div></div>
-    <div id="tableCourante">${tableauProduits(g.lignes, { avant: p && p.lignes, segment: S.segment })}</div>
+    <div id="tableCourante">${tableauProduits(g.lignes, { avant: p && p.lignes, segment: S.segment, paliers: C.paliersDe(g) })}</div>
     ${referentielHTML()}`;
   seg($('#segClient'), [['tous', 'Toute la grille'], ...C.SEGMENTS.map(s => [s.k, s.nom])], S.segment, k => {
     S.segment = k;
@@ -292,8 +293,8 @@ function lireDraft() {
 function contexteDraft() {
   const g = S.draft.id ? S.grilles.find(x => x.id === S.draft.id) : null;
   return g
-    ? { g, formules: g.formules, tva: +g.tva, compare: precedenteDe(g), libCompare: 'grille précédente' }
-    : { g: null, formules: S.params && S.params.formules, tva: S.params ? +S.params.tva : C.TVA_DEFAUT, compare: courante(), libCompare: 'grille en vigueur' };
+    ? { g, formules: g.formules, paliers: C.paliersDe(g), tva: +g.tva, compare: precedenteDe(g), libCompare: 'grille précédente' }
+    : { g: null, formules: S.params && S.params.formules, paliers: C.paliersDe(S.params), tva: S.params ? +S.params.tva : C.TVA_DEFAUT, compare: courante(), libCompare: 'grille en vigueur' };
 }
 function renderNouvelle() {
   const box = $('#nouvelle');
@@ -309,7 +310,7 @@ function renderNouvelle() {
         <div class="c"><div><b id="nPct">0</b><span>sur 4</span></div></div></div></div>
     </div>
     <div class="editor">
-      <div class="step-c glass" data-st><span class="label">Étape 1 · Prix de référence</span><h3>Prix TTC du palier 1 à 2 m³</h3><p>Toutes les autres lignes en découlent.</p>
+      <div class="step-c glass" data-st><span class="label">Étape 1 · Prix de référence</span><h3>Prix TTC du palier ${esc(palierRef(ctx.formules, ctx.paliers))}</h3><p>Toutes les autres lignes en découlent.</p>
         <div class="fields">
           <label class="field">PRFOD TTC · fioul ordinaire<div class="money"><input class="in big" id="nPrfod" inputmode="decimal" autocomplete="off" value="${esc(d.prfod)}" placeholder="0,00"><em>€ / m³</em></div>${rappel('prfod_ttc')}<span class="err" id="ePrfod"></span></label>
           <label class="field">PRGNR TTC · GNR agricole ordinaire<div class="money"><input class="in big" id="nPrgnr" inputmode="decimal" autocomplete="off" value="${esc(d.prgnr)}" placeholder="0,00"><em>€ / m³</em></div>${rappel('prgnr_ttc')}<span class="err" id="ePrgnr"></span></label>
@@ -353,7 +354,7 @@ function majApercu(surSortie) {
   if (!(r.ok.prfod && r.ok.prgnr) || !ctx.formules) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('table')}</span><h3>L'aperçu apparaît après la saisie des deux prix</h3><p>Chaque ligne se calcule selon le mode de calcul en vigueur, visible dans l'onglet « Mode de calcul ».</p></div>`; return; }
   try {
     const lignes = C.calculer(ctx.formules, { prfod: r.prfod, prgnr: r.prgnr, ticpe: r.ticpe || 0, tva: ctx.tva });
-    ap.innerHTML = tableauProduits(lignes, { avant: ctx.compare && ctx.compare.lignes, idSt: false });
+    ap.innerHTML = tableauProduits(lignes, { avant: ctx.compare && ctx.compare.lignes, idSt: false, paliers: ctx.paliers });
   } catch (e) { ap.innerHTML = `<div class="panel glass empty"><span class="ic">${ic('alert')}</span><h3>Mode de calcul incohérent</h3><p>${esc(e.message)}</p></div>`; }
 }
 async function enregistrerGrille() {
@@ -493,7 +494,24 @@ if (!['fioul', 'gnr'].includes(S.chart.famille)) S.chart.famille = 'fioul';
 const REF_LIGNE = { fioul: ['FOD_O', 'PRFOD'], gnr: ['GNR_AGRI_O', 'PRGNR'] }; // PRFOD = fioul ordinaire 1-2 m³, PRGNR = GNR agricole ordinaire 1-2 m³
 const ms = iso => new Date(iso + 'T12:00:00').getTime();
 const dateCourte = (t, an) => new Date(t).toLocaleDateString('fr-FR', an ? { month: 'short', year: '2-digit' } : { day: '2-digit', month: 'short' });
-const prix = (g, k, palier = S.chart.palier) => { const l = g && g.lignes.find(x => x.produit === k && x.palier === palier); return l ? l[S.chart.mesure] : null; };
+/* Le graphique suit un palier par sa quantité de début (ex. 1 m³) : d'une grille à l'autre la position d'un palier peut changer
+   (ajout, suppression), sa quantité de début reste le repère commun. Une grille sans ce palier n'a pas de point. */
+const prix = (g, k, min = palierChart()) => { if (!g) return null; const i = C.paliersDe(g).findIndex(p => p.min === min); const l = i < 0 ? null : g.lignes.find(x => x.produit === k && x.palier === i); return l ? l[S.chart.mesure] : null; };
+const prixRef = (g, ref) => { const l = g && g.lignes.find(x => x.id === ref); return l ? l[S.chart.mesure] : null; };
+/* Paliers proposés : ceux de la grille en vigueur qui ont au moins un prix calculé */
+function palierOptions() {
+  const g = courante(), src = g || S.params, ps = C.paliersDe(src), ls = g ? g.lignes : (S.params ? S.params.formules : []);
+  return ps.filter((p, i) => ls.some(l => l.palier === i && l.mode !== 'decideur'));
+}
+function palierChart() {
+  const ops = palierOptions();
+  if (ops.some(p => p.min === S.chart.palier)) return S.chart.palier;
+  const g = courante(), ref = g && g.lignes.find(l => l.id === 'PRFOD');
+  return ref ? C.paliersDe(g)[ref.palier].min : (ops[0] ? ops[0].min : 1);
+}
+const libPalierChart = () => { const m = palierChart(); return C.libCourt(palierOptions().find(p => p.min === m) || { min: m, max: null }); };
+/* Libellé du palier qui porte le prix de référence (PRFOD) : « 1 à 2 m³ » */
+function palierRef(formules, paliers) { const f = (formules || []).find(x => x.id === 'PRFOD'); return f ? C.libCourt(paliers[f.palier]) : '1 à 2 m³'; }
 const libPeriode = () => PERIODES.find(p => p[0] === S.chart.periode)[3];
 
 function renderDonnees() {
@@ -504,7 +522,7 @@ function renderDonnees() {
     b.classList.toggle('on'); b.setAttribute('aria-pressed', S.chart.produits.has(k)); store.set('gt-chart-produits', [...S.chart.produits]); renderChart(); renderLecture(); };
   const tout = () => { renderChart(); renderLecture(); renderVariations(); };
   seg($('#chartPeriode'), PERIODES.map(([k, l]) => [k, l]), S.chart.periode, k => { S.chart.periode = k; store.set('gt-chart-periode', k); tout(); });
-  seg($('#chartPalier'), [[0, '0,5 à 1 m³'], [1, '1 à 2 m³'], [2, '2 à 3 m³']], S.chart.palier, k => { S.chart.palier = +k; store.set('gt-chart-palier', +k); renderChart(); renderLecture(); renderEvo(); });
+  seg($('#chartPalier'), palierOptions().map(p => [String(p.min), C.libCourt(p)]), String(palierChart()), k => { S.chart.palier = +k; store.set('gt-chart-palier-min', +k); renderChart(); renderLecture(); renderEvo(); });
   seg($('#chartMesure'), [['ttc', 'TTC'], ['ht', 'HT']], S.chart.mesure, k => { S.chart.mesure = k; store.set('gt-chart-mesure', k); tout(); renderEvo(); });
   seg($('#varFamille'), [['fioul', 'Fioul · PRFOD'], ['gnr', 'GNR · PRGNR']], S.chart.famille, k => { S.chart.famille = k; store.set('gt-chart-famille', k); renderVariations(); });
   tout(); renderEvo();
@@ -559,7 +577,7 @@ function renderChart() {
    « le prix est au plus bas depuis 3 mois » ou « il a pris 12 % en un mois ». */
 function renderLecture() {
   const F = fenetre(), box = $('#lecture');
-  $('#lectureSous').textContent = `Sur ${libPeriode()}, palier ${C.PALIERS[S.chart.palier]} m³, prix ${S.chart.mesure.toUpperCase()}. Le repère montre où se situe le prix actuel entre le plus bas et le plus haut de la période.`;
+  $('#lectureSous').textContent = `Sur ${libPeriode()}, palier ${libPalierChart()}, prix ${S.chart.mesure.toUpperCase()}. Le repère montre où se situe le prix actuel entre le plus bas et le plus haut de la période.`;
   if (!F.pts.length) { box.innerHTML = '<p class="muted">Aucune grille enregistrée.</p>'; return; }
   box.innerHTML = C.PRODUITS.filter(p => S.chart.produits.has(p.k)).map(p => {
     const v = F.pts.map(x => ({ y: prix(x.g, p.k), x })).filter(o => o.y !== null);
@@ -584,7 +602,7 @@ function renderLecture() {
    donc une seule série par famille suffit. Une variation très supérieure à l'habitude signale souvent une erreur de saisie. */
 function renderVariations() {
   const F = fenetre(), [k, ref] = REF_LIGNE[S.chart.famille];
-  const v = []; for (let i = 1; i < F.pts.length; i++) { const a = prix(F.pts[i - 1].g, k, 1), b = prix(F.pts[i].g, k, 1); if (a !== null && b !== null) v.push({ g: F.pts[i].g, d: C.arrondi(b - a), avant: a, apres: b }); }
+  const v = []; for (let i = 1; i < F.pts.length; i++) { const a = prixRef(F.pts[i - 1].g, ref), b = prixRef(F.pts[i].g, ref); if (a !== null && b !== null) v.push({ g: F.pts[i].g, d: C.arrondi(b - a), avant: a, apres: b }); }
   $('#varSous').textContent = `Écart de ${ref} ${S.chart.mesure.toUpperCase()} entre chaque grille et la précédente, sur ${libPeriode()}. Tous les produits ${S.chart.famille === 'fioul' ? 'fioul' : 'GNR'} bougent du même montant.`;
   const box = $('#chartVar').parentElement, res = $('#varResume');
   if (!v.length) { box.hidden = true; res.innerHTML = '<p class="muted">Pas de changement de grille sur cette période.</p>'; if (chartVar) { chartVar.destroy(); chartVar = null; } return; }
@@ -617,10 +635,10 @@ function renderVariations() {
 }
 function renderEvo() {
   const g = courante(), p = precedente(), box = $('#evo');
-  $('#evoSous').textContent = `Grille en vigueur comparée à la précédente, palier ${C.PALIERS[S.chart.palier]} m³, prix ${S.chart.mesure.toUpperCase()}.`;
+  $('#evoSous').textContent = `Grille en vigueur comparée à la précédente, palier ${libPalierChart()}, prix ${S.chart.mesure.toUpperCase()}.`;
   if (!g) { box.innerHTML = '<p class="muted">Aucune grille enregistrée.</p>'; return; }
   box.innerHTML = C.PRODUITS.map(pr => {
-    const v = (x) => { const l = x && x.lignes.find(y => y.produit === pr.k && y.palier === S.chart.palier); return l ? l[S.chart.mesure] : null; };
+    const v = x => prix(x, pr.k);
     const a = v(g), b = v(p);
     let d = '<span>Première grille</span>';
     if (a !== null && b !== null) { const x = C.arrondi(a - b), pc = b ? (x / b * 100) : 0; d = `<span class="delta ${x > 0 ? 'up' : x < 0 ? 'down' : 'eq'}" style="font-size:12.5px">${x === 0 ? 'Inchangé' : `${x > 0 ? '+' : '−'}${C.format(Math.abs(x))} € · ${x > 0 ? '+' : '−'}${C.format(Math.abs(pc), 1)} %`}</span>`; }
@@ -733,7 +751,7 @@ function voirGrille(g) {
   $('#vLabel').textContent = g === courante() ? 'Grille en vigueur' : 'Archive';
   $('#vTitle').textContent = 'Grille ' + periode(g);
   $('#vSous').textContent = `Enregistrée le ${j} à ${h} par ${g.cree_par_email}${g.modifie_le ? `, modifiée le ${dateHeure(g.modifie_le).j} à ${dateHeure(g.modifie_le).h}` : ''} · PRFOD ${eur(g.prfod_ttc)} · PRGNR ${eur(g.prgnr_ttc)} · TICPE ${g.ticpe_annee} ${eur(g.ticpe_gnr)} · TVA ${C.format(g.tva, 0)} %`;
-  $('#vCorps').innerHTML = `<div class="btn-row"><button class="btn ghost sm mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>${actionsGrille(g)}</div>${tableauProduits(g.lignes, { avant: avant && avant.lignes, idSt: false })}`;
+  $('#vCorps').innerHTML = `<div class="btn-row"><button class="btn ghost sm mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>${actionsGrille(g)}</div>${tableauProduits(g.lignes, { avant: avant && avant.lignes, idSt: false, paliers: C.paliersDe(g) })}`;
   ouvrir($('#voirOverlay'));
 }
 
@@ -741,26 +759,123 @@ function voirGrille(g) {
    ONGLET MODE DE CALCUL
    ===================================================================== */
 function exemple() { const g = courante(); return g ? { prfod: +g.prfod_ttc, prgnr: +g.prgnr_ttc, ticpe: +g.ticpe_gnr } : { prfod: 1000, prgnr: 1000, ticpe: C.TICPE_DEFAUT }; }
+/* Paliers en cours d'édition : S.editPal = saisies brutes [{ min: '0,500', max: '0,999' }] ;
+   S.editPaliers = dernière liste lisible, celle qu'utilisent les lignes de calcul (champ « palier » = position). */
+const q3 = n => n === null || n === undefined ? '' : C.format(n, 3).replace(/\s/g, '');
+const palBrut = ps => ps.map(p => ({ min: q3(p.min), max: q3(p.max) }));
+function lirePaliers() {
+  const out = [], pbs = [];
+  S.editPal.forEach((r, i) => {
+    const min = C.lireQuantite(r.min), max = String(r.max).trim() === '' ? null : C.lireQuantite(r.max);
+    if (min === null) pbs.push({ i, c: 'min', m: `Palier ${i + 1} : début illisible (ex. 1 ou 1,000).` });
+    if (String(r.max).trim() !== '' && max === null) pbs.push({ i, c: 'max', m: `Palier ${i + 1} : fin illisible (ex. 1,999).` });
+    out.push({ min, max });
+  });
+  return { paliers: out, pbs };
+}
 function renderCalcul() {
   if (!S.params) { $('#calcList').innerHTML = `<div class="panel glass empty"><span class="ic">${ic('alert')}</span><h3>Mode de calcul introuvable</h3><p>Le script d'installation de l'outil n'a pas encore été exécuté dans Supabase.</p></div>`; return; }
-  if (!S.edit) { S.edit = clone(S.params.formules); S.editTva = String(S.params.tva).replace('.', ','); S.editRaw = {}; }
+  if (!S.edit) { S.edit = clone(S.params.formules); S.editTva = String(S.params.tva).replace('.', ','); S.editRaw = {}; S.editPaliers = clone(C.paliersDe(S.params)); S.editPal = palBrut(S.editPaliers); }
   $('#calcIntro').textContent = S.admin
-    ? 'Toute la grille découle des deux prix de référence. Pour chaque ligne, choisissez la ligne de départ, le montant à ajouter (négatif pour retirer) et cochez TICPE pour ajouter le montant TICPE. Les grilles déjà enregistrées ne changent pas.'
+    ? 'Toute la grille découle des deux prix de référence. Réglez les paliers de quantité, puis pour chaque ligne choisissez la ligne de départ, le montant à ajouter (négatif pour retirer) et cochez TICPE pour ajouter le montant TICPE. Les grilles déjà enregistrées ne changent pas.'
     : 'Toute la grille découle des deux prix de référence PRFOD et PRGNR. Chaque ligne part d\'une autre ligne et ajoute un montant en euros, et le montant TICPE pour le GNR TP.';
   const ex = exemple();
   $('#calcParams').innerHTML = `
     <label class="field">Taux de TVA<div class="money"><input class="in" id="cTva" inputmode="decimal" value="${esc(S.editTva)}" ${S.admin ? '' : 'disabled'}><em>%</em></div><span class="hint">Prix HT = prix TTC ÷ (1 + TVA).</span></label>
     <div class="field">Exemple de calcul<div class="tile" style="padding:12px 16px;font-size:13.5px">PRFOD ${eur(ex.prfod)} · PRGNR ${eur(ex.prgnr)} · TICPE ${eur(ex.ticpe)}</div><span class="hint">${courante() ? 'Prix de la grille en vigueur.' : 'Valeurs d\'exemple : aucune grille enregistrée.'}</span></div>`;
   if (S.admin) $('#cTva').addEventListener('input', e => { S.editTva = e.target.value; majCalcul(); });
+  renderPaliers();
+  renderLignesCalcul();
+  $('#referentiel').innerHTML = referentielHTML().replace(/^<div class="ref-legend" data-st>|<\/div>\s*$/g, '');
+  majCalcul();
+}
+function renderLignesCalcul() {
   $('#calcList').innerHTML = C.PRODUITS.map(p => `<article class="calc-prod glass" data-st>
       <div class="prod-h"><span class="pastille" style="background:${p.couleur}"></span><div class="t"><b>${esc(p.court)}</b><span>${esc(p.nom)}</span></div><div class="code">Code ${p.code}</div></div>
       ${S.edit.filter(f => f.produit === p.k).sort((a, b) => a.palier - b.palier).map(f => `<div class="calc-row" data-id="${f.id}">${ligneCalcul(f)}</div>`).join('')}
     </article>`).join('');
-  $('#referentiel').innerHTML = referentielHTML().replace(/^<div class="ref-legend" data-st>|<\/div>\s*$/g, '');
-  majCalcul();
 }
+
+/* ---------- paliers de quantité (ajouter, modifier, supprimer) ---------- */
+function renderPaliers() {
+  const box = $('#palList'), n = S.editPal.length;
+  $('#palSous').textContent = S.admin
+    ? 'Chaque palier ajoute une ligne par produit, « Demande à décideur » au départ. Laissez la fin du dernier palier vide pour « et plus ». Les paliers se rangent d\'eux-mêmes par quantité.'
+    : 'Quantités livrées, en m³. Chaque palier a une ligne par produit.';
+  if (!S.admin) {
+    box.innerHTML = `<div class="pal-chips">${S.editPaliers.map((p, i) => `<span class="chip">${i + 1} · ${esc(C.libPalier(p))} m³</span>`).join('')}</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="pal-row pal-h" aria-hidden="true"><span>N°</span><span>De</span><span>À</span><span>Lignes du palier</span><span></span></div>` + S.editPal.map((r, i) => {
+    const bloc = C.blocageSuppression(S.edit, S.editPaliers, i);
+    const dernier = i === n - 1;
+    return `<div class="pal-row" data-i="${i}">
+      <span class="pal-n">${i + 1}</span>
+      <label class="field"><div class="money"><input class="in" data-pal="min" inputmode="decimal" autocomplete="off" value="${esc(r.min)}" aria-label="Palier ${i + 1}, début"><em>m³</em></div></label>
+      <label class="field"><div class="money"><input class="in" data-pal="max" inputmode="decimal" autocomplete="off" value="${esc(r.max)}" placeholder="${dernier ? 'et plus' : ''}" aria-label="Palier ${i + 1}, fin${dernier ? ' (vide = et plus)' : ''}"><em>m³</em></div></label>
+      <span class="pal-res">${resumePalier(i)}</span>
+      <button type="button" class="icon-btn sm mag danger ${bloc ? 'off' : ''}" data-pal-suppr aria-label="Supprimer le palier ${i + 1}" title="${esc(bloc || 'Supprimer ce palier et ses 6 lignes')}" aria-disabled="${!!bloc}">${ic('trash')}</button>
+    </div>`;
+  }).join('') + `<div class="pal-f"><button type="button" class="lien" data-pal-ajout ${n >= C.MAX_PALIERS ? 'disabled' : ''}>${ic('plus')}Ajouter un palier</button><span class="err" id="palErr"></span></div>`;
+}
+function resumePalier(i) {
+  const ls = S.edit.filter(f => f.palier === i), calc = ls.filter(f => f.mode !== 'decideur').length;
+  return calc ? `${calc} prix calculé${calc > 1 ? 's' : ''} sur ${ls.length}` : 'Demande à décideur';
+}
+/* Lignes de calcul : libellés de palier mis à jour sans tout redessiner */
+function majLibellesPaliers() {
+  $$('.calc-row').forEach(r => { const f = S.edit.find(x => x.id === r.dataset.id); const el = $('.pal', r); if (f && el) el.textContent = C.libPalier(S.editPaliers[f.palier]) + ' m³'; });
+  $$('#palList .pal-row').forEach(r => { const el = $('.pal-res', r); if (el) el.innerHTML = resumePalier(+r.dataset.i); });
+}
+/* Changement de structure (ajout, suppression, tri) : les deux listes se redessinent en fondu */
+function refairePaliers(nouv, { focus = null } = {}) {
+  S.edit = nouv.formules; S.editPaliers = nouv.paliers; S.editPal = palBrut(nouv.paliers);
+  const zones = [$('#palList'), $('#calcList')];
+  const fin = () => {
+    renderPaliers(); renderLignesCalcul(); majCalcul();
+    zones.forEach(z => z.animate([{ opacity: .35, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 320, easing: EASE }));
+    if (focus !== null) { const r = $(`#palList .pal-row[data-i="${focus}"]`); if (r) { r.animate([{ background: 'color-mix(in srgb,var(--accent) 16%,transparent)' }, { background: 'transparent' }], { duration: RM ? 200 : 1400, easing: EASE }); $('[data-pal="max"]', r).focus(); } }
+  };
+  if (RM) { fin(); return; }
+  Promise.all(zones.map(z => z.animate([{ opacity: 1 }, { opacity: .35 }], { duration: 140, easing: EASE, fill: 'forwards' }).finished)).then(() => { zones.forEach(z => z.getAnimations().forEach(a => a.cancel())); fin(); });
+}
+$('#palList').addEventListener('input', e => {
+  const inp = e.target.closest('[data-pal]'); if (!inp || !S.admin) return;
+  const i = +inp.closest('.pal-row').dataset.i;
+  S.editPal[i][inp.dataset.pal] = inp.value;
+  const { paliers, pbs } = lirePaliers();
+  $$('#palList [data-pal]').forEach(x => x.classList.toggle('bad', pbs.some(p => p.i === +x.closest('.pal-row').dataset.i && p.c === x.dataset.pal)));
+  if (!pbs.length) { S.editPaliers = paliers; majLibellesPaliers(); }
+  majCalcul();
+});
+/* À la sortie d'un champ : les paliers se rangent par quantité de début si l'ordre a changé */
+$('#palList').addEventListener('change', e => {
+  if (!e.target.closest('[data-pal]') || !S.admin) return;
+  const { paliers, pbs } = lirePaliers(); if (pbs.length) return;
+  const tri = C.trierPaliers(S.edit, paliers);
+  const bouge = tri.paliers.some((p, i) => p.min !== paliers[i].min);
+  if (bouge) { const moved = tri.paliers.findIndex(p => p.min === paliers[+e.target.closest('.pal-row').dataset.i].min); refairePaliers(tri, { focus: moved }); }
+  else S.editPal = S.editPal.map((r, i) => ({ min: paliers[i].min === null ? r.min : q3(paliers[i].min), max: paliers[i].max === null ? (String(r.max).trim() === '' ? '' : r.max) : q3(paliers[i].max) }));
+});
+$('#palList').addEventListener('click', e => {
+  if (!S.admin) return;
+  const lire = () => { const r = lirePaliers(); if (r.pbs.length) { toast(r.pbs[0].m, 'alert'); return null; } return r.paliers; };
+  if (e.target.closest('[data-pal-ajout]')) {
+    const ps = lire(); if (!ps) return;
+    try { const r = C.ajouterPalier(S.edit, ps); refairePaliers(r, { focus: r.paliers.length - 1 }); toast('Palier ajouté, ses lignes en « Demande à décideur »', 'plus'); }
+    catch (x) { toast(x.message, 'alert'); }
+    return;
+  }
+  const del = e.target.closest('[data-pal-suppr]'); if (!del) return;
+  const ps = lire(); if (!ps) return;
+  const i = +del.closest('.pal-row').dataset.i, raison = C.blocageSuppression(S.edit, ps, i);
+  if (raison) { toast(raison, 'alert'); return; }
+  const row = del.closest('.pal-row'), go = () => { refairePaliers(C.supprimerPalier(S.edit, ps, i)); toast(`Palier ${C.libPalier(ps[i])} m³ supprimé (non enregistré)`, 'trash'); };
+  if (RM) go(); else row.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-12px)' }], { duration: 220, easing: EASE, fill: 'forwards' }).finished.then(go);
+});
+
 function ligneCalcul(f) {
-  const base = `<span class="id">${esc(f.id)}</span><span class="pal">${esc(C.PALIERS[f.palier])} m³</span>`;
+  const base = `<span class="id">${esc(f.id)}</span><span class="pal">${esc(C.libPalier(S.editPaliers[f.palier]))} m³</span>`;
   const res = '<span class="res"></span>';
   if (f.mode === 'ref') return base + `<div class="formule"><span class="chip">Prix de référence saisi</span></div>` + res;
   if (!S.admin) return base + `<div class="formule">${esc(C.decrire(f))}</div>` + res;
@@ -781,6 +896,7 @@ $('#calcList').addEventListener('click', e => {
     f.mode = m.dataset.mode;
     if (f.mode === 'calc' && !f.base) { f.base = f.produit.startsWith('FOD') ? 'PRFOD' : 'PRGNR'; f.ajout = 0; f.ticpe = false; }
     $$('.calc-row').forEach(r => { const x = S.edit.find(y => y.id === r.dataset.id); r.innerHTML = ligneCalcul(x); }); // les listes de bases changent
+    if (S.admin && $('#palList .pal-row')) renderPaliers();   // résumé des paliers et possibilité de suppression
     majCalcul(); return;
   }
   const t = e.target.closest('[data-ticpe]');
@@ -794,37 +910,54 @@ $('#calcList').addEventListener('input', e => {
 });
 $('#calcList').addEventListener('change', e => {
   const row = e.target.closest('.calc-row'); if (!row || !S.admin || !e.target.matches('[data-base]')) return;
-  S.edit.find(x => x.id === row.dataset.id).base = e.target.value; majCalcul();
+  S.edit.find(x => x.id === row.dataset.id).base = e.target.value;
+  renderPaliers();   // une ligne de départ change : un palier peut devenir supprimable (ou ne plus l'être)
+  majCalcul();
 });
+const memePaliers = (a, b) => a.length === b.length && a.every((p, i) => p.min === b[i].min && (p.max ?? null) === (b[i].max ?? null));
 function majCalcul() {
   const tva = C.lireMontant(S.editTva);
-  const pbs = C.verifierFormules(S.edit);
+  const lus = lirePaliers();
+  const pbs = [...lus.pbs.map(p => p.m), ...(lus.pbs.length ? [] : C.verifierFormules(S.edit, lus.paliers))];
   if (tva === null || tva >= 100) pbs.unshift('Taux de TVA invalide.');
+  $('#palErr') && ($('#palErr').textContent = pbs.find(p => /^Palier|palier/.test(p)) || '');
   let lignes = null;
-  if (!pbs.length) { try { lignes = C.calculer(S.edit, { ...exemple(), tva }); } catch (e) { pbs.push(e.message); } }
+  if (!pbs.length) { try { lignes = C.calculer(S.edit, { ...exemple(), tva, paliers: lus.paliers }); } catch (e) { pbs.push(e.message); } }
   const parId = lignes ? Object.fromEntries(lignes.map(l => [l.id, l])) : {};
   const orig = Object.fromEntries(S.params.formules.map(f => [f.id, f]));
-  const same = (a, b) => a.mode === b.mode && (a.mode !== 'calc' || (a.base === b.base && +a.ajout === +b.ajout && !!a.ticpe === !!b.ticpe));
+  const same = (a, b) => b && a.mode === b.mode && (a.mode !== 'calc' || (a.base === b.base && +a.ajout === +b.ajout && !!a.ticpe === !!b.ticpe));
   let n = 0;
   $$('.calc-row').forEach(r => {
     const f = S.edit.find(x => x.id === r.dataset.id), l = parId[f.id], chg = !same(f, orig[f.id]);
-    if (chg) n++;
+    if (chg && orig[f.id]) n++;
     r.classList.toggle('changed', chg);
     r.classList.toggle('bad', pbs.some(p => p.startsWith(f.id + ' ')));
     $('.res', r).innerHTML = f.mode === 'decideur' ? '<small>Décideur</small>' : l ? `${eur(l.ttc)}<small>${eur(l.ht)} HT</small>` : '<small>—</small>';
   });
   const tvaChg = tva !== +S.params.tva;
+  const palChg = lus.pbs.length > 0 || !memePaliers(lus.paliers, C.paliersDe(S.params));
+  const parts = [];
+  if (palChg) parts.push('paliers modifiés');
+  if (n) parts.push(`${n} ligne${n > 1 ? 's' : ''} modifiée${n > 1 ? 's' : ''}`);
+  if (tvaChg) parts.push('TVA modifiée');
   const bar = $('#calcBar');
-  const montrer = S.admin && (n > 0 || tvaChg);
+  const montrer = S.admin && parts.length > 0;
   if (montrer && bar.hidden) { bar.hidden = false; bar.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 420, easing: EASE }); }
   else if (!montrer) bar.hidden = true;
-  $('#calcBarTxt').innerHTML = pbs.length ? `<span style="color:var(--err)">${esc(pbs[0])}</span>` : `${n + (tvaChg ? 1 : 0)} modification${n + (tvaChg ? 1 : 0) > 1 ? 's' : ''} non enregistrée${n + (tvaChg ? 1 : 0) > 1 ? 's' : ''}`;
+  const txt = parts.join(' · ');
+  $('#calcBarTxt').innerHTML = pbs.length ? `<span style="color:var(--err)">${esc(pbs[0])}</span>` : esc(txt.charAt(0).toUpperCase() + txt.slice(1) + ' · à enregistrer');
   $('#calcEnregistrer').disabled = pbs.length > 0;
 }
 $('#calcAnnuler').onclick = () => { S.edit = null; renderCalcul(); toast('Modifications annulées', 'undo'); };
 $('#calcEnregistrer').onclick = async () => {
   const btn = $('#calcEnregistrer'); btn.disabled = true; btn.textContent = 'Enregistrement';
-  const { data, error } = await sb.rpc('gt_enregistrer_formules', { p_formules: S.edit, p_tva: C.lireMontant(S.editTva) });
+  const paliers = lirePaliers().paliers, tva = C.lireMontant(S.editTva);
+  let { data, error } = await sb.rpc('gt_enregistrer_formules', { p_formules: S.edit, p_tva: tva, p_paliers: paliers });
+  // script SQL 48 pas encore exécuté : sans changement de paliers, l'ancienne fonction suffit
+  if (error && /PGRST202|Could not find the function/i.test(`${error.code} ${error.message}`)) {
+    if (memePaliers(paliers, C.paliersDe(S.params)) && S.edit.length === S.params.formules.length) ({ data, error } = await sb.rpc('gt_enregistrer_formules', { p_formules: S.edit, p_tva: tva }));
+    else error = { message: 'La gestion des paliers n\'est pas encore installée : exécutez le script SQL 48 dans Supabase.' };
+  }
   btn.disabled = false; btn.textContent = 'Enregistrer le mode de calcul';
   if (error) { toast(msgErreur(error, 'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
   S.params = Array.isArray(data) ? data[0] : data; S.edit = null; renderCalcul(); toast('Mode de calcul enregistré : il s\'applique à la prochaine grille'); chargerJournal();
@@ -866,7 +999,11 @@ function decrireJournal(e) {
       return { t: d.raison === 'nouvelle_grille' ? 'Ordre remis en automatique (nouvelle grille)' : 'Ordre des grilles modifié', i: 'archive', c: '', p: '', l };
     }
     case 'formules_modifiees': {
-      const l = (d.lignes || []).map(x => `${x.id} : ${C.decrire(x.avant)} → ${C.decrire(x.apres)}`);
+      const l = [];
+      if (d.paliers) l.push(`Paliers : ${(d.paliers_avant || []).map(C.libPalier).join(' · ')} → ${d.paliers.map(C.libPalier).join(' · ')}`);
+      if (d.lignes_ajoutees) l.push(`Lignes ajoutées (Demande à décideur au départ) : ${d.lignes_ajoutees.join(', ')}`);
+      if (d.lignes_supprimees) l.push(`Lignes supprimées : ${d.lignes_supprimees.join(', ')}`);
+      l.push(...(d.lignes || []).map(x => `${x.id} : ${C.decrire(x.avant)} → ${C.decrire(x.apres)}`));
       if (d.tva !== undefined) l.push(`TVA : ${C.format(d.tva_avant, 2)} % → ${C.format(d.tva, 2)} %`);
       return { t: 'Mode de calcul modifié', i: 'sliders', c: '', p: `${l.length} changement${l.length > 1 ? 's' : ''}`, l };
     }
