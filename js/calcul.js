@@ -31,8 +31,28 @@
     { k: 'pro_tp', nom: 'Professionnels TP', produits: ['GNR_O', 'GNR_A'] },
     { k: 'pro_agri', nom: 'Professionnels agricoles', produits: ['GNR_AGRI_O', 'GNR_AGRI_A'] }
   ];
-  /* Paliers de volume livré, en m³ */
-  const PALIERS = ['0,500 – 0,999', '1,000 – 1,999', '2,000 – 3,000', '3,001 – 4,999', '+ 5,000'];
+  /* Paliers de quantité livrée, en m³ (modifiables depuis le mode de calcul, SQL 48).
+     Un palier = { min, max } ; max = null pour le dernier palier ouvert (« + 5,000 »).
+     Le champ « palier » d'une ligne de calcul est la position du palier dans cette liste (0, 1, 2…).
+     Chaque grille enregistrée garde sa propre liste (gt_grilles.paliers) : les archives ne bougent pas. */
+  const PALIERS_DEFAUT = [{ min: 0.5, max: 0.999 }, { min: 1, max: 1.999 }, { min: 2, max: 3 }, { min: 3.001, max: 4.999 }, { min: 5, max: null }];
+  const MAX_PALIERS = 10;
+  const libPalier = p => p ? (p.max === null || p.max === undefined ? '+ ' + format(p.min, 3) : format(p.min, 3) + ' – ' + format(p.max, 3)) : '—';
+  /* Libellé court (graphiques, titres) : « 0,5 à 1 m³ », « 2 à 3 m³ », « plus de 5 m³ ».
+     Une fin en ,999 est arrondie au millier suivant (1,999 -> 2) : c'est ainsi que les équipes nomment les paliers. */
+  const court = n => format(n, 3).replace(/0+$/, '').replace(/,$/, '');
+  const finRonde = m => Math.round(m * 1000) % 10 === 9 ? arrondi3(m + 0.001) : m;
+  const debutRond = m => Math.round(m * 1000) % 10 === 1 ? arrondi3(m - 0.001) : m;   // 3,001 -> 3
+  const libCourt = p => !p ? '—' : (p.max === null || p.max === undefined ? `plus de ${court(debutRond(p.min))} m³` : `${court(debutRond(p.min))} à ${court(finRonde(p.max))} m³`);
+  /* Plusieurs paliers consécutifs regroupés (PDF : lignes toutes « Demande à décideur ») */
+  function libGroupe(paliers, idx) {
+    const a = paliers[idx[0]], b = paliers[idx[idx.length - 1]], prec = paliers[idx[0] - 1];
+    if (idx.length === 1) return libCourt(a);
+    if (b.max === null || b.max === undefined) return `Plus de ${court(prec && prec.max !== null ? prec.max : a.min)} m³`;
+    return `${court(debutRond(a.min))} à ${court(finRonde(b.max))} m³`;
+  }
+  const PALIERS = PALIERS_DEFAUT.map(libPalier);   // libellés historiques (compatibilité)
+  const paliersDe = x => (x && Array.isArray(x.paliers) && x.paliers.length ? x.paliers : PALIERS_DEFAUT);
   /* Dépôts, présentés dans l'ordre de leur code */
   const DEPOTS = [
     { code: 1, nom: 'Labastide' }, { code: 2, nom: 'Saint-Sulpice' }, { code: 4, nom: 'Montréjeau' },
@@ -87,7 +107,7 @@
 
   /* Contrôle du mode de calcul : identifiants connus, bases existantes, pas de boucle.
      Renvoie la liste des problèmes (vide si tout va bien). */
-  function verifierFormules(formules) {
+  function verifierFormules(formules, paliers) {
     const pb = [];
     if (!Array.isArray(formules) || !formules.length) return ['Mode de calcul vide.'];
     const parId = new Map(formules.map(f => [f.id, f]));
@@ -110,13 +130,104 @@
         vus.add(c.id); c = parId.get(c.base);
       }
     }
+    // Paliers : chaque produit a exactement une ligne par palier
+    if (paliers) {
+      pb.push(...verifierPaliers(paliers));
+      for (const p of PRODUITS) {
+        const pals = formules.filter(f => f.produit === p.k).map(f => f.palier).sort((a, b) => a - b);
+        if (pals.length !== paliers.length || pals.some((x, i) => x !== i)) pb.push(`${p.court} : une ligne par palier est attendue.`);
+      }
+    }
     return [...new Set(pb)];
+  }
+
+  /* Contrôle des paliers : bornes positives, 3 décimales au plus, dans l'ordre et sans chevauchement,
+     seul le dernier peut rester ouvert (max = null). Renvoie la liste des problèmes. */
+  function verifierPaliers(paliers) {
+    const pb = [];
+    if (!Array.isArray(paliers) || !paliers.length) return ['Il faut au moins un palier de quantité.'];
+    if (paliers.length > MAX_PALIERS) pb.push(`${MAX_PALIERS} paliers au maximum.`);
+    const ok3 = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6;
+    paliers.forEach((p, i) => {
+      const n = `Palier ${i + 1}`;
+      if (!ok3(p.min)) pb.push(`${n} : quantité de début invalide (ex. 0,5 ou 1,000).`);
+      if (p.max === null || p.max === undefined) { if (i < paliers.length - 1) pb.push(`${n} : seul le dernier palier peut rester sans fin.`); }
+      else if (!ok3(p.max)) pb.push(`${n} : quantité de fin invalide (ex. 1,999).`);
+      else if (ok3(p.min) && p.max <= p.min) pb.push(`${n} : la fin doit être supérieure au début.`);
+      const s = paliers[i + 1];
+      if (s && ok3(s.min) && ok3(p.max) && s.min <= p.max) pb.push(`Palier ${i + 2} : il doit commencer après la fin du palier ${i + 1} (${format(p.max, 3)} m³).`);
+    });
+    return [...new Set(pb)];
+  }
+
+  /* Identifiant libre pour une nouvelle ligne : FOD10, GNR20… (préfixe de la famille du produit) */
+  const prefixe = produit => produit.startsWith('FOD') ? 'FOD' : 'GNR';
+  function nouvelId(produit, ids) {
+    const pre = prefixe(produit); let n = 1;
+    for (const id of ids) { const m = new RegExp('^' + pre + '(\\d+)$').exec(id); if (m) n = Math.max(n, +m[1] + 1); }
+    return pre + n;
+  }
+
+  /* Ajoute un palier. Sans bornes données, il prolonge la grille : après un dernier palier ouvert « + 5 »,
+     celui-ci devient « 5,000 – 9,999 » et le nouveau « + 10,000 ». Chaque produit reçoit une ligne
+     « Demande à décideur » pour ce palier. Renvoie { paliers, formules } (copies). */
+  function ajouterPalier(formules, paliers, borne) {
+    if (paliers.length >= MAX_PALIERS) throw new Error(`${MAX_PALIERS} paliers au maximum.`);
+    const ps = paliers.map(p => ({ ...p }));
+    let nv = borne;
+    if (!nv) {
+      const d = ps[ps.length - 1];
+      if (d.max === null || d.max === undefined) { const debut = Math.floor(d.min) + 5; d.max = arrondi3(debut - 0.001); nv = { min: debut, max: null }; }
+      else nv = { min: arrondi3(d.max + 0.001), max: null };
+    }
+    ps.push({ min: nv.min, max: nv.max ?? null });
+    const ids = formules.map(f => f.id), fs = formules.map(f => ({ ...f }));
+    for (const p of PRODUITS) { const id = nouvelId(p.k, ids); ids.push(id); fs.push({ id, produit: p.k, palier: ps.length - 1, mode: 'decideur', base: null, ajout: 0, ticpe: false }); }
+    return trierPaliers(fs, ps);
+  }
+
+  /* Raison pour laquelle un palier ne peut pas être supprimé, ou null s'il peut l'être */
+  function blocageSuppression(formules, paliers, index) {
+    if (paliers.length <= 1) return 'La grille garde au moins un palier.';
+    const lignes = formules.filter(f => f.palier === index), ids = new Set(lignes.map(f => f.id));
+    const ref = lignes.find(f => f.mode === 'ref');
+    if (ref) return `Ce palier porte le prix de référence ${ref.id} : il ne peut pas être supprimé.`;
+    const dep = formules.filter(f => !ids.has(f.id) && f.mode === 'calc' && ids.has(f.base));
+    if (dep.length) return `D'autres lignes partent de ce palier (${dep.map(f => f.id + ' ← ' + f.base).join(', ')}) : changez d'abord leur ligne de départ.`;
+    return null;
+  }
+  /* Supprime un palier et ses lignes, puis renumérote les suivants. Les quantités du palier supprimé
+     rejoignent son voisin pour ne pas laisser de trou : le palier précédent s'étend jusqu'à sa fin
+     (et redevient ouvert si c'était le dernier), ou, pour le premier palier, le suivant commence à son début.
+     Renvoie { paliers, formules }. */
+  function supprimerPalier(formules, paliers, index) {
+    const raison = blocageSuppression(formules, paliers, index);
+    if (raison) throw new Error(raison);
+    const ps = paliers.map(p => ({ ...p })), x = ps[index];
+    if (index > 0) ps[index - 1].max = x.max ?? null; else ps[1].min = x.min;
+    return {
+      paliers: ps.filter((_, i) => i !== index),
+      formules: formules.filter(f => f.palier !== index).map(f => ({ ...f, palier: f.palier > index ? f.palier - 1 : f.palier }))
+    };
+  }
+  /* Range les paliers par quantité de début et renumérote les lignes en conséquence */
+  function trierPaliers(formules, paliers) {
+    const ordre = paliers.map((p, i) => ({ p, i })).sort((a, b) => a.p.min - b.p.min || a.i - b.i);
+    const nouv = new Map(ordre.map((o, j) => [o.i, j]));
+    return { paliers: ordre.map(o => ({ ...o.p })), formules: formules.map(f => ({ ...f, palier: nouv.has(f.palier) ? nouv.get(f.palier) : f.palier })) };
+  }
+  const arrondi3 = n => Math.round((n + Number.EPSILON) * 1000) / 1000;
+  /* Saisie d'une quantité en m³ : « 1,5 », « 1.500 », « 2 » ; 3 décimales au plus. null si illisible. */
+  function lireQuantite(saisie) {
+    const s = String(saisie ?? '').replace(/[\s  ]|m³|m3/gi, '');
+    if (!/^\d+([.,]\d{1,3})?$/.test(s)) return null;
+    return arrondi3(parseFloat(s.replace(',', '.')));
   }
 
   /* Calcule toutes les lignes. Entrées : { prfod, prgnr, ticpe, tva } en € (TVA en %).
      Sortie : [{ id, produit, palier, mode, ttc, ht }] dans l'ordre des formules ; ttc/ht = null pour « décideur ». */
-  function calculer(formules, { prfod, prgnr, ticpe = 0, tva = TVA_DEFAUT }) {
-    const erreurs = verifierFormules(formules);
+  function calculer(formules, { prfod, prgnr, ticpe = 0, tva = TVA_DEFAUT, paliers = null }) {
+    const erreurs = verifierFormules(formules, paliers);
     if (erreurs.length) throw new Error(erreurs[0]);
     const entree = { prfod, prgnr };
     const parId = new Map(formules.map(f => [f.id, f]));
@@ -155,6 +266,7 @@
   const dateFichier = d => { const x = new Date(d); const p = n => String(n).padStart(2, '0'); return `${p(x.getDate())}${p(x.getMonth() + 1)}${x.getFullYear()}`; };
   const nomFichierPdf = enregistreLe => `grille_tarifaire_${dateFichier(enregistreLe)}.pdf`;
 
-  return { PRODUITS, SEGMENTS, PALIERS, DEPOTS, AUTRES, FAMILLES, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
+  return { PALIERS_DEFAUT, MAX_PALIERS, libPalier, libCourt, libGroupe, paliersDe, verifierPaliers, ajouterPalier, supprimerPalier, blocageSuppression, trierPaliers, lireQuantite, nouvelId,
+    PRODUITS, SEGMENTS, PALIERS, DEPOTS, AUTRES, FAMILLES, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
     arrondi, lireMontant, verifierFormules, calculer, decrire, format, dateFr, dateFichier, nomFichierPdf };
 });

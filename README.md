@@ -23,6 +23,8 @@ Adresse : https://hympyr-energies.github.io/hym_grille_tarifaire/ · accès par 
 - Une grille modifiée est recalculée avec le mode de calcul et la TVA de son propre enregistrement, jamais avec le mode de calcul actuel.
 - Le calcul qui fait foi est celui de la base (`gt_calculer`), `js/calcul.js` sert à l'aperçu en direct. Les deux sont testés sur les mêmes valeurs.
 
+**Paliers de quantité** (SQL 48) : réglés dans la fenêtre Mode de calcul (admin). Un palier ajouté crée une ligne par produit, en « Demande à décideur » ; on la passe ensuite en Calcul. Un palier qui porte PRFOD ou PRGNR, ou dont une autre ligne part, ne peut pas être supprimé. À la suppression, le palier voisin reprend ses quantités. Le dernier palier peut rester ouvert (« + 5,000 »). Chaque grille enregistrée garde la liste de ses paliers (`gt_grilles.paliers`) : les archives et leurs PDF ne changent pas. Le PDF resserre les lignes pour tenir sur une page (jusqu'à 10 paliers).
+
 ## Grille chantiers TP et SMDEA
 
 Demandé par Quentin le 04/12/2026.
@@ -64,6 +66,7 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `supabase/sql/12_grille_tarifaire.sql` | Installation : outil dans le portail, tables, calcul, droits, historique, accès de quentin.d@hympyr.fr |
 | `supabase/sql/13_grille_modifier_supprimer.sql` | Modifier ou supprimer une grille, avec trace dans l'historique (à exécuter après le 12) |
 | `supabase/sql/14_grille_ordre.sql` | Choix manuel de la grille en vigueur et de la grille précédente (à exécuter après le 13) |
+| `supabase/sql/48_grille_paliers.sql` | Paliers de quantité modifiables (ajouter, modifier, supprimer) depuis le mode de calcul ; chaque grille garde ses paliers |
 | `supabase/sql/23_grille_envoi_interne.sql` | Liste des destinataires de l'envoi par e-mail, calculée par la base (à exécuter après le 14) |
 | `supabase/sql/25_grille_envoi_commentaire.sql` | Conserve le commentaire de la direction envoyé avec la grille (à exécuter après le 23) |
 | `supabase/functions/gt-envoi` | Envoi du PDF par e-mail aux équipes, par Microsoft 365 depuis appro@hympyr.fr (voir plus bas) |
