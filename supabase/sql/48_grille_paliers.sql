@@ -22,13 +22,13 @@ update public.gt_grilles set paliers = '[{"min":0.5,"max":0.999},{"min":1,"max":
 
 -- une nouvelle grille copie les paliers en vigueur (gt_enregistrer_grille n'a pas besoin d'être réécrite)
 create or replace function public.gt_grilles_paliers()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql security definer set search_path = public as $fn$
 begin
   if new.paliers is null then
     new.paliers := (select paliers from gt_parametres where id = 1);
   end if;
   return new;
-end $$;
+end $fn$;
 revoke all on function public.gt_grilles_paliers() from public, anon, authenticated;
 drop trigger if exists gt_grilles_paliers on public.gt_grilles;
 create trigger gt_grilles_paliers before insert on public.gt_grilles
@@ -37,7 +37,7 @@ alter table public.gt_grilles alter column paliers set not null;
 
 -- ---------- 2. contrôle d'une liste de paliers (renvoie la forme normalisée) ----------
 create or replace function public.gt_verifier_paliers(p_paliers jsonb)
-returns jsonb language plpgsql immutable set search_path = public as $$
+returns jsonb language plpgsql immutable set search_path = public as $fn$
 declare
   n int; i int; p jsonb; v_min numeric; v_max numeric; v_fin_prec numeric; v_out jsonb := '[]'::jsonb;
 begin
@@ -72,13 +72,13 @@ begin
     v_out := v_out || jsonb_build_array(jsonb_build_object('min', v_min, 'max', v_max));
   end loop;
   return v_out;
-end $$;
+end $fn$;
 revoke all on function public.gt_verifier_paliers(jsonb) from public, anon;
 grant execute on function public.gt_verifier_paliers(jsonb) to authenticated;
 
 -- ---------- 3. enregistrer paliers + mode de calcul ----------
 create or replace function public.gt_enregistrer_formules(p_formules jsonb, p_tva numeric, p_paliers jsonb)
-returns public.gt_parametres language plpgsql security definer set search_path = public as $$
+returns public.gt_parametres language plpgsql security definer set search_path = public as $fn$
 declare
   v_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
   p gt_parametres; v_pal jsonb; v_norm jsonb; v_chg jsonb; v_ajout jsonb; v_suppr jsonb; n int;
@@ -92,14 +92,13 @@ begin
   end if;
   v_pal := public.gt_verifier_paliers(p_paliers);
   n := jsonb_array_length(v_pal);
-  select * into p from gt_parametres where id = 1 for update;
+  perform 1 from gt_parametres where id = 1 for update;
+  p := (select t from gt_parametres t where id = 1);
 
   if jsonb_typeof(p_formules) is distinct from 'array' then
     raise exception 'Mode de calcul vide.' using errcode = '22023';
   end if;
-  -- identifiants courts et uniques, produits connus, palier existant
   if exists (select 1 from jsonb_array_elements(p_formules) f
-             -- (pas de signe dollar dans cette expression : l editeur SQL de Supabase coupe le bloc a cet endroit)
              where length(coalesce(f ->> 'id', '')) not between 1 and 12
                 or f ->> 'id' !~ '^[A-Z]' or f ->> 'id' ~ '[^A-Z0-9_]'
                 or not (f ->> 'produit' = any (v_produits))
@@ -110,12 +109,10 @@ begin
   if (select count(distinct f ->> 'id') from jsonb_array_elements(p_formules) f) <> jsonb_array_length(p_formules) then
     raise exception 'Deux lignes portent le même identifiant.' using errcode = '22023';
   end if;
-  -- exactement une ligne par produit et par palier
   if jsonb_array_length(p_formules) <> 6 * n
      or exists (select 1 from jsonb_array_elements(p_formules) f group by f ->> 'produit', f ->> 'palier' having count(*) > 1) then
     raise exception 'Chaque produit doit avoir exactement une ligne par palier.' using errcode = '22023';
   end if;
-  -- une ligne déjà existante garde son produit ; PRFOD et PRGNR restent les seuls prix de référence, sur leur produit
   if exists (select 1 from jsonb_array_elements(p_formules) nf join jsonb_array_elements(p.formules) af on af ->> 'id' = nf ->> 'id'
              where nf ->> 'produit' is distinct from af ->> 'produit')
      or (select count(*) from jsonb_array_elements(p_formules) f where f ->> 'mode' = 'ref') <> 2
@@ -130,7 +127,6 @@ begin
     raise exception 'Chaque ligne calculée a une base et un ajout en euros, deux décimales au maximum.' using errcode = '22023';
   end if;
 
-  -- forme normalisée, rangée par produit puis par palier (ordre d'affichage)
   select jsonb_agg(jsonb_build_object(
            'id', f ->> 'id', 'produit', f ->> 'produit', 'palier', (f ->> 'palier')::int, 'mode', f ->> 'mode',
            'base', case when f ->> 'mode' = 'calc' then f ->> 'base' end,
@@ -139,9 +135,8 @@ begin
          order by array_position(v_produits, f ->> 'produit'), (f ->> 'palier')::int)
     into v_norm
     from jsonb_array_elements(p_formules) f;
-  perform public.gt_calculer(v_norm, 1000, 1000, 0, p_tva);   -- refuse mode inconnu, base inexistante, base « décideur », boucle
+  perform public.gt_calculer(v_norm, 1000, 1000, 0, p_tva);
 
-  -- historique : lignes modifiées, ajoutées, supprimées
   select coalesce(jsonb_agg(jsonb_build_object('id', nf ->> 'id',
            'avant', af - 'id' - 'produit' - 'palier', 'apres', nf - 'id' - 'produit' - 'palier') order by nf ->> 'id'), '[]'::jsonb)
     into v_chg
@@ -155,7 +150,7 @@ begin
    where not exists (select 1 from jsonb_array_elements(v_norm) nf where nf ->> 'id' = af ->> 'id');
 
   if v_norm = p.formules and v_pal = p.paliers and p_tva = p.tva then
-    return p;   -- rien n'a changé : pas de ligne d'historique
+    return p;
   end if;
 
   insert into gt_journal (par, par_email, action, detail)
@@ -172,7 +167,7 @@ begin
    where id = 1
   returning * into p;
   return p;
-end $$;
+end $fn$;
 revoke all on function public.gt_enregistrer_formules(jsonb, numeric, jsonb) from public, anon;
 grant execute on function public.gt_enregistrer_formules(jsonb, numeric, jsonb) to authenticated;
 
