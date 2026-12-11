@@ -639,6 +639,13 @@ table.tp.cl tr:hover .mcx{opacity:1;max-height:20px}
 .cl-format svg{width:14px;height:14px;opacity:0;transform:scale(.6);transition:opacity .18s ease,transform .18s ease}
 .cl-format[aria-pressed="true"]{background:#073D27;border-color:#073D27;color:#fff}
 .cl-format[aria-pressed="true"] svg{opacity:1;transform:none}
+/* boutons à cocher lisibles dans les deux thèmes (11/12 : invisibles en sombre) */
+.cl-format{border-color:var(--field-line);background:var(--field)}
+.cl-format:not(:disabled):hover{border-color:var(--action)}
+.cl-format[aria-pressed="true"]{background:var(--deep);border-color:var(--deep);color:#fff}
+html[data-theme="dark"] .cl-format[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#06281A}
+html[data-theme="dark"] .cl-format:not(:disabled):hover{border-color:var(--accent)}
+.cl-format:disabled{cursor:default}
 
 /* =====================================================================
    08/12 · Refonte de la navigation (js/nav.js)
