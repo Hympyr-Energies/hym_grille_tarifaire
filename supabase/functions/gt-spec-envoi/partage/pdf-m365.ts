@@ -7,8 +7,8 @@
 // Déroulé : dépôt du .xlsx dans un dossier temporaire du site SharePoint dédié (permission « Sites.Selected »
 // accordée par Justine sur ce seul site, rôle write), GET …/content?format=pdf, puis suppression DÉFINITIVE du fichier
 // (permanentDelete : il ne reste pas dans la corbeille ; repli sur DELETE si refusé).
-// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) et MS_SITE, site SharePoint dédié sous la
-// forme « hympyr.sharepoint.com:/sites/Outilsgrille-Conversions » (ou l'adresse https complète, ou l'identifiant Graph).
+// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; MS_SITE facultatif (par défaut le site dédié
+// Outilsgrille-Conversions), sous la forme « hympyr.sharepoint.com:/sites/Outilsgrille-Conversions » (ou l'adresse https complète, ou l'identifiant Graph).
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const DOSSIER = "conversions-temporaires";
@@ -31,7 +31,8 @@ export function siteGraph(brut: string): string {
   const x = /^(?:https?:\/\/)?([^/:]+):?(\/sites\/[^/?#]+)/i.exec(s);
   return x ? `${x[1]}:${x[2]}` : "";
 }
-const SITE = siteGraph(Deno.env.get("MS_SITE") ?? "");
+// site créé par Justine le 11/12/2026 ; l'adresse n'est pas secrète (seule l'application autorisée y accède)
+const SITE = siteGraph(Deno.env.get("MS_SITE") || "https://hympyr.sharepoint.com/sites/Outilsgrille-Conversions");
 export const pdfConfigure = () => !!(ms.tenant && ms.client && ms.secret && SITE);
 
 export async function jetonMicrosoft(): Promise<string> {
