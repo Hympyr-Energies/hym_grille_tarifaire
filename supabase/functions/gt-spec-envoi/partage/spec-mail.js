@@ -9,7 +9,8 @@
      {date} 10/12/2026 (Tarn : date de remise) · {pieces} « en pièce jointe, au format PDF » (selon les fichiers choisis)
    Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne conservé, **texte** en gras. Pied fixe.
    composer(d) -> { sujet, html, texte }
-     d = { grille: { nom, modele, config }, cotation: { jour, saisie }, formats: ['xlsx', 'csv'], cible: 'client' | 'essai', essai_a }
+     d = { grille: { nom, modele, config }, cotation: { jour, saisie }, formats: ['xlsx', 'csv'], cible: 'client' | 'essai' | 'equipe', essai_a, variation }
+     cible 'equipe' = garde-fou de l'envoi automatique : objet « [À VÉRIFIER] », seulement aux copies internes.
    ===================================================================== */
 (function (racine, fabrique) {
   const api = fabrique();
@@ -83,11 +84,13 @@
     };
     const remplir = (t) => String(t).replace(/\{([a-z]+)\}/g, (x, k) => (k in valeurs ? valeurs[k] : x));
     const m = modele(g.config);
-    const essai = d.cible === 'essai';
-    const sujet = ((essai ? '[ESSAI] ' : '') + remplir(m.objet)).replace(/\s+/g, ' ').trim();
+    const essai = d.cible === 'essai', equipe = d.cible === 'equipe';
+    const sujet = ((essai ? '[ESSAI] ' : equipe ? '[À VÉRIFIER] ' : '') + remplir(m.objet)).replace(/\s+/g, ' ').trim();
     const bandeau = essai
       ? `<p style="padding:10px 14px;background:#E8F1FB;border-radius:6px;color:#1B4F8A;font-size:13px"><b>Envoi d'essai.</b> Ce message n'est parti qu'à ${echapper((d.essai_a || []).join(', ') || "l'équipe")} : le client ne l'a pas reçu. Voici exactement ce qu'il recevra.</p>`
-      : '';
+      : equipe
+        ? `<p style="padding:10px 14px;background:#FDECEA;border-radius:6px;color:#8A1C12;font-size:13px"><b>À vérifier avant envoi.</b> Envoi automatique retenu : un prix varie de ${echapper(d.variation || 'plus de 8 %')} par rapport à la cotation précédente. Le client n'a rien reçu. Si les prix sont bons, envoyez la cotation depuis l'outil (Archives › Envoyer au client). Voici exactement ce qu'il recevra.</p>`
+        : '';
     const paragraphes = (t) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
       .map((p) => `<p>${echapper(remplir(p)).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</p>`).join('\n');
     const html = `<div style="font-family:Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">

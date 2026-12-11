@@ -17,6 +17,7 @@ const SPC = window.GT_SPEC;
 const SPX = window.GT_SPEC_XLSX;
 const SPD = window.GT_SPEC_DOC;
 const SPM = window.GT_SPEC_MAIL;
+const SPE = window.GT_SPEC_ENVOI;
 // PDF (11/12, Quentin) : document contractuel, rendu STRICTEMENT identique au fichier du client. Aucune mise en page
 // refaite : l'Excel du client rempli par l'outil est imprimé par Excel en ligne (site SharePoint dédié, Sites.Selected).
 const FORMATS_SPEC = [{ k: 'pdf', nom: 'PDF', ic: 'files' }, { k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
@@ -39,6 +40,9 @@ async function chargerSpec() {
   SP.parites = p.error ? [] : p.data || [];
   const g = await sb.from('gt_parite_reglage').select('heure,lu_le,statut').eq('id', 1).maybeSingle();
   SP.reglage = g.error ? null : g.data;
+  // heure d'envoi et destinataires du Test : Réglages communs avec les grilles personnalisées (gt_cli_reglages)
+  const rg = await sb.from('gt_cli_reglages').select('heure_jour,essai_a').eq('id', 1).maybeSingle();
+  SP.reglages = rg.error ? null : rg.data;
   if (!SP.liste.some(s => s.id === SP.sel)) SP.sel = SP.liste.length ? SP.liste[0].id : null;
   SP.charge = true;
   await chargerCotations();
@@ -54,11 +58,16 @@ async function chargerCotations() {
 async function chargerEnvois() {
   SP.envois = []; SP.sansJournal = false;
   if (!SP.sel) return;
-  const r = await sb.from('gt_spec_envois').select('id,cotation_id,cible,statut,destinataires,copies,message,par_email,cree_le').eq('spec_id', SP.sel).order('cree_le', { ascending: false }).limit(200);
+  let r = await sb.from('gt_spec_envois').select('id,cotation_id,cible,statut,destinataires,copies,message,par_email,cree_le,declencheur,periode,motif').eq('spec_id', SP.sel).order('cree_le', { ascending: false }).limit(200);
+  // SQL 52 pas encore passé : pas d'envoi automatique (colonnes absentes), l'envoi à la main fonctionne
+  SP.sansAuto = !!r.error;
+  if (r.error) r = await sb.from('gt_spec_envois').select('id,cotation_id,cible,statut,destinataires,copies,message,par_email,cree_le').eq('spec_id', SP.sel).order('cree_le', { ascending: false }).limit(200);
   SP.sansJournal = !!r.error; SP.envois = r.error ? [] : r.data || [];
 }
 const envoisDe = id => SP.envois.filter(e => e.cotation_id === id);
 const envoiClient = id => envoisDe(id).find(e => e.cible === 'client' && e.statut === 'envoye') || null;
+const heureEnvoi = () => { const h = SP.reglages && SP.reglages.heure_jour; return typeof CLI === 'object' && CLI.heureValide(h) ? h : '10:00'; };
+const heureEnvoiFr = () => (typeof CLI === 'object' ? CLI.heureFr(heureEnvoi()) : heureEnvoi());
 const specSel = () => SP.liste.find(s => s.id === SP.sel) || null;
 const jourParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
 const tvaSpec = () => (typeof tvaTP === 'function' ? tvaTP() : 20);
@@ -128,8 +137,8 @@ function carteSpec(s) {
   const der = s.id === SP.sel ? SP.cot[0] : null;
   return `<button type="button" class="cl-carte mag ${s.id === SP.sel ? 'on' : ''}" data-sp="choisir" data-id="${s.id}" aria-pressed="${s.id === SP.sel}">
     <span class="cl-carte-logo">${s.logo && s.logo.data ? `<img src="${esc(s.logo.data)}" alt="">` : `<span class="cl-carte-ini">${esc((s.nom || '?').trim().slice(0, 2).toUpperCase())}</span>`}</span>
-    <b>${esc(s.nom)}</b><small>${esc(M.nom || s.modele)} · ${esc(M.frequence || '')}</small>
-    <span class="cl-carte-chips">${der ? `<span class="chip">Dernière : ${esc(libCotation(s.modele, der))}</span>` : s.id === SP.sel ? '<span class="chip wait">Aucune cotation</span>' : ''}</span>
+    <b>${esc(s.nom)}</b><small>${esc(M.nom || s.modele)} · ${esc(SPE.FREQUENCES.find(f => f.k === SPE.frequence(s)).nom)}</small>
+    <span class="cl-carte-chips">${SPE.mode(s) === 'auto' ? '<span class="chip">Envoi automatique</span>' : '<span class="chip wait">Envoi suspendu</span>'}${der ? `<span class="chip">Dernière : ${esc(libCotation(s.modele, der))}</span>` : s.id === SP.sel ? '<span class="chip wait">Aucune cotation</span>' : ''}</span>
   </button>`;
 }
 const libCotation = (modele, c) => modele === 'tarn' ? SPC.moisFr((c.saisie && c.saisie.mois) || c.jour.slice(0, 7)) : SPC.dateFr(c.jour);
@@ -323,6 +332,7 @@ function envoiSpec(s) {
   if (SP.sansEnvoi) return `<p class="hint sp-note">${ic('alert')} Pour régler les copies cachées, les fichiers et le logo, un administrateur exécute les scripts SQL <b>50a</b>, <b>50b</b> puis <b>50c</b>.</p>`;
   const ro = S.admin ? '' : 'readonly', fm = SP._fmt || formatsSpec(s);
   return `<h3 class="sp-h3">Envoi et fichiers</h3>
+    ${envoiAutoSpec(s)}
     <div class="fields sp-saisie sp-envoi">
       <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-c="__dest" data-t="t" value="${esc(SP._dest ?? (s.destinataires || []).join(', '))}" placeholder="adresse@client.fr" inputmode="email" ${ro}></label>
       <label class="field wide"><span>Copies cachées (Cci) <em class="opt">@hympyr.fr, invisibles pour le client</em></span><input class="in" data-c="__cop" data-t="t" value="${esc(SP._cop ?? (s.copies || []).join(', '))}" placeholder="prenom.n@hympyr.fr" inputmode="email" ${ro}></label>
@@ -332,6 +342,19 @@ function envoiSpec(s) {
     </div>
     ${texteMailSpec(s)}
     <input type="file" id="spLogoFichier" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>`;
+}
+/* envoi automatique (config.envoi) : mêmes réglages que les grilles personnalisées */
+function envoiAutoSpec(s) {
+  const g = { modele: s.modele, config: SP.config }, m = SPE.mode(g), f = SPE.frequence(g), dis = S.admin && !SP.sansAuto ? '' : 'disabled';
+  const choix = (k, l, v) => l.map(x => `<button type="button" class="cl-format" data-sp="${k}" data-v="${x.k}" aria-pressed="${x.k === v}" ${dis}>${ic('check')}${x.nom}</button>`).join('');
+  const aide = m === 'auto'
+    ? `${SPE.FREQUENCES.find(x => x.k === f).aide} Départ chaque jour ouvré à partir de ${heureEnvoiFr()} (heure des Réglages), une seule fois par période, sans rien renvoyer si la cotation est déjà partie. Sans cotation enregistrée, rien ne part${f === 'journaliere' ? ` ; un rappel part aux destinataires du Test 30 minutes avant` : ''}. Si un prix varie de plus de 8 %, l'e-mail part seulement à l'équipe, avec « [À VÉRIFIER] ».`
+    : SPE.MODES[0].aide;
+  return `<div class="fields sp-saisie sp-auto">
+      <div class="field"><span>Envoi au client</span><div class="cl-formats" role="group" aria-label="Envoi au client">${choix('envoi-mode', SPE.MODES, m)}</div></div>
+      <div class="field"><span>Fréquence</span><div class="cl-formats" role="group" aria-label="Fréquence">${choix('envoi-freq', SPE.FREQUENCES, f)}</div></div>
+      <p class="hint wide" id="spAutoAide">${SP.sansAuto ? `${ic('alert')} Envoi automatique pas encore installé : exécuter le script SQL <b>52_specifiques_envoi_auto.sql</b>.` : esc(aide)}</p>
+    </div>`;
 }
 /* texte de l'e-mail (config.mail) : vide = texte par défaut */
 function texteMailSpec(s) {
@@ -400,12 +423,14 @@ function archivesSpec(s) {
         ${S.admin ? `<button class="icon-btn sm mag" data-sp="suppr-cot" data-id="${c.id}" aria-label="Supprimer la cotation" title="Supprimer">${ic('trash')}</button>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
-const puceEnvoi = c => { const e = envoiClient(c.id); return e ? `<span class="chip">Envoyée</span>` : envoisDe(c.id).some(x => x.cible === 'client' && x.statut === 'echec') ? '<span class="chip err">Échec d\'envoi</span>' : ''; };
+const puceEnvoi = c => { const e = envoiClient(c.id);
+  if (!e && envoisDe(c.id).some(x => x.cible === 'equipe' && x.statut === 'envoye')) return '<span class="chip err">À vérifier (variation > 8 %)</span>';
+  return e ? `<span class="chip">Envoyée${e.declencheur === 'auto' ? ' (auto)' : ''}</span>` : envoisDe(c.id).some(x => x.cible === 'client' && x.statut === 'echec') ? '<span class="chip err">Échec d\'envoi</span>' : ''; };
 function ligneEnvois(c) {
   const l = envoisDe(c.id).filter(e => e.statut !== 'en_cours').slice(0, 3);
   if (!l.length) return '';
   return l.map(e => { const d = dateHeure(e.cree_le);
-    return `<span class="hint sp-envoi-l">${ic(e.statut === 'envoye' ? 'send' : 'alert')}${e.cible === 'essai' ? 'Essai' : 'Client'} · ${d.j} à ${d.h} · ${e.statut === 'envoye' ? 'à ' + esc((e.destinataires || []).join(', ')) + (e.copies && e.copies.length ? ` (+ ${e.copies.length} en Cci)` : '') : '<span style="color:var(--err)">' + esc(e.message || 'échec') + '</span>'}${e.par_email ? ' · par ' + esc(e.par_email) : ''}</span>`; }).join('');
+    return `<span class="hint sp-envoi-l">${ic(e.statut === 'envoye' ? 'send' : 'alert')}${{ essai: 'Essai', equipe: 'Équipe (à vérifier)', rappel: 'Rappel' }[e.cible] || 'Client'}${e.declencheur === 'auto' ? ' · auto' : ''} · ${d.j} à ${d.h} · ${e.statut === 'envoye' ? 'à ' + esc((e.destinataires || []).join(', ')) + (e.copies && e.copies.length ? ` (+ ${e.copies.length} en Cci)` : '') : '<span style="color:var(--err)">' + esc(e.message || 'échec') + '</span>'}${e.par_email ? ' · par ' + esc(e.par_email) : ''}</span>`; }).join('');
 }
 function resumeCotation(modele, c) {
   const s = c.saisie || {};
@@ -508,6 +533,13 @@ async function surClic(e) {
   if (a === 'bce') { const par = pariteJour(dateParite()); if (!par) return; SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; SP.saisie.parite_auto = true; const i = $('input[data-s="parite"]'); if (i) { i.value = inVal(par.valeur); i.classList.remove('bad'); } $('#spPariteHint').innerHTML = hintParite(par); return majSorties(); }
   if (a === 'essai' || a === 'envoyer' || a === 'envoyer-cot') { const c = SP.cot.find(x => x.id === id); return c && envoyerCotation(b, c, a === 'essai' ? 'essai' : 'client'); }
   if (a === 'fichier') { const c = id ? SP.cot.find(x => x.id === id) : null; if (id && !c) return; return exporterFichier(b, b.dataset.f, specSel(), c ? c.config : SP.config, c ? c.saisie : SP.saisie); }
+  if (a === 'envoi-mode' || a === 'envoi-freq') {
+    const s = specSel(), e = { ...(SP.config.envoi || {}) };
+    if (a === 'envoi-mode') e.mode = b.dataset.v; else e.frequence = b.dataset.v;
+    if (!e.frequence) e.frequence = SPE.frequence({ modele: s.modele, config: SP.config });
+    SP.config.envoi = e; SP.dirty = true;
+    const z = $('.sp-auto'); if (z) z.outerHTML = envoiAutoSpec(s);
+    const x = $('[data-sp="enregistrer-par"]'); if (x) x.disabled = false; return; }
   if (a === 'format') { const f = b.dataset.f, l = SP._fmt || formatsSpec(specSel()), on = l.includes(f);
     if (on && l.length === 1) return toast('Gardez au moins un fichier', 'alert');
     SP._fmt = FORMATS_SPEC.map(x => x.k).filter(k => k === f ? !on : l.includes(k)); b.setAttribute('aria-pressed', !on);
@@ -701,6 +733,8 @@ async function enregistrerParametres(btn) {
   const externe = cop.find(m => !CLI.estInterne(m));
   if (externe) return toast(`Copie cachée : adresses @hympyr.fr uniquement (${externe})`, 'alert');
   if (s.modele === 'colas' && !SP.config.sites.some(x => x.ref)) return toast('Choisissez le site de référence', 'alert');
+  if (SPE.mode({ config: SP.config }) === 'auto' && !dest.length) return toast('Envoi automatique : renseignez au moins un destinataire chez le client', 'alert');
+  if (SPE.mode({ config: SP.config }) === 'auto' && SPE.mode(s) !== 'auto' && !confirm(`Passer « ${nom} » en envoi automatique ?\n\nLa cotation enregistrée partira chez le client (${dest.join(', ')}) à partir de ${heureEnvoiFr()}, une fois par période.`)) return;
   btn.disabled = true;
   const corps = { nom, modele: s.modele, config: SP.config, destinataires: dest };
   if (!SP.sansEnvoi) { corps.copies = cop; corps.formats = SP._fmt || formatsSpec(s); }
@@ -752,9 +786,12 @@ function decrireJournalSpec(e) {
     if (a.destinataires && a.destinataires.length) l.push(`Destinataires : ${a.destinataires.join(', ')}`);
     if (a.copies && a.copies.length) l.push(`Cci : ${a.copies.join(', ')}`);
     if (a.formats && a.formats.length) l.push(`Fichiers : ${a.formats.map(k => (FORMATS_SPEC.find(f => f.k === k) || { nom: k }).nom).join(', ')}`);
+    if (a.config) { const g = { modele: d.modele, config: a.config }, av = d.avant && d.avant.config ? { modele: d.modele, config: d.avant.config } : null;
+      const t = x => `${SPE.MODES.find(m => m.k === SPE.mode(x)).nom} · ${SPE.FREQUENCES.find(f => f.k === SPE.frequence(x)).nom}`;
+      if (!av || t(av) !== t(g)) l.push(`Envoi : ${av ? t(av) + ' → ' : ''}${t(g)}`); }
     return { t: `Grille spécifique ${d.avant ? 'modifiée' : 'ajoutée'} : ${d.nom}`, i: 'table', c: '', p: SPC.MODELES[d.modele] ? SPC.MODELES[d.modele].nom : '', l };
   }
-  if (e.action === 'spec_envoi') return { t: `Cotation envoyée au client : ${d.nom}`, i: 'send', c: '', p: SPC.dateFr(d.jour), l: [`À : ${(d.a || []).join(', ')}`, ...(d.copies ? [`${d.copies} collaborateur(s) en Cci`] : []), ...(d.pieces && d.pieces.length ? [`Pièces jointes : ${d.pieces.join(', ')}`] : [])] };
+  if (e.action === 'spec_envoi') return { t: `Cotation envoyée au client${d.declencheur === 'auto' ? ' (automatique)' : ''} : ${d.nom}`, i: 'send', c: '', p: SPC.dateFr(d.jour), l: [`À : ${(d.a || []).join(', ')}`, ...(d.copies ? [`${d.copies} collaborateur(s) en Cci`] : []), ...(d.pieces && d.pieces.length ? [`Pièces jointes : ${d.pieces.join(', ')}`] : [])] };
   if (e.action === 'spec_logo_modifie') return { t: `Logo ${d.logo ? 'modifié' : 'retiré'} : ${d.nom}`, i: 'users', c: '', p: 'Grille spécifique', l: [] };
   if (e.action === 'spec_grille_supprimee') return { t: `Grille spécifique supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
   if (e.action === 'spec_cotation_enregistree') return { t: `Cotation enregistrée : ${d.nom}`, i: 'check', c: '', p: SPC.dateFr(d.jour), l: [] };

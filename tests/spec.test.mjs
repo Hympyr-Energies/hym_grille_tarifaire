@@ -238,3 +238,40 @@ test('e-mail : balise inconnue et longueur refusées', () => {
   assert.ok(SM.verifier({ objet: '{prix}', corps: '' }).length);
   assert.ok(SM.verifier({ objet: 'x'.repeat(201), corps: '' }).length);
 });
+
+/* ---------- envoi automatique (js/spec-envoi.js, passage planifié de gt-spec-envoi) ---------- */
+const SE = require('../js/spec-envoi.js');
+test('envoi auto : copie partagée avec la fonction Edge identique à js/spec-envoi.js', () => {
+  assert.equal(readFileSync(new URL('../supabase/functions/gt-spec-envoi/partage/spec-envoi.js', import.meta.url), 'utf8'), readFileSync(new URL('../js/spec-envoi.js', import.meta.url), 'utf8'));
+});
+test('envoi auto : Suspendu par défaut, fréquence naturelle de chaque modèle', () => {
+  assert.equal(SE.mode({ modele: 'colas', config: {} }), 'arret');
+  assert.equal(SE.mode({ config: { envoi: { mode: 'auto' } } }), 'auto');
+  assert.equal(SE.frequence({ modele: 'tarn', config: {} }), 'mensuelle');
+  assert.equal(SE.frequence({ modele: 'ccj', config: {} }), 'journaliere');
+  assert.equal(SE.frequence({ modele: 'colas', config: { envoi: { frequence: 'hebdo' } } }), 'hebdo');
+});
+test('envoi auto : périodes (jour, semaine du lundi, mois ; Tarn = mois coté)', () => {
+  assert.equal(SE.periodeDuJour('journaliere', '2026-12-11'), '2026-12-11');
+  assert.equal(SE.periodeDuJour('hebdo', '2026-12-13'), '2026-12-07');
+  assert.equal(SE.periodeDuJour('mensuelle', '2026-12-11'), '2026-12');
+  assert.equal(SE.moisSuivant('2026-12'), '2027-01');
+  const tarn = { modele: 'tarn', config: {} };
+  assert.equal(SE.periodeDe(tarn, { jour: '2026-12-28', saisie: { mois: '2027-01' } }), '2027-01');
+  assert.equal(SE.estOuvre('2026-12-12'), false);
+  assert.equal(SE.estOuvre('2026-12-11'), true);
+});
+test('envoi auto : garde-fou à 8 % sur les prix repères', () => {
+  const a = SE.reperes('colas', { ref_gazole: 1080, ref_gnr: 1000 }), b = SE.reperes('colas', { ref_gazole: 1000, ref_gnr: 1000 });
+  assert.ok(Math.abs(SE.variation(a, b) - 0.08) < 1e-9);
+  assert.equal(SE.horsNorme(SE.variation(a, b)), false);
+  assert.equal(SE.horsNorme(SE.variation({ ref_gazole: 1081 }, b)), true);
+  assert.equal(SE.variation(a, null), null);
+  assert.deepEqual(SE.reperes('ccj', { colonnes: [{ id: 'go1', PN: 950 }, { id: 'x', PN: null }] }), { go1: 950 });
+  assert.deepEqual(SE.reperes('tarn', { maitre: { gazole: [1.2, 1.18], gnr: [null] } }), { gazole: 1.2 });
+});
+test('e-mail : garde-fou « [À VÉRIFIER] » vers l\'équipe', () => {
+  const m = SM.composer({ grille: { nom: 'Colas', modele: 'colas', config: {} }, cotation: { jour: '2026-12-11', saisie: {} }, formats: ['pdf'], cible: 'equipe', variation: '+9,2 %' });
+  assert.match(m.sujet, /^\[À VÉRIFIER\] /);
+  assert.match(m.html, /\+9,2 %/);
+});
