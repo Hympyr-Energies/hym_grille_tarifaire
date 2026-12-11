@@ -1,0 +1,98 @@
+/* =====================================================================
+   Grilles spécifiques · e-mail envoyé au client avec sa cotation (demande de Quentin du 11/12/2026)
+   Module pur (UMD) : la page s'en sert pour l'aperçu et la vérification du texte, la fonction Edge gt-spec-envoi
+   pour l'envoi (copie dans supabase/functions/gt-spec-envoi/partage/, vérifiée par tests/spec.test.mjs).
+
+   Le document qui fait foi est le fichier Excel du client, en pièce jointe : l'e-mail ne recopie aucun prix.
+   Texte modifiable par grille (config.mail = { objet, corps }), balises remplacées à l'envoi :
+     {grille} nom de la grille · {cotation} « du jeudi 10/12/2026 » ou « du mois de décembre 2026 »
+     {date} 10/12/2026 (Tarn : date de remise) · {pieces} « en pièce jointe, au format Excel »
+   Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne conservé, **texte** en gras. Pied fixe.
+   composer(d) -> { sujet, html, texte }
+     d = { grille: { nom, modele, config }, cotation: { jour, saisie }, formats: ['xlsx', 'csv'], cible: 'client' | 'essai', essai_a }
+   ===================================================================== */
+(function (racine, fabrique) {
+  const api = fabrique();
+  if (typeof module === 'object' && module.exports) module.exports = api; else racine.GT_SPEC_MAIL = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const TEL = '05 61 70 03 27';
+  const MAIL = 'appro@hympyr.fr';
+  const LIMITES = { objet: 200, corps: 4000 };
+  const MODELE = {
+    objet: 'Hympyr Energies · Cotation {cotation} · {grille}',
+    corps: [
+      'Bonjour,',
+      '',
+      'Veuillez trouver {pieces} notre cotation {cotation}.',
+      '',
+      `Pour toute question, répondez simplement à cet e-mail ou appelez le ${TEL}.`,
+      '',
+      'Bien cordialement,',
+      "**L'équipe approvisionnement**",
+    ].join('\n'),
+  };
+  const BALISES = [
+    { k: 'grille', aide: 'Nom de la grille' },
+    { k: 'cotation', aide: '« du jeudi 10/12/2026 » ou « du mois de décembre 2026 »' },
+    { k: 'date', aide: 'Date de la cotation (Tarn : date de remise)' },
+    { k: 'pieces', aide: '« en pièce jointe, au format Excel » selon les fichiers choisis' },
+  ];
+  const CONNUES = new Set(BALISES.map((b) => b.k));
+  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const echapper = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dateFr = (j) => { const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(j || ''); return x ? `${x[3]}/${x[2]}/${x[1]}` : ''; };
+  const jourFr = (j) => { const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(j || ''); return x ? `${JOURS[new Date(Date.UTC(+x[1], +x[2] - 1, +x[3])).getUTCDay()]} ${dateFr(j)}` : ''; };
+  const moisFr = (m) => { const x = /^(\d{4})-(\d{2})/.exec(m || ''); return x ? `${MOIS[+x[2] - 1]} ${x[1]}` : ''; };
+
+  const modele = (config) => {
+    const m = (config && config.mail) || {};
+    const objet = String(m.objet || '').trim(), corps = String(m.corps || '').replace(/\r\n?/g, '\n').trim();
+    return { objet: objet || MODELE.objet, corps: corps || MODELE.corps, perso: !!(objet || corps) };
+  };
+  /** Problèmes du texte de l'e-mail (vide = valide). Un champ vide reprend le texte par défaut. */
+  function verifier(mail) {
+    const e = [], objet = String((mail && mail.objet) || ''), corps = String((mail && mail.corps) || '');
+    if (objet.length > LIMITES.objet) e.push(`Objet de l'e-mail : ${LIMITES.objet} caractères au plus.`);
+    if (corps.length > LIMITES.corps) e.push(`Texte de l'e-mail : ${LIMITES.corps} caractères au plus.`);
+    const inconnues = [...new Set([...(objet + '\n' + corps).matchAll(/\{([^{}\s]{1,30})\}/g)].map((x) => x[1]).filter((k) => !CONNUES.has(k)))];
+    if (inconnues.length) e.push(`Balise inconnue : ${inconnues.map((k) => `{${k}}`).join(', ')}.`);
+    return e;
+  }
+  const phrasePieces = (formats) => {
+    const f = (formats || []).filter((k) => k === 'xlsx' || k === 'csv');
+    if (f.length === 2) return 'en pièces jointes, au format Excel et en fichier CSV';
+    return f[0] === 'csv' ? 'en pièce jointe, en fichier CSV' : 'en pièce jointe, au format Excel';
+  };
+
+  function composer(d) {
+    const g = d.grille, c = d.cotation || {}, s = c.saisie || {};
+    const tarn = g.modele === 'tarn';
+    const mois = tarn ? (s.mois || String(c.jour || '').slice(0, 7)) : '';
+    const valeurs = {
+      grille: g.nom,
+      cotation: tarn ? `du mois de ${moisFr(mois)}` : `du ${jourFr(c.jour)}`,
+      date: dateFr(tarn ? (s.date_remise || c.jour) : c.jour),
+      pieces: phrasePieces(d.formats),
+    };
+    const remplir = (t) => String(t).replace(/\{([a-z]+)\}/g, (x, k) => (k in valeurs ? valeurs[k] : x));
+    const m = modele(g.config);
+    const essai = d.cible === 'essai';
+    const sujet = ((essai ? '[ESSAI] ' : '') + remplir(m.objet)).replace(/\s+/g, ' ').trim();
+    const bandeau = essai
+      ? `<p style="padding:10px 14px;background:#E8F1FB;border-radius:6px;color:#1B4F8A;font-size:13px"><b>Envoi d'essai.</b> Ce message n'est parti qu'à ${echapper((d.essai_a || []).join(', ') || "l'équipe")} : le client ne l'a pas reçu. Voici exactement ce qu'il recevra.</p>`
+      : '';
+    const paragraphes = (t) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+      .map((p) => `<p>${echapper(remplir(p)).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</p>`).join('\n');
+    const html = `<div style="font-family:Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
+${bandeau}
+${paragraphes(m.corps)}
+<p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>
+</div>`;
+    const texte = [remplir(m.corps.replace(/\*\*([^*\n]+)\*\*/g, '$1')), `${MAIL} · ${TEL}`].join('\n\n');
+    return { sujet, html, texte };
+  }
+
+  return { MODELE, BALISES, LIMITES, modele, verifier, composer, phrasePieces };
+});

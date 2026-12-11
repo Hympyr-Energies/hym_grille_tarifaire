@@ -963,3 +963,9 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .sp-envoi{grid-template-columns:repeat(2,minmax(0,1fr))}
 .sp-envoi .field.wide{grid-column:span 1}
 @media (max-width:760px){.sp-envoi{grid-template-columns:1fr}}
+/* grilles spécifiques · envoi par e-mail (SQL 51) */
+.sp-envoi-l{display:flex;align-items:center;gap:6px;margin-top:2px}
+.sp-envoi-l svg{width:13px;height:13px;flex:none}
+.sp-arch .row-t b .chip{margin-left:6px;vertical-align:middle}
+.sp-mail textarea.in{min-height:170px;resize:vertical;font:inherit;line-height:1.5;padding-top:10px}
+.sp-mail{grid-template-columns:1fr}
