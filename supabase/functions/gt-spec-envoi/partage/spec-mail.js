@@ -6,7 +6,7 @@
    Le document qui fait foi est le fichier Excel du client, en pièce jointe : l'e-mail ne recopie aucun prix.
    Texte modifiable par grille (config.mail = { objet, corps }), balises remplacées à l'envoi :
      {grille} nom de la grille · {cotation} « du jeudi 10/12/2026 » ou « du mois de décembre 2026 »
-     {date} 10/12/2026 (Tarn : date de remise) · {pieces} « en pièce jointe, au format Excel »
+     {date} 10/12/2026 (Tarn : date de remise) · {pieces} « en pièce jointe, au format PDF » (selon les fichiers choisis)
    Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne conservé, **texte** en gras. Pied fixe.
    composer(d) -> { sujet, html, texte }
      d = { grille: { nom, modele, config }, cotation: { jour, saisie }, formats: ['xlsx', 'csv'], cible: 'client' | 'essai', essai_a }
@@ -60,10 +60,15 @@
     if (inconnues.length) e.push(`Balise inconnue : ${inconnues.map((k) => `{${k}}`).join(', ')}.`);
     return e;
   }
+  // « en pièce jointe, au format PDF » · « en pièces jointes, aux formats PDF et Excel » · « …, au format Excel et en fichier CSV »
   const phrasePieces = (formats) => {
-    const f = (formats || []).filter((k) => k === 'xlsx' || k === 'csv');
-    if (f.length === 2) return 'en pièces jointes, au format Excel et en fichier CSV';
-    return f[0] === 'csv' ? 'en pièce jointe, en fichier CSV' : 'en pièce jointe, au format Excel';
+    const f = ['pdf', 'xlsx', 'csv'].filter((k) => (formats || []).includes(k));
+    if (!f.length) f.push('xlsx');
+    const fmt = f.filter((k) => k !== 'csv').map((k) => (k === 'pdf' ? 'PDF' : 'Excel'));
+    const csv = f.includes('csv');
+    const debut = f.length > 1 ? 'en pièces jointes' : 'en pièce jointe';
+    const partie = fmt.length === 2 ? 'aux formats PDF et Excel' : fmt.length ? `au format ${fmt[0]}` : '';
+    return `${debut}, ${[partie, csv ? 'en fichier CSV' : ''].filter(Boolean).join(fmt.length === 2 ? ', et ' : ' et ')}`;
   };
 
   function composer(d) {

@@ -7,12 +7,16 @@
 //                                       (Réglages, gt_cli_reglages.essai_a ; défaut quentin.d@ et andrea.d@).
 //   Une cotation déjà envoyée au client ne repart que si la page envoie renvoi: true (confirmation de l'administrateur).
 // Pièces jointes : fabriquées par la page (le fichier Excel du client rempli, js/spec-xlsx.js, et le CSV), au choix
-// de la grille (gt_spec.formats). Le document contractuel est l'Excel du client : l'e-mail ne recopie aucun prix.
+// de la grille (gt_spec.formats). PDF (11/12, Quentin) : impression de ce même Excel par Excel en ligne, faite ICI
+// (partage/pdf-m365.ts) : la page envoie l'Excel rempli dans pdf_source, jamais un PDF.
+// Le document contractuel est l'Excel du client : l'e-mail ne recopie aucun prix.
 // Les destinataires, les copies et le texte sont relus ICI en base : la page ne choisit jamais à qui écrire.
 // Journal : gt_spec_envois (SQL 51) + historique gt_journal (action spec_envoi).
-// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; facultatif GT_EXPEDITEUR (appro@hympyr.fr).
+// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi), MS_SITE (site SharePoint de conversion PDF) ;
+// facultatif GT_EXPEDITEUR (appro@hympyr.fr).
 
 import "./partage/spec-mail.js"; // copie de js/spec-mail.js (même contenu, vérifié par tests/spec.test.mjs)
+import { convertirPdf, ErreurPdf } from "./partage/pdf-m365.ts";
 
 // deno-lint-ignore no-explicit-any
 const MAILS = (globalThis as any).GT_SPEC_MAIL;
@@ -33,6 +37,7 @@ const MAIL_OK = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[a-z]{2,}$/i;
 const ESSAI_DEFAUT = ["quentin.d@hympyr.fr", "andrea.d@hympyr.fr"];
 const PIECES_MAX = 3 * 1024 * 1024; // Graph : 3 Mo de pièces jointes au plus en envoi direct
 const TYPES: Record<string, { ext: string; type: string }> = {
+  pdf: { ext: ".pdf", type: "application/pdf" },
   xlsx: { ext: ".xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
   csv: { ext: ".csv", type: "text/csv" },
 };
@@ -101,13 +106,30 @@ async function traiter(req: Request, corps: Record<string, unknown>): Promise<[R
   const vus = new Set<string>();
   let total = 0;
   for (const p of pieces) {
-    if (!p || !(p.format in TYPES) || !formats.includes(p.format) || vus.has(p.format) || typeof p.base64 !== "string" || typeof p.nom !== "string") return [{ ok: false, message: "Pièce jointe invalide." }, 400];
+    if (!p || !(p.format in TYPES) || p.format === "pdf" || !formats.includes(p.format) || vus.has(p.format) || typeof p.base64 !== "string" || typeof p.nom !== "string") return [{ ok: false, message: "Pièce jointe invalide." }, 400];
     vus.add(p.format);
     p.nom = p.nom.replace(/[^\w.\- ]+/g, "_").replace(/\.(xlsx|csv)$/i, "").slice(0, 120) + TYPES[p.format].ext;
     let debut = "";
     try { debut = atob(p.base64.slice(0, 8)); } catch { return [{ ok: false, message: "Pièce jointe illisible." }, 400]; }
     if (p.format === "xlsx" && !debut.startsWith("PK")) return [{ ok: false, message: "Le fichier Excel joint est invalide." }, 400];
     total += Math.floor(p.base64.length * 3 / 4);
+  }
+  // PDF : impression de l'Excel du client rempli (pdf_source), par Excel en ligne
+  if (formats.includes("pdf")) {
+    const src = typeof corps.pdf_source === "string" ? corps.pdf_source : "";
+    if (!src) return [{ ok: false, message: "Il manque le fichier Excel à imprimer en PDF." }, 400];
+    let octets: Uint8Array;
+    try { const b = atob(src); octets = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) octets[i] = b.charCodeAt(i); }
+    catch { return [{ ok: false, message: "Fichier Excel illisible." }, 400]; }
+    let pdf: Uint8Array;
+    try { pdf = await convertirPdf(octets); }
+    catch (e) { const x = e instanceof ErreurPdf ? e : new ErreurPdf(502, "Conversion PDF impossible."); return [{ ok: false, message: x.message + " L'e-mail n'est pas parti." }, x.statut]; }
+    let b64 = "";
+    for (let i = 0; i < pdf.length; i += 0x8000) b64 += String.fromCharCode(...pdf.subarray(i, i + 0x8000));
+    const base = (pieces.find((p) => p.format === "xlsx")?.nom ?? String(corps.pdf_nom ?? g.nom)).replace(/[^\w.\- ]+/g, "_").replace(/\.(xlsx|csv|pdf)$/i, "").slice(0, 120);
+    pieces.unshift({ format: "pdf", nom: base + ".pdf", base64: btoa(b64) });
+    vus.add("pdf");
+    total += pdf.length;
   }
   if (formats.some((f: string) => !vus.has(f))) return [{ ok: false, message: "Il manque une pièce jointe (formats choisis pour la grille)." }, 400];
   if (total > PIECES_MAX) return [{ ok: false, message: "Pièces jointes trop lourdes (3 Mo au plus)." }, 400];
