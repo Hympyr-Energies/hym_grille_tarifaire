@@ -959,3 +959,7 @@ td.sp-fix small{display:block;font-size:11px}
 table.sp-t tr.sp-ref td{background:var(--ref-bg)}
 table.sp-sites .in.xs.wide{min-width:300px}
 @media (max-width:760px){.sp-cartes{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;-webkit-overflow-scrolling:touch}.sp-cartes .cl-carte{flex:0 0 72%;min-height:128px;padding:18px;scroll-snap-align:start}.sp-cartes .cl-carte-logo{height:36px;margin-bottom:4px}.sp-cartes .cl-carte-ini{width:36px;height:36px}}
+/* grilles spécifiques · envoi et fichiers (SQL 50) */
+.sp-envoi{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sp-envoi .field.wide{grid-column:span 1}
+@media (max-width:760px){.sp-envoi{grid-template-columns:1fr}}
