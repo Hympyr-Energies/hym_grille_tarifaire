@@ -8,15 +8,15 @@
    - TICPE GNR : TICPE GNR TP de la grille interne, en HT, modifiable.
    - Paramètres (administrateurs) : écarts, remises, frais, sites ; envoi : destinataires, copies cachées (Cci, @hympyr.fr),
      fichiers produits (Excel au format du client, CSV) (SQL 50a-50c). Archives : chaque cotation enregistrée.
-   - CSV (js/spec-doc.js). PDF retiré le 11/12 : document contractuel, il doit être rendu à partir du fichier du client lui-même.
+   - CSV (js/spec-doc.js). Pas de PDF (11/12) : il se fait depuis Excel, à partir du fichier du client produit par l'outil.
    Chargé après clients.js (chargerFflate) et avant nav.js.
    ===================================================================== */
 'use strict';
 const SPC = window.GT_SPEC;
 const SPX = window.GT_SPEC_XLSX;
 const SPD = window.GT_SPEC_DOC;
-// PDF retiré le 11/12 (Quentin) : document contractuel, le rendu doit être celui du fichier du client à l'identique.
-// Il reviendra rendu à partir de l'Excel rempli (conversion du fichier, pas une mise en page refaite).
+// Pas de PDF (décision de Quentin du 11/12) : document contractuel, le PDF se fait depuis Excel à partir du fichier
+// du client produit par l'outil, pour garder sa forme à l'identique.
 const FORMATS_SPEC = [{ k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
 const formatsSpec = s => { const f = Array.isArray(s && s.formats) ? FORMATS_SPEC.map(x => x.k).filter(k => s.formats.includes(k)) : []; return f.length ? f : ['xlsx']; };
 I.upload = '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>';
@@ -309,7 +309,7 @@ function envoiSpec(s) {
       <label class="field wide"><span>Copies cachées (Cci) <em class="opt">@hympyr.fr, invisibles pour le client</em></span><input class="in" data-c="__cop" data-t="t" value="${esc(SP._cop ?? (s.copies || []).join(', '))}" placeholder="prenom.n@hympyr.fr" inputmode="email" ${ro}></label>
       <div class="field"><span>Fichiers produits</span>
         <div class="cl-formats" role="group" aria-label="Fichiers produits">${FORMATS_SPEC.map(f => `<button type="button" class="cl-format" data-sp="format" data-f="${f.k}" aria-pressed="${fm.includes(f.k)}" ${S.admin ? '' : 'disabled'}>${ic('check')}${f.nom}${f.k === 'xlsx' ? ' (format du client)' : ''}</button>`).join('')}</div>
-        <span class="hint">L'Excel est le fichier du client, à l'identique (logo compris). Le PDF arrivera rendu à partir de ce fichier.</span></div>
+        <span class="hint">L'Excel est le fichier du client, à l'identique (logo compris). Pour le PDF, ouvrez-le dans Excel puis Fichier › Exporter › PDF.</span></div>
     </div>
     <input type="file" id="spLogoFichier" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>`;
 }
