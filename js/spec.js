@@ -59,7 +59,7 @@ async function chargerEnvois() {
   SP.envois = []; SP.sansJournal = false;
   if (!SP.sel) return;
   let r = await sb.from('gt_spec_envois').select('id,cotation_id,cible,statut,destinataires,copies,message,par_email,cree_le,declencheur,periode,motif').eq('spec_id', SP.sel).order('cree_le', { ascending: false }).limit(200);
-  // SQL 52 pas encore passé : pas d'envoi automatique (colonnes absentes), l'envoi à la main fonctionne
+  // SQL 53 pas encore passé : pas d'envoi automatique (colonnes absentes), l'envoi à la main fonctionne
   SP.sansAuto = !!r.error;
   if (r.error) r = await sb.from('gt_spec_envois').select('id,cotation_id,cible,statut,destinataires,copies,message,par_email,cree_le').eq('spec_id', SP.sel).order('cree_le', { ascending: false }).limit(200);
   SP.sansJournal = !!r.error; SP.envois = r.error ? [] : r.data || [];
@@ -353,7 +353,7 @@ function envoiAutoSpec(s) {
   return `<div class="fields sp-saisie sp-auto">
       <div class="field"><span>Envoi au client</span><div class="cl-formats" role="group" aria-label="Envoi au client">${choix('envoi-mode', SPE.MODES, m)}</div></div>
       <div class="field"><span>Fréquence</span><div class="cl-formats" role="group" aria-label="Fréquence">${choix('envoi-freq', SPE.FREQUENCES, f)}</div></div>
-      <p class="hint wide" id="spAutoAide">${SP.sansAuto ? `${ic('alert')} Envoi automatique pas encore installé : exécuter le script SQL <b>52_specifiques_envoi_auto.sql</b>.` : esc(aide)}</p>
+      <p class="hint wide" id="spAutoAide">${SP.sansAuto ? `${ic('alert')} Envoi automatique pas encore installé : exécuter le script SQL <b>53_specifiques_envoi_auto.sql</b>.` : esc(aide)}</p>
     </div>`;
 }
 /* texte de l'e-mail (config.mail) : vide = texte par défaut */

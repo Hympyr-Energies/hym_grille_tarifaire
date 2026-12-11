@@ -178,11 +178,11 @@ async function envoyer(e: Envoi): Promise<{ erreur?: string; statut?: number; su
   const ligne0 = { spec_id: e.g.id, cotation_id: e.cot.id, jour: e.cot.jour, cible: e.cible, destinataires: e.a, copies: e.cci, pieces: e.pieces.map((p) => p.nom), sujet: m.sujet, par_email: e.email };
   let ins = await rest("/gt_spec_envois", { method: "POST", headers: { Prefer: "return=representation" },
     body: JSON.stringify({ ...ligne0, declencheur: e.declencheur, periode: e.periode, motif: e.motif ?? null }) });
-  // index unique (SQL 52) : un autre passage a déjà pris cet envoi automatique
+  // index unique (SQL 53) : un autre passage a déjà pris cet envoi automatique
   if (ins.status === 409) return { doublon: true, erreur: "Envoi déjà en cours ou fait." , statut: 409 };
-  // SQL 52 pas encore passé : journal sans les colonnes de l'envoi automatique (envoi à la main seulement)
+  // SQL 53 pas encore passé : journal sans les colonnes de l'envoi automatique (envoi à la main seulement)
   if (!ins.ok && e.declencheur === "admin") ins = await rest("/gt_spec_envois", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(ligne0) });
-  if (!ins.ok) return { erreur: "Journal des envois absent : exécuter les scripts SQL 51 et 52.", statut: 500 };
+  if (!ins.ok) return { erreur: "Journal des envois absent : exécuter les scripts SQL 51 et 53.", statut: 500 };
   const ligne = (await ins.json())[0];
   let erreur = "";
   try { erreur = await envoyerMail(m.sujet, m.html, e.a, e.cci, e.pieces); }
@@ -216,7 +216,7 @@ async function fabriquerPieces(g: Grille, cot: Cotation, formats: string[]): Pro
   return pieces;
 }
 
-/* ---------- A. passage planifié (Supabase Cron, SQL 52) ---------- */
+/* ---------- A. passage planifié (Supabase Cron, SQL 53) ---------- */
 async function reglages(): Promise<{ essai_a: string[]; heure: string }> {
   const rg = await rest("/gt_cli_reglages?id=eq.1&select=essai_a,heure_jour");
   const x = rg.ok ? (await rg.json())[0] ?? {} : {};
