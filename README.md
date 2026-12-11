@@ -61,6 +61,7 @@ Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposé
 | Tarif journalier par site (Colas) | Site de référence = Platt's × densité ÷ parité + différentiel + TICPE ; autres sites = référence + écart du site ; GNR+ = GNR + supplément ; bord à engin = Platt's GNR € + TICPE GNR + différentiel + supplément. | Dates, Platt's gazole et GNR, parité (BCE), TICPE gazole et GNR |
 
 - **Ajout d'une grille** : un administrateur dépose le fichier Excel du client ; l'outil reconnaît le tableau (`js/spec-xlsx.js`), reprend sa structure et ses paramètres, et garde le fichier comme modèle de l'export.
+- **Envoi par e-mail** (SQL 51, fonction Edge `gt-spec-envoi`) : bouton « Envoyer au client » sur la cotation enregistrée et dans Archives, « Essai » vers les destinataires du Test. Depuis appro@ par Microsoft 365, À = destinataires de la grille, Cci = collaborateurs, pièces jointes = Excel du client (et CSV si choisi). Objet et texte modifiables (Paramètres, balises {grille} {cotation} {date} {pieces}). Une cotation déjà envoyée ne repart qu'après confirmation. Journal `gt_spec_envois`.
 - **Envoi et fichiers** (Paramètres, SQL 50a-50c) : destinataires chez le client, copies cachées (Cci, adresses @hympyr.fr uniquement), fichiers produits au choix (Excel au format du client, CSV). Pas de PDF (décision du 11/12) : document contractuel, le PDF se fait depuis Excel à partir du fichier du client produit par l'outil.
 - **Export** : le modèle du client est rempli (cellules de saisie, valeurs des formules), ses formules et mises en forme sont gardées ; Excel recalcule à l'ouverture. Tarn : les onglets lots renvoient à l'onglet LOT (`=LOT!F12`). Colas : la colonne GNR utilise les cases Platt's GNR et densité GNR ; les lignes de sites suivent la liste de l'outil.
 - **Parité USD / EURO** : taux de référence de la BCE (fichier public des 90 derniers jours), lu par la base chaque jour ouvré à l'heure réglée (16 h 30 par défaut, publication BCE vers 16 h) ; bouton « Actualiser ». La cotation prend le dernier taux publié au plus tard à sa date, modifiable à la main.
@@ -96,6 +97,8 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `js/spec-calcul.js`, `js/spec-xlsx.js`, `js/spec-doc.js`, `js/spec.js` | Grilles spécifiques : calcul, lecture et remplissage des Excel des clients, PDF et CSV, écran |
 | `supabase/sql/49a…49e_*.sql` | Grilles spécifiques et parité BCE (à exécuter dans l'ordre, un fichier par onglet) |
 | `supabase/sql/50a…50c_*.sql` | Grilles spécifiques : Cci, fichiers produits, logo du client |
+| `supabase/sql/51_specifiques_envois.sql`, `supabase/functions/gt-spec-envoi/` | Grilles spécifiques : envoi par e-mail et son journal |
+| `js/spec-mail.js` | Grilles spécifiques : texte de l'e-mail (copie dans `gt-spec-envoi/partage/`) |
 | `tests/` | `node --test tests/*.mjs` |
 
 Aucun build. Bibliothèques chargées depuis un CDN : supabase-js 2.45.4, Chart.js 4.4.1, jsPDF 2.5.1 (à la demande), police Poppins.

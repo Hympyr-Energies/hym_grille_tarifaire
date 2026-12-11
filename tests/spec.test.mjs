@@ -198,3 +198,28 @@ test('Tarn : lots au format du fichier (prix non remisé, remise, prix remisé)'
   assert.match(d.titre, /^Grille tarifaire du mois de /);
   assert.equal(DOC.nomFichier('Tarn_122026.xlsx', 'pdf'), 'Tarn_122026.pdf');
 });
+
+/* ---------- e-mail au client (js/spec-mail.js, fonction Edge gt-spec-envoi) ---------- */
+const SM = require('../js/spec-mail.js');
+import { readFileSync } from 'node:fs';
+test('e-mail : copie partagée avec la fonction Edge identique à js/spec-mail.js', () => {
+  assert.equal(readFileSync(new URL('../supabase/functions/gt-spec-envoi/partage/spec-mail.js', import.meta.url), 'utf8'), readFileSync(new URL('../js/spec-mail.js', import.meta.url), 'utf8'));
+});
+test('e-mail : texte par défaut, balises, essai, aucun prix ni code interne', () => {
+  const g = { nom: 'Colas', modele: 'colas', config: {} };
+  const m = SM.composer({ grille: g, cotation: { jour: '2026-12-10', saisie: {} }, formats: ['xlsx', 'csv'], cible: 'client' });
+  assert.equal(m.sujet, 'Hympyr Energies · Cotation du jeudi 10/12/2026 · Colas');
+  assert.match(m.html, /en pièces jointes, au format Excel et en fichier CSV/);
+  assert.doesNotMatch(m.html + m.sujet, CODES_INTERNES);
+  const t = SM.composer({ grille: { nom: 'Tarn', modele: 'tarn', config: { mail: { objet: 'Grille {cotation}', corps: 'Bonjour <b>\n\n**Date** : {date}' } } },
+    cotation: { jour: '2026-12-01', saisie: { mois: '2026-12', date_remise: '2026-11-28' } }, formats: ['xlsx'], cible: 'essai', essai_a: ['quentin.d@hympyr.fr'] });
+  assert.equal(t.sujet, '[ESSAI] Grille du mois de décembre 2026');
+  assert.match(t.html, /<b>Date<\/b> : 28\/11\/2026/);
+  assert.match(t.html, /Bonjour &lt;b&gt;/);                 // texte libre échappé
+  assert.match(t.html, /Envoi d'essai/);
+});
+test('e-mail : balise inconnue et longueur refusées', () => {
+  assert.deepEqual(SM.verifier({ objet: '', corps: '' }), []);
+  assert.ok(SM.verifier({ objet: '{prix}', corps: '' }).length);
+  assert.ok(SM.verifier({ objet: 'x'.repeat(201), corps: '' }).length);
+});

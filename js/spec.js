@@ -15,6 +15,7 @@
 const SPC = window.GT_SPEC;
 const SPX = window.GT_SPEC_XLSX;
 const SPD = window.GT_SPEC_DOC;
+const SPM = window.GT_SPEC_MAIL;
 // Pas de PDF (décision de Quentin du 11/12) : document contractuel, le PDF se fait depuis Excel à partir du fichier
 // du client produit par l'outil, pour garder sa forme à l'identique.
 const FORMATS_SPEC = [{ k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
@@ -45,7 +46,17 @@ async function chargerCotations() {
   if (!SP.sel) return;
   const r = await sb.from('gt_spec_cotations').select('*').eq('spec_id', SP.sel).order('jour', { ascending: false }).order('id', { ascending: false }).limit(60);
   SP.cot = r.error ? [] : r.data || [];
+  await chargerEnvois();
 }
+// journal des e-mails (SQL 51) ; absent tant que le script n'est pas passé : l'envoi l'indique
+async function chargerEnvois() {
+  SP.envois = []; SP.sansJournal = false;
+  if (!SP.sel) return;
+  const r = await sb.from('gt_spec_envois').select('id,cotation_id,cible,statut,destinataires,copies,message,par_email,cree_le').eq('spec_id', SP.sel).order('cree_le', { ascending: false }).limit(200);
+  SP.sansJournal = !!r.error; SP.envois = r.error ? [] : r.data || [];
+}
+const envoisDe = id => SP.envois.filter(e => e.cotation_id === id);
+const envoiClient = id => envoisDe(id).find(e => e.cible === 'client' && e.statut === 'envoye') || null;
 const specSel = () => SP.liste.find(s => s.id === SP.sel) || null;
 const jourParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
 const tvaSpec = () => (typeof tvaTP === 'function' ? tvaTP() : 20);
@@ -158,7 +169,8 @@ function cotationSpec(s) {
       <div class="sp-err" id="spErr">${listeErreurs(err)}</div>
       <div class="btn-row sp-btns">
         ${boutonsFichiers(s, null, '')}
-        ${S.admin ? `<button class="btn mag" data-sp="enregistrer-cot" ${err.length ? 'disabled' : ''}>${ic('check')}Enregistrer la cotation</button>` : ''}
+        ${S.admin ? `<button class="btn ghost mag" data-sp="envoyer-cot" hidden>${ic('send')}Envoyer au client</button>
+        <button class="btn mag" data-sp="enregistrer-cot" ${err.length ? 'disabled' : ''}>${ic('check')}Enregistrer la cotation</button>` : ''}
       </div></div>`;
 }
 // un bouton par fichier choisi dans Paramètres (PDF, Excel au format du client, CSV)
@@ -281,7 +293,12 @@ function majSorties() {
   const err = SPC.verifier(s.modele, SP.config, SP.saisie);
   const e = $('#spErr'); if (e) e.innerHTML = listeErreurs(err);
   const b = $('[data-sp="enregistrer-cot"]'); if (b) b.disabled = !!err.length;
+  // « Envoyer au client » : seulement quand la saisie affichée est celle de la dernière cotation enregistrée
+  const ev = $('[data-sp="envoyer-cot"]'); if (ev) { const c = coteeAffichee(); ev.hidden = !c; if (c) ev.dataset.id = c.id; }
 }
+// comparaison indépendante de l'ordre des clés (la base renvoie le JSON avec ses clés réordonnées)
+const canon = o => Array.isArray(o) ? '[' + o.map(canon).join(',') + ']' : o && typeof o === 'object' ? '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + canon(o[k])).join(',') + '}' : JSON.stringify(o ?? null);
+const coteeAffichee = () => SP.cot[0] && canon(SP.cot[0].saisie) === canon(SP.saisie) ? SP.cot[0] : null;
 
 /* =====================================================================
    PARAMÈTRES
@@ -311,7 +328,18 @@ function envoiSpec(s) {
         <div class="cl-formats" role="group" aria-label="Fichiers produits">${FORMATS_SPEC.map(f => `<button type="button" class="cl-format" data-sp="format" data-f="${f.k}" aria-pressed="${fm.includes(f.k)}" ${S.admin ? '' : 'disabled'}>${ic('check')}${f.nom}${f.k === 'xlsx' ? ' (format du client)' : ''}</button>`).join('')}</div>
         <span class="hint">L'Excel est le fichier du client, à l'identique (logo compris). Pour le PDF, ouvrez-le dans Excel puis Fichier › Exporter › PDF.</span></div>
     </div>
+    ${texteMailSpec(s)}
     <input type="file" id="spLogoFichier" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>`;
+}
+/* texte de l'e-mail (config.mail) : vide = texte par défaut */
+function texteMailSpec(s) {
+  const m = (SP.config && SP.config.mail) || {}, ro = S.admin ? '' : 'readonly';
+  return `<h3 class="sp-h3">Texte de l'e-mail</h3>
+    <p class="hint sp-note">Le document qui fait foi est le fichier Excel du client, joint à l'e-mail : le texte ne recopie aucun prix. Champ vide = texte par défaut. Balises : ${SPM.BALISES.map(b => `<code title="${esc(b.aide)}">{${b.k}}</code>`).join(' ')} · **texte** en gras.</p>
+    <div class="fields sp-saisie sp-mail">
+      <label class="field wide"><span>Objet</span><input class="in" data-c="mail.objet" data-t="t" maxlength="${SPM.LIMITES.objet}" value="${esc(m.objet || '')}" placeholder="${esc(SPM.MODELE.objet)}" ${ro}></label>
+      <label class="field wide"><span>Message</span><textarea class="in" data-c="mail.corps" data-t="t" rows="8" maxlength="${SPM.LIMITES.corps}" placeholder="${esc(SPM.MODELE.corps)}" ${ro}>${esc(m.corps || '')}</textarea></label>
+    </div>`;
 }
 function paramsTarn() {
   const c = SP.config;
@@ -362,11 +390,20 @@ function archivesSpec(s) {
   if (!SP.cot.length) return `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune cotation enregistrée</h3><p>Chaque cotation enregistrée est conservée ici avec ses valeurs et ses paramètres du moment.</p></div>`;
   return `<div class="list">${SP.cot.map(c => {
     const d = dateHeure(c.cree_le);
-    return `<div class="row sp-arch"><div class="row-t"><b>${esc(libCotation(s.modele, c))}</b><span class="hint">Enregistrée le ${d.j} à ${d.h}${c.cree_par_email ? ' par ' + esc(c.cree_par_email) : ''} · ${esc(resumeCotation(s.modele, c))}</span></div>
+    return `<div class="row sp-arch"><div class="row-t"><b>${esc(libCotation(s.modele, c))} ${puceEnvoi(c)}</b><span class="hint">Enregistrée le ${d.j} à ${d.h}${c.cree_par_email ? ' par ' + esc(c.cree_par_email) : ''} · ${esc(resumeCotation(s.modele, c))}</span>${ligneEnvois(c)}</div>
       <div class="btn-row"><button class="btn ghost sm mag" data-sp="reprendre" data-id="${c.id}">${ic('undo')}Reprendre</button>
         ${boutonsFichiers(s, c.id, 'sm')}
+        ${S.admin ? `<button class="btn ghost sm mag" data-sp="essai" data-id="${c.id}" title="Le même e-mail, seulement aux destinataires du Test">${ic('mail')}Essai</button>
+        <button class="btn ghost sm mag" data-sp="envoyer" data-id="${c.id}">${ic('send')}Envoyer au client</button>` : ''}
         ${S.admin ? `<button class="icon-btn sm mag" data-sp="suppr-cot" data-id="${c.id}" aria-label="Supprimer la cotation" title="Supprimer">${ic('trash')}</button>` : ''}</div></div>`;
   }).join('')}</div>`;
+}
+const puceEnvoi = c => { const e = envoiClient(c.id); return e ? `<span class="chip">Envoyée</span>` : envoisDe(c.id).some(x => x.cible === 'client' && x.statut === 'echec') ? '<span class="chip err">Échec d\'envoi</span>' : ''; };
+function ligneEnvois(c) {
+  const l = envoisDe(c.id).filter(e => e.statut !== 'en_cours').slice(0, 3);
+  if (!l.length) return '';
+  return l.map(e => { const d = dateHeure(e.cree_le);
+    return `<span class="hint sp-envoi-l">${ic(e.statut === 'envoye' ? 'send' : 'alert')}${e.cible === 'essai' ? 'Essai' : 'Client'} · ${d.j} à ${d.h} · ${e.statut === 'envoye' ? 'à ' + esc((e.destinataires || []).join(', ')) + (e.copies && e.copies.length ? ` (+ ${e.copies.length} en Cci)` : '') : '<span style="color:var(--err)">' + esc(e.message || 'échec') + '</span>'}${e.par_email ? ' · par ' + esc(e.par_email) : ''}</span>`; }).join('');
 }
 function resumeCotation(modele, c) {
   const s = c.saisie || {};
@@ -416,7 +453,7 @@ async function choisirSpec(id) {
 }
 
 function surSaisie(e) {
-  const el = e.target; if (!el.matches('input[data-s],input[data-c]')) return;
+  const el = e.target; if (!el.matches('input[data-s],input[data-c],textarea[data-c]')) return;
   const t = el.dataset.t;
   const v = t === 'n' ? (el.value.trim() === '' ? null : SPC.lireNombre(el.value)) : el.value;
   el.classList.toggle('bad', t === 'n' && el.value.trim() !== '' && v === null);
@@ -467,6 +504,7 @@ async function surClic(e) {
   if (a === 'remplacer') { SP.remplacer = true; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
   if (a === 'parite') return actualiserParite(b);
   if (a === 'bce') { const par = pariteJour(dateParite()); if (!par) return; SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; SP.saisie.parite_auto = true; const i = $('input[data-s="parite"]'); if (i) { i.value = inVal(par.valeur); i.classList.remove('bad'); } $('#spPariteHint').innerHTML = hintParite(par); return majSorties(); }
+  if (a === 'essai' || a === 'envoyer' || a === 'envoyer-cot') { const c = SP.cot.find(x => x.id === id); return c && envoyerCotation(b, c, a === 'essai' ? 'essai' : 'client'); }
   if (a === 'fichier') { const c = id ? SP.cot.find(x => x.id === id) : null; if (id && !c) return; return exporterFichier(b, b.dataset.f, specSel(), c ? c.config : SP.config, c ? c.saisie : SP.saisie); }
   if (a === 'format') { const f = b.dataset.f, l = SP._fmt || formatsSpec(specSel()), on = l.includes(f);
     if (on && l.length === 1) return toast('Gardez au moins un fichier', 'alert');
@@ -549,20 +587,60 @@ async function enregistrerLogo(btn, logo) {
 }
 
 /* ---------- export Excel au format du client ---------- */
+// fichier Excel du client rempli avec une cotation (téléchargement et pièce jointe de l'e-mail)
+async function construireXlsx(s, config, saisie) {
+  await chargerFflate();
+  if (!SP.gabarits[s.id]) {
+    const r = await sb.from('gt_spec').select('gabarit').eq('id', s.id).single();
+    if (r.error || !r.data.gabarit) throw r.error || new Error('Aucun modèle Excel pour cette grille.');
+    SP.gabarits[s.id] = r.data.gabarit;
+  }
+  const fichiers = fflate.unzipSync(depuisBase64(SP.gabarits[s.id]));
+  return fflate.zipSync(SPX.exporter(fichiers, s.modele, config, saisie, SPC.calculer(s.modele, config, saisie)));
+}
+
+/* ---------- envoi par e-mail (fonction Edge gt-spec-envoi, depuis appro@) ---------- */
+async function envoyerCotation(btn, c, action, renvoi = false) {
+  const s = specSel(); if (!s) return;
+  if (SP.sansJournal) return toast('Envoi pas encore installé : exécuter le script SQL 51', 'alert');
+  const formats = formatsSpec(s).filter(f => f === 'xlsx' || f === 'csv');
+  if (action === 'client') {
+    if (!(s.destinataires || []).length) return toast('Aucun destinataire : renseignez-les dans Paramètres › Envoi et fichiers', 'alert');
+    if (!renvoi && !confirm(`Envoyer la cotation ${libCotation(s.modele, c)} au client ?\n\nÀ : ${s.destinataires.join(', ')}\nCci : ${(s.copies || []).length ? s.copies.join(', ') : 'personne'}\nPièces jointes : ${formats.map(f => f === 'xlsx' ? 'Excel du client' : 'CSV').join(' et ')}`)) return;
+  }
+  btn.disabled = true; const html = btn.innerHTML; btn.innerHTML = `${ic('send')}Envoi…`;
+  let res = { ok: false, message: 'Envoi impossible. Vérifiez votre connexion puis réessayez.' }, statut = 0;
+  try {
+    const nom = SPX.nomFichier(s.nom, s.modele, c.saisie), pieces = [];
+    for (const f of formats) {
+      if (f === 'xlsx') pieces.push({ format: 'xlsx', nom, base64: enBase64(await construireXlsx(s, c.config, c.saisie)) });
+      // CSV toujours en HT (prix du contrat), quel que soit l'affichage HT/TTC de l'écran
+      if (f === 'csv') pieces.push({ format: 'csv', nom: SPD.nomFichier(nom, 'csv'), base64: enBase64(new TextEncoder().encode(SPD.csv(SPD.contenu(s.modele, { nom: s.nom, config: c.config, saisie: c.saisie, ttc: false })))) });
+    }
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/gt-spec-envoi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
+      body: JSON.stringify({ cotation_id: c.id, action, renvoi, pieces })
+    });
+    statut = r.status;
+    res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-spec-envoi absente).' : `Erreur ${r.status}.` }));
+  } catch (e) { res = { ok: false, message: msgErreur(e, res.message) }; }
+  btn.disabled = false; btn.innerHTML = html;
+  if (!res.ok && res.statut === 'deja_envoye' && statut === 409) {
+    const d = res.le ? dateHeure(res.le) : null;
+    if (confirm(`Cette cotation est déjà partie chez le client${d ? ` (le ${d.j} à ${d.h})` : ''}. La renvoyer ?`)) return envoyerCotation(btn, c, action, true);
+    return;
+  }
+  if (res.ok) toast(action === 'essai' ? `Essai envoyé à ${res.a.join(', ')}` : `Cotation envoyée à ${res.a.join(', ')}${res.cci ? ` (+ ${res.cci} en Cci)` : ''}`, 'send');
+  else toast(res.message || 'L\'e-mail n\'est pas parti', 'alert');
+  await chargerEnvois();
+  if (SP.onglet === 'archives') redessinerOnglet(false);
+}
 async function exporterExcel(btn, s, config, saisie) {
   if (!s) return;
   btn.disabled = true;
   try {
-    await chargerFflate();
-    if (!SP.gabarits[s.id]) {
-      const r = await sb.from('gt_spec').select('gabarit').eq('id', s.id).single();
-      if (r.error || !r.data.gabarit) throw r.error || new Error('Aucun modèle Excel pour cette grille.');
-      SP.gabarits[s.id] = r.data.gabarit;
-    }
-    const fichiers = fflate.unzipSync(depuisBase64(SP.gabarits[s.id]));
-    const res = SPC.calculer(s.modele, config, saisie);
-    const out = SPX.exporter(fichiers, s.modele, config, saisie, res);
-    const blob = new Blob([fflate.zipSync(out)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const blob = new Blob([await construireXlsx(s, config, saisie)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = SPX.nomFichier(s.nom, s.modele, saisie);
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     toast('Fichier Excel prêt');
@@ -602,6 +680,8 @@ async function enregistrerParametres(btn) {
   const dest = liste(SP._dest ?? s.destinataires.join(', '));
   const cop = liste(SP._cop ?? (s.copies || []).join(', '));
   if (!nom) return toast('Le nom est obligatoire', 'alert');
+  const pbMail = SPM.verifier(SP.config.mail || {});
+  if (pbMail.length) return toast(pbMail[0], 'alert');
   const mauvais = dest.find(m => !CLI.estMail(m));
   if (mauvais) return toast(`Adresse invalide : ${mauvais}`, 'alert');
   const externe = cop.find(m => !CLI.estInterne(m));
@@ -660,6 +740,7 @@ function decrireJournalSpec(e) {
     if (a.formats && a.formats.length) l.push(`Fichiers : ${a.formats.map(k => (FORMATS_SPEC.find(f => f.k === k) || { nom: k }).nom).join(', ')}`);
     return { t: `Grille spécifique ${d.avant ? 'modifiée' : 'ajoutée'} : ${d.nom}`, i: 'table', c: '', p: SPC.MODELES[d.modele] ? SPC.MODELES[d.modele].nom : '', l };
   }
+  if (e.action === 'spec_envoi') return { t: `Cotation envoyée au client : ${d.nom}`, i: 'send', c: '', p: SPC.dateFr(d.jour), l: [`À : ${(d.a || []).join(', ')}`, ...(d.copies ? [`${d.copies} collaborateur(s) en Cci`] : []), ...(d.pieces && d.pieces.length ? [`Pièces jointes : ${d.pieces.join(', ')}`] : [])] };
   if (e.action === 'spec_logo_modifie') return { t: `Logo ${d.logo ? 'modifié' : 'retiré'} : ${d.nom}`, i: 'users', c: '', p: 'Grille spécifique', l: [] };
   if (e.action === 'spec_grille_supprimee') return { t: `Grille spécifique supprimée : ${d.nom}`, i: 'trash', c: 'err', p: 'Copie conservée dans l\'historique', l: [] };
   if (e.action === 'spec_cotation_enregistree') return { t: `Cotation enregistrée : ${d.nom}`, i: 'check', c: '', p: SPC.dateFr(d.jour), l: [] };
