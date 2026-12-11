@@ -7,17 +7,19 @@
    - Parité €/$ : taux de référence de la BCE, lu automatiquement chaque jour (SQL 49d-49e), modifiable.
    - TICPE GNR : TICPE GNR TP de la grille interne, en HT, modifiable.
    - Paramètres (administrateurs) : écarts, remises, frais, sites ; envoi : destinataires, copies cachées (Cci, @hympyr.fr),
-     fichiers produits (Excel au format du client, CSV) (SQL 50a-50c). Archives : chaque cotation enregistrée.
-   - CSV (js/spec-doc.js). PDF retiré le 11/12 : document contractuel, il doit être rendu à partir du fichier du client lui-même.
+     fichiers produits (PDF, Excel au format du client, CSV) (SQL 50a-50c). Archives : chaque cotation enregistrée.
+   - CSV (js/spec-doc.js). PDF : impression du fichier Excel du client rempli, par Excel en ligne (fonction Edge gt-spec-pdf) ;
+     document contractuel, sa forme doit être strictement celle du fichier du client (décision du 11/12).
    Chargé après clients.js (chargerFflate) et avant nav.js.
    ===================================================================== */
 'use strict';
 const SPC = window.GT_SPEC;
 const SPX = window.GT_SPEC_XLSX;
 const SPD = window.GT_SPEC_DOC;
-// PDF retiré le 11/12 (Quentin) : document contractuel, le rendu doit être celui du fichier du client à l'identique.
-// Il reviendra rendu à partir de l'Excel rempli (conversion du fichier, pas une mise en page refaite).
-const FORMATS_SPEC = [{ k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
+// PDF (11/12, décision de Quentin) : document contractuel, rendu STRICTEMENT identique au fichier du client.
+// Aucune mise en page refaite : l'Excel du client rempli par l'outil est imprimé par Excel en ligne
+// (Microsoft 365, fonction Edge gt-spec-pdf).
+const FORMATS_SPEC = [{ k: 'pdf', nom: 'PDF', ic: 'files' }, { k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
 const formatsSpec = s => { const f = Array.isArray(s && s.formats) ? FORMATS_SPEC.map(x => x.k).filter(k => s.formats.includes(k)) : []; return f.length ? f : ['xlsx']; };
 I.upload = '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>';
 I.euro = '<path d="M17 6.5A6.5 6.5 0 1 0 17 17.5"/><path d="M4 10h9M4 14h9"/>';
@@ -308,8 +310,8 @@ function envoiSpec(s) {
       <label class="field wide"><span>Destinataires chez le client <em class="opt">séparés par des virgules</em></span><input class="in" data-c="__dest" data-t="t" value="${esc(SP._dest ?? (s.destinataires || []).join(', '))}" placeholder="adresse@client.fr" inputmode="email" ${ro}></label>
       <label class="field wide"><span>Copies cachées (Cci) <em class="opt">@hympyr.fr, invisibles pour le client</em></span><input class="in" data-c="__cop" data-t="t" value="${esc(SP._cop ?? (s.copies || []).join(', '))}" placeholder="prenom.n@hympyr.fr" inputmode="email" ${ro}></label>
       <div class="field"><span>Fichiers produits</span>
-        <div class="cl-formats" role="group" aria-label="Fichiers produits">${FORMATS_SPEC.map(f => `<button type="button" class="cl-format" data-sp="format" data-f="${f.k}" aria-pressed="${fm.includes(f.k)}" ${S.admin ? '' : 'disabled'}>${ic('check')}${f.nom}${f.k === 'xlsx' ? ' (format du client)' : ''}</button>`).join('')}</div>
-        <span class="hint">L'Excel est le fichier du client, à l'identique (logo compris). Le PDF arrivera rendu à partir de ce fichier.</span></div>
+        <div class="cl-formats" role="group" aria-label="Fichiers produits">${FORMATS_SPEC.map(f => `<button type="button" class="cl-format" data-sp="format" data-f="${f.k}" aria-pressed="${fm.includes(f.k)}" ${S.admin ? '' : 'disabled'}>${ic('check')}${f.nom}${f.k === 'xlsx' ? ' (format du client)' : f.k === 'pdf' ? ' (impression du fichier du client)' : ''}</button>`).join('')}</div>
+        <span class="hint">L'Excel est le fichier du client, à l'identique (logo compris). Le PDF en est l'impression par Excel, sans aucune mise en page refaite.</span></div>
     </div>
     <input type="file" id="spLogoFichier" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>`;
 }
@@ -517,16 +519,26 @@ async function exporterFichier(btn, f, s, config, saisie) {
   if (f === 'xlsx') return exporterExcel(btn, s, config, saisie);
   const nom = SPD.nomFichier(SPX.nomFichier(s.nom, s.modele, saisie), f);
   if (f === 'csv') { GT_PDF.telecharger({ blob: new Blob([SPD.csv(contenuDoc(s, config, saisie))], { type: 'text/csv;charset=utf-8' }), nom }); return toast('Fichier CSV prêt'); }
-  btn.disabled = true;
+  if (f === 'pdf') return exporterPdf(btn, s, config, saisie, nom);
+}
+/* PDF = impression du fichier du client par Excel en ligne (gt-spec-pdf) : forme strictement identique au fichier */
+async function exporterPdf(btn, s, config, saisie, nom) {
+  btn.disabled = true; const html = btn.innerHTML; btn.innerHTML = `${ic('files')}Impression…`;
   try {
-    const O = GT_PDF.outils; await O.charger();
-    const polices = await Promise.all(['Poppins-Regular.ttf', 'Poppins-SemiBold.ttf', 'Poppins-Bold.ttf'].map(O.police));
-    const logo = await O.logo(new URL('assets/hympyr-energies-fonce.svg', location.href).href);
-    const doc = SPD.pdf(window.jspdf.jsPDF, contenuDoc(s, config, saisie), { polices, logo, logo_client: s.logo });
-    GT_PDF.telecharger({ blob: doc.output('blob'), nom });
+    const octets = await construireXlsx(s, config, saisie);
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/gt-spec-pdf', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
+      body: JSON.stringify({ xlsx: enBase64(octets), nom: SPX.nomFichier(s.nom, s.modele, saisie) })
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      throw new Error(e.message || (r.status === 404 ? 'PDF pas encore installé (fonction gt-spec-pdf absente).' : `Erreur ${r.status}.`));
+    }
+    GT_PDF.telecharger({ blob: await r.blob(), nom });
     toast('PDF prêt');
   } catch (e) { toast(msgErreur(e, 'PDF impossible'), 'alert'); }
-  finally { btn.disabled = false; }
+  finally { btn.disabled = false; btn.innerHTML = html; }
 }
 
 /* ---------- logo du client (enregistré tout de suite) ---------- */
@@ -549,20 +561,23 @@ async function enregistrerLogo(btn, logo) {
 }
 
 /* ---------- export Excel au format du client ---------- */
+// fichier Excel du client rempli avec la cotation (base de l'Excel ET du PDF)
+async function construireXlsx(s, config, saisie) {
+  await chargerFflate();
+  if (!SP.gabarits[s.id]) {
+    const r = await sb.from('gt_spec').select('gabarit').eq('id', s.id).single();
+    if (r.error || !r.data.gabarit) throw r.error || new Error('Aucun modèle Excel pour cette grille.');
+    SP.gabarits[s.id] = r.data.gabarit;
+  }
+  const fichiers = fflate.unzipSync(depuisBase64(SP.gabarits[s.id]));
+  const res = SPC.calculer(s.modele, config, saisie);
+  return fflate.zipSync(SPX.exporter(fichiers, s.modele, config, saisie, res));
+}
 async function exporterExcel(btn, s, config, saisie) {
   if (!s) return;
   btn.disabled = true;
   try {
-    await chargerFflate();
-    if (!SP.gabarits[s.id]) {
-      const r = await sb.from('gt_spec').select('gabarit').eq('id', s.id).single();
-      if (r.error || !r.data.gabarit) throw r.error || new Error('Aucun modèle Excel pour cette grille.');
-      SP.gabarits[s.id] = r.data.gabarit;
-    }
-    const fichiers = fflate.unzipSync(depuisBase64(SP.gabarits[s.id]));
-    const res = SPC.calculer(s.modele, config, saisie);
-    const out = SPX.exporter(fichiers, s.modele, config, saisie, res);
-    const blob = new Blob([fflate.zipSync(out)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const blob = new Blob([await construireXlsx(s, config, saisie)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = SPX.nomFichier(s.nom, s.modele, saisie);
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     toast('Fichier Excel prêt');
