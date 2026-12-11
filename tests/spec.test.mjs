@@ -218,6 +218,21 @@ test('e-mail : texte par défaut, balises, essai, aucun prix ni code interne', (
   assert.match(t.html, /Bonjour &lt;b&gt;/);                 // texte libre échappé
   assert.match(t.html, /Envoi d'essai/);
 });
+test('e-mail : phrase des pièces jointes selon les fichiers choisis (PDF compris)', () => {
+  assert.equal(SM.phrasePieces(['pdf']), 'en pièce jointe, au format PDF');
+  assert.equal(SM.phrasePieces(['xlsx', 'pdf']), 'en pièces jointes, aux formats PDF et Excel');
+  assert.equal(SM.phrasePieces(['pdf', 'csv']), 'en pièces jointes, au format PDF et en fichier CSV');
+  assert.equal(SM.phrasePieces(['pdf', 'xlsx', 'csv']), 'en pièces jointes, aux formats PDF et Excel, et en fichier CSV');
+  assert.equal(SM.phrasePieces([]), 'en pièce jointe, au format Excel');
+});
+test('PDF : adresse du site SharePoint de conversion acceptée sous toutes ses formes', () => {
+  const src = readFileSync(new URL('../supabase/functions/gt-spec-envoi/partage/pdf-m365.ts', import.meta.url), 'utf8');
+  const corps = /export function siteGraph\(brut: string\): string \{([\s\S]*?)\n\}/.exec(src)[1];
+  const siteGraph = new Function('brut', corps);
+  for (const a of ['https://hympyr.sharepoint.com/sites/Outilsgrille-Conversions', 'https://hympyr.sharepoint.com/sites/Outilsgrille-Conversions/', 'hympyr.sharepoint.com:/sites/Outilsgrille-Conversions', 'https://hympyr.sharepoint.com/sites/Outilsgrille-Conversions/Shared%20Documents/Forms/AllItems.aspx'])
+    assert.equal(siteGraph(a), 'hympyr.sharepoint.com:/sites/Outilsgrille-Conversions');
+  assert.equal(siteGraph(''), '');
+});
 test('e-mail : balise inconnue et longueur refusées', () => {
   assert.deepEqual(SM.verifier({ objet: '', corps: '' }), []);
   assert.ok(SM.verifier({ objet: '{prix}', corps: '' }).length);
