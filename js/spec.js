@@ -356,15 +356,45 @@ function envoiAutoSpec(s) {
       <p class="hint wide" id="spAutoAide">${SP.sansAuto ? `${ic('alert')} Envoi automatique pas encore installé : exécuter le script SQL <b>53_specifiques_envoi_auto.sql</b>.` : esc(aide)}</p>
     </div>`;
 }
-/* texte de l'e-mail (config.mail) : vide = texte par défaut */
+/* e-mail au client (config.mail) : même fenêtre que les grilles personnalisées (objet, balises, texte, aperçu en direct).
+   Les champs montrent le texte réellement envoyé ; le texte par défaut est enregistré vide (il suit alors les évolutions du modèle). */
 function texteMailSpec(s) {
-  const m = (SP.config && SP.config.mail) || {}, ro = S.admin ? '' : 'readonly';
-  return `<h3 class="sp-h3">Texte de l'e-mail</h3>
-    <p class="hint sp-note">Le document qui fait foi est le fichier Excel du client, joint à l'e-mail : le texte ne recopie aucun prix. Champ vide = texte par défaut. Balises : ${SPM.BALISES.map(b => `<code title="${esc(b.aide)}">{${b.k}}</code>`).join(' ')} · **texte** en gras.</p>
-    <div class="fields sp-saisie sp-mail">
-      <label class="field wide"><span>Objet</span><input class="in" data-c="mail.objet" data-t="t" maxlength="${SPM.LIMITES.objet}" value="${esc(m.objet || '')}" placeholder="${esc(SPM.MODELE.objet)}" ${ro}></label>
-      <label class="field wide"><span>Message</span><textarea class="in" data-c="mail.corps" data-t="t" rows="8" maxlength="${SPM.LIMITES.corps}" placeholder="${esc(SPM.MODELE.corps)}" ${ro}>${esc(m.corps || '')}</textarea></label>
-    </div>`;
+  const m = SPM.modele(SP.config), ro = S.admin ? '' : 'readonly', off = S.admin ? '' : 'disabled';
+  return `<div class="sp-mailbox">
+    <div class="panel-h sp-mail-h"><div><h3 class="sp-h3">E-mail au client</h3><p class="hint">Les balises se remplacent à chaque envoi. Le document qui fait foi est le fichier du client en pièce jointe : l'e-mail ne recopie aucun prix. Ligne vide = nouveau paragraphe, **texte** = gras.</p></div>
+      ${S.admin ? `<div class="btn-row"><button type="button" class="btn ghost sm mag" data-sp="mail-defaut">${ic('undo')}Texte par défaut</button></div>` : ''}</div>
+    <div class="cl-mail">
+      <div class="cl-mail-ed">
+        <label class="field"><span>Objet</span><input class="in" data-c="mail.objet" data-t="t" maxlength="${SPM.LIMITES.objet}" value="${esc(m.objet)}" ${ro}></label>
+        <div class="cl-balises" aria-label="Insérer une balise">${SPM.BALISES.map(b => `<button type="button" class="chip cl-balise" data-sp="balise" data-balise="${b.k}" title="${esc(b.aide)}" ${off}>{${b.k}}</button>`).join('')}</div>
+        <label class="field"><span>Texte</span><textarea class="in cl-mail-corps" data-c="mail.corps" data-t="t" rows="14" maxlength="${SPM.LIMITES.corps}" ${ro}>${esc(m.corps)}</textarea></label>
+        <small class="hint" id="spMailPb" style="color:var(--err)"></small></div>
+      <div class="cl-mail-apercu"><span class="label" id="spMailLib">Aperçu</span><div class="cl-mail-objet" id="spMailObjet"></div><div class="cl-mail-html" id="spMailApercu"></div><small class="hint" id="spMailPj"></small></div>
+    </div></div>`;
+}
+/* aperçu : le même code que l'envoi (js/spec-mail.js), sur la dernière cotation enregistrée, sinon sur la saisie en cours */
+function majApercuMailSpec() {
+  const box = $('#spMailApercu'), s = specSel(); if (!box || !s) return;
+  const pbs = SPM.verifier(SP.config.mail || {});
+  $('#spMailPb').textContent = pbs[0] || '';
+  box.classList.toggle('pale', !!pbs.length);
+  if (pbs.length) return;
+  const c = SP.cot[0], cot = c ? { jour: c.jour, saisie: c.saisie } : { jour: (SP.saisie && SP.saisie.jour) || jourParis(), saisie: SP.saisie || {} };
+  $('#spMailLib').textContent = c ? `Aperçu · dernière cotation (${libCotation(s.modele, c)})` : 'Aperçu · cotation en cours';
+  const fm = SP._fmt || formatsSpec(s);
+  let m;
+  try { m = SPM.composer({ grille: { nom: SP._nom ?? s.nom, modele: s.modele, config: SP.config }, cotation: cot, formats: fm, cible: 'client' }); }
+  catch (err) { console.error(err); return; }
+  $('#spMailObjet').textContent = m.sujet;
+  box.innerHTML = m.html;
+  $('#spMailPj').textContent = 'Pièces jointes : ' + fm.map(k => NOMS_PIECES[k]).join(', ');
+}
+let champMailSpec = 'mail.corps';
+function insererBaliseSpec(k) {
+  const t = $(`[data-c="${champMailSpec}"]`); if (!t || t.readOnly) return;
+  const txt = `{${k}}`, a = t.selectionStart ?? t.value.length, b = t.selectionEnd ?? a;
+  t.focus(); t.setRangeText(txt, a, b, 'end');
+  t.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function paramsTarn() {
   const c = SP.config;
@@ -451,6 +481,8 @@ function brancherSpec() {
   }
   const v = $('#v-spec');
   v.oninput = surSaisie; v.onchange = surChangement; v.onclick = surClic;
+  v.onfocusin = e => { const k = e.target.dataset && e.target.dataset.c; if (k === 'mail.objet' || k === 'mail.corps') champMailSpec = k; };
+  majApercuMailSpec();
 }
 async function changerOnglet(k) {
   if (SP.onglet === 'parametres' && SP.dirty && k !== 'parametres') {
@@ -466,7 +498,7 @@ async function redessinerOnglet(anime) {
   box.innerHTML = ongletSpec(s);
   box.getAnimations().forEach(a => a.cancel());
   if (anime) box.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 8}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 150 : 360, easing: EASE });
-  majSorties();
+  majSorties(); majApercuMailSpec();
   const b = $('[data-sp="enregistrer-par"]'); if (b) b.disabled = !SP.dirty;
 }
 async function choisirSpec(id) {
@@ -493,6 +525,7 @@ function surSaisie(e) {
     const p = el.dataset.c;
     if (p === '__nom' || p === '__dest' || p === '__cop') SP['_' + p.slice(2)] = v; else ecrirePath(SP.config, p, v);
     SP.dirty = true; const b = $('[data-sp="enregistrer-par"]'); if (b) b.disabled = false;
+    if (p === '__nom' || p.startsWith('mail.')) majApercuMailSpec();
   }
 }
 const dateParite = () => specSel().modele === 'colas' ? SP.saisie.date_cotation : SP.saisie.jour;
@@ -540,10 +573,16 @@ async function surClic(e) {
     SP.config.envoi = e; SP.dirty = true;
     const z = $('.sp-auto'); if (z) z.outerHTML = envoiAutoSpec(s);
     const x = $('[data-sp="enregistrer-par"]'); if (x) x.disabled = false; return; }
+  if (a === 'balise') return insererBaliseSpec(b.dataset.balise);
+  if (a === 'mail-defaut') {
+    SP.config.mail = { objet: '', corps: '' };
+    $('[data-c="mail.objet"]').value = SPM.MODELE.objet; $('[data-c="mail.corps"]').value = SPM.MODELE.corps;
+    SP.dirty = true; const x = $('[data-sp="enregistrer-par"]'); if (x) x.disabled = false;
+    majApercuMailSpec(); return toast('Texte par défaut rétabli', 'undo'); }
   if (a === 'format') { const f = b.dataset.f, l = SP._fmt || formatsSpec(specSel()), on = l.includes(f);
     if (on && l.length === 1) return toast('Gardez au moins un fichier', 'alert');
     SP._fmt = FORMATS_SPEC.map(x => x.k).filter(k => k === f ? !on : l.includes(k)); b.setAttribute('aria-pressed', !on);
-    SP.dirty = true; const e = $('[data-sp="enregistrer-par"]'); if (e) e.disabled = false; return; }
+    SP.dirty = true; const e = $('[data-sp="enregistrer-par"]'); if (e) e.disabled = false; return majApercuMailSpec(); }
   if (a === 'logo') { const i = $('#spLogoFichier'); i.value = ''; i.onchange = () => changerLogo(i.files[0]); return i.click(); }
   if (a === 'logo-retirer') { if (!confirm('Retirer le logo du client ?')) return; return enregistrerLogo(b, null); }
   if (a === 'reprendre') { const c = SP.cot.find(x => x.id === id); if (!c) return; SP.saisie = clone(c.saisie); SP.onglet = 'cotation'; redessinerCorps(); return toast(`Valeurs reprises (${libCotation(specSel().modele, c)}) : vérifiez la date avant d'enregistrer`); }
@@ -726,6 +765,9 @@ async function enregistrerParametres(btn) {
   const dest = liste(SP._dest ?? s.destinataires.join(', '));
   const cop = liste(SP._cop ?? (s.copies || []).join(', '));
   if (!nom) return toast('Le nom est obligatoire', 'alert');
+  // texte identique au modèle = enregistré vide (il suivra les évolutions du texte par défaut)
+  if (SP.config.mail) { const mm = SP.config.mail, net = t => String(t || '').replace(/\r\n?/g, '\n').trim();
+    SP.config.mail = { objet: net(mm.objet) === SPM.MODELE.objet ? '' : mm.objet || '', corps: net(mm.corps) === SPM.MODELE.corps ? '' : mm.corps || '' }; }
   const pbMail = SPM.verifier(SP.config.mail || {});
   if (pbMail.length) return toast(pbMail[0], 'alert');
   const mauvais = dest.find(m => !CLI.estMail(m));
