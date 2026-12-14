@@ -979,3 +979,10 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .sp-arch .row-t b .chip{margin-left:6px;vertical-align:middle}
 .sp-mail textarea.in{min-height:170px;resize:vertical;font:inherit;line-height:1.5;padding-top:10px}
 .sp-mail{grid-template-columns:1fr}
+/* grilles spécifiques : fenêtre e-mail au client, comme les grilles personnalisées */
+.sp-mailbox{margin-top:28px}
+.sp-mail-h{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
+.sp-mail-h .sp-h3{margin:0 0 6px}
+.sp-mail-h .hint{max-width:760px}
+.cl-balise:disabled{cursor:default;opacity:.6;transform:none}
+#spMailPb:empty,#spMailPj:empty{display:none}
