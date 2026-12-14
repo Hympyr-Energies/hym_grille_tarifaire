@@ -348,7 +348,7 @@ function envoiAutoSpec(s) {
   const g = { modele: s.modele, config: SP.config }, m = SPE.mode(g), f = SPE.frequence(g), dis = S.admin && !SP.sansAuto ? '' : 'disabled';
   const choix = (k, l, v) => l.map(x => `<button type="button" class="cl-format" data-sp="${k}" data-v="${x.k}" aria-pressed="${x.k === v}" ${dis}>${ic('check')}${x.nom}</button>`).join('');
   const aide = m === 'auto'
-    ? `${SPE.FREQUENCES.find(x => x.k === f).aide} Départ chaque jour ouvré à partir de ${heureEnvoiFr()} (heure des Réglages), une seule fois par période, sans rien renvoyer si la cotation est déjà partie. Sans cotation enregistrée, rien ne part${f === 'journaliere' ? ` ; un rappel part aux destinataires du Test 30 minutes avant` : ''}. Si un prix varie de plus de 8 %, l'e-mail part seulement à l'équipe, avec « [À VÉRIFIER] ».`
+    ? `${SPE.FREQUENCES.find(x => x.k === f).aide} Départ chaque jour ouvré à partir de ${heureEnvoiFr()} (heure des Réglages), une seule fois par période, sans rien renvoyer si la cotation est déjà partie. Sans cotation enregistrée, rien ne part${f === 'journaliere' ? ` (rappel possible dans l'écran Rappels)` : ''}. Si un prix varie de plus de 8 %, l'e-mail part seulement à l'équipe, avec « [À VÉRIFIER] ».`
     : SPE.MODES[0].aide;
   return `<div class="fields sp-saisie sp-auto">
       <div class="field"><span>Envoi au client</span><div class="cl-formats" role="group" aria-label="Envoi au client">${choix('envoi-mode', SPE.MODES, m)}</div></div>

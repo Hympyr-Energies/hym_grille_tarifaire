@@ -237,16 +237,15 @@ async function planifie(): Promise<Record<string, unknown>> {
     method: "PATCH", body: JSON.stringify({ statut: "echec", message: "Interrompu avant la fin." }),
   });
   const rg = await reglages(), envoi = PLAN.minutes(rg.heure);
-  const resultats: Record<string, unknown>[] = [], rappels: { g: Grille; periode: string }[] = [];
+  const resultats: Record<string, unknown>[] = [];
   for (const g of grilles) {
-    try { resultats.push(await uneGrille(g, t, envoi, rappels)); }
+    try { resultats.push(await uneGrille(g, t, envoi)); }
     catch (x) { resultats.push({ grille: g.nom, statut: "erreur", message: String((x as Error).message ?? x).slice(0, 200) }); }
   }
-  if (rappels.length) resultats.push(await envoyerRappel(rg, t.jour, rappels));
   return { ok: true, jour: t.jour, heure: rg.heure, resultats };
 }
 
-async function uneGrille(g: Grille, t: { jour: string; min: number }, envoi: number, rappels: { g: Grille; periode: string }[]): Promise<Record<string, unknown>> {
+async function uneGrille(g: Grille, t: { jour: string; min: number }, envoi: number): Promise<Record<string, unknown>> {
   const freq = PLAN.frequence(g), courante = PLAN.periodeDuJour(freq, t.jour);
   // période visée : la période en cours ; en mensuelle, aussi le mois suivant (grille du mois coté à l'avance)
   const visees = freq === "mensuelle" ? [courante, PLAN.moisSuivant(courante)] : [courante];
@@ -256,13 +255,8 @@ async function uneGrille(g: Grille, t: { jour: string; min: number }, envoi: num
   const cot = cots.find((c) => visees.includes(PLAN.periodeDe(g, c)));
   const periode = cot ? PLAN.periodeDe(g, cot) as string : courante;
   const duJour = cots.filter((c) => PLAN.periodeDe(g, c) === periode);
-  if (!cot) {
-    if (freq === "journaliere" && t.min >= envoi - PLAN.RAPPEL_AVANT) {
-      const x = await rest(`/gt_spec_envois?spec_id=eq.${g.id}&periode=eq.${periode}&cible=eq.rappel&statut=eq.envoye&select=id`);
-      if (!(x.ok && (await x.json()).length)) rappels.push({ g, periode });
-    }
-    return { grille: g.nom, statut: "sans_cotation", periode };
-  }
+  // sans cotation : rien ne part ; le rappel « cotation du jour » est un rappel paramétrable (écran Rappels, gt-rappels, SQL 55)
+  if (!cot) return { grille: g.nom, statut: "sans_cotation", periode };
   if (t.min < envoi) return { grille: g.nom, statut: "attente", periode };
   // déjà partie (à la main ou automatiquement), garde-fou déjà déclenché, trop d'échecs ?
   const ids = duJour.map((c) => c.id).join(",");
@@ -298,30 +292,6 @@ async function uneGrille(g: Grille, t: { jour: string; min: number }, envoi: num
   return { grille: g.nom, statut: res.doublon ? "en_cours_ailleurs" : res.erreur ? "echec" : "envoye", periode, message: res.erreur };
 }
 
-/* rappel « cotation du jour à enregistrer » aux destinataires du Test (une fois par grille et par jour) */
-async function envoyerRappel(rg: { essai_a: string[]; heure: string }, jour: string, l: { g: Grille; periode: string }[]): Promise<Record<string, unknown>> {
-  const esc = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-  const h = rg.heure.replace(/^0/, "").replace(":00", " h").replace(":", " h ");
-  const d = jour.split("-").reverse().join("/");
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1D2226;font-size:14px;line-height:1.5">
-<p><b>Cotation du jour à enregistrer.</b> Ces grilles partent automatiquement aujourd'hui (${esc(d)}) à ${esc(h)}, mais aucune cotation n'est encore enregistrée :</p>
-<ul>${l.map((x) => `<li>${esc(x.g.nom)}</li>`).join("")}</ul>
-<p>Sans cotation enregistrée, rien ne part. Une cotation enregistrée après ${esc(h)} part dans le quart d'heure qui suit.</p>
-<p><a href="${ORIGINE}/hym_grille_tarifaire/#grilles/specifiques" style="color:#073D27;font-weight:bold">Saisir les cotations</a> (Grilles spécifiques).</p>
-<p style="color:#8A9096;font-size:11.5px">Message automatique de l'outil Grille tarifaire, envoyé aux destinataires du Test (Réglages).</p></div>`;
-  const lignes = [];
-  for (const x of l) {
-    const r = await rest("/gt_spec_envois", { method: "POST", headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ spec_id: x.g.id, cible: "rappel", statut: "en_cours", declencheur: "auto", periode: x.periode, destinataires: rg.essai_a, sujet: "Rappel cotation du jour", par_email: "envoi automatique" }) });
-    if (r.ok) lignes.push({ x, id: (await r.json())[0].id });
-  }
-  if (!lignes.length) return { rappel: "deja_fait" };
-  let erreur = "";
-  try { erreur = await envoyerMail(`Grille tarifaire · Cotation du jour à enregistrer avant ${h}`, html, rg.essai_a, [], []); }
-  catch (x) { erreur = String((x as Error).message ?? x).slice(0, 200); }
-  for (const y of lignes) await rest(`/gt_spec_envois?id=eq.${y.id}`, { method: "PATCH", body: JSON.stringify({ statut: erreur ? "echec" : "envoye", message: erreur || null, traite_le: new Date().toISOString() }) });
-  return { rappel: erreur ? "echec" : "envoye", grilles: lignes.map((y) => y.x.g.nom), message: erreur || undefined };
-}
 
 Deno.serve(async (req) => {
   const o = req.headers.get("origin") ?? "";

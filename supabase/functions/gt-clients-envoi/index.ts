@@ -3,7 +3,8 @@
 //   - Grille hebdomadaire (config.frequence 'hebdo', défaut) : dès que le ministère publie un nouveau barème DIREM.
 //   - Grille journalière ('journaliere', SQL 44) : les jours ouvrés, à l'heure des Réglages (10 h par défaut, heure de
 //     Paris), avec le prix de base saisi le matin même (gt_cli_jour). Sans saisie, rien ne part (décision de Quentin du
-//     08/12/2026) ; 30 minutes avant l'heure, un rappel part aux destinataires du Test. Une saisie tardive part au passage suivant.
+//     08/12/2026). Une saisie tardive part au passage suivant. Le rappel « prix du jour à saisir » est un rappel
+//     paramétrable de l'écran Rappels (fonction gt-rappels, SQL 55, 14/12/2026).
 //
 // Deux façons de l'appeler :
 //   A. Supabase Cron (script SQL 36), toutes les 15 minutes en journée, en-tête x-gt-cron (jeton du coffre, le même que
@@ -244,18 +245,9 @@ async function planifieJour(clients: Client[]): Promise<Record<string, unknown>>
   if (!C.estOuvre(t.jour)) return { statut: "jour_non_ouvre", jour: t.jour };
   const rg = await reglages(), envoi = C.minutes(rg.heure);
   const b = await prixDuJour(t.jour);
-  if (!b.ok) {
-    // pas de prix saisi : rappel unique, 30 minutes avant l'heure d'envoi (ou dès que possible si l'heure est passée)
-    if (t.min < envoi - 30) return { statut: "attente", jour: t.jour, heure: rg.heure };
-    const x = await rest(`/gt_cli_jour?jour=eq.${t.jour}&select=rappel_le`);
-    const deja = x.ok ? ((await x.json())[0] ?? {}).rappel_le : null;
-    if (deja) return { statut: "sans_saisie", jour: t.jour, rappel_le: deja };
-    const erreur = await envoyerRappel(rg, t.jour, clients);
-    if (!erreur) {
-      await rest("/gt_cli_jour?on_conflict=jour", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ jour: t.jour, rappel_le: new Date().toISOString() }) });
-    }
-    return { statut: erreur ? "rappel_echec" : "rappel_envoye", jour: t.jour, message: erreur || undefined };
-  }
+  // pas de prix saisi : rien ne part. Le rappel « prix du jour à saisir » est désormais un rappel paramétrable
+  // (écran Rappels, déclencheur « Prix du jour non saisi », fonction gt-rappels, SQL 55).
+  if (!b.ok) return { statut: "sans_saisie", jour: t.jour, heure: rg.heure };
   if (t.min < envoi) return { statut: "attente", jour: t.jour, heure: rg.heure };
   const horsNorme = C.horsNormeBases(b.bases, b.basesPrec);
   const resultats = [];
@@ -265,21 +257,6 @@ async function planifieJour(clients: Client[]): Promise<Record<string, unknown>>
     resultats.push(await unClient(cl, b, horsNorme));
   }
   return { ok: true, jour: t.jour, hors_norme: horsNorme, resultats };
-}
-
-/* rappel « prix du jour à saisir » aux destinataires du Test (adresses @hympyr.fr) */
-const echapper = (x: unknown) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-async function envoyerRappel(rg: { essai_a: string[]; heure: string }, jour: string, clients: Client[]): Promise<string> {
-  const voulues = new Set([...(C.BASES_JOUR as string[]), ...clients.flatMap((c) => C.basesDeGrille(c.config) as string[])]);
-  const bases = (C.BASES as { k: string; nom: string }[]).filter((x) => voulues.has(x.k)).map((x) => x.nom.replace("Barème ", ""));
-  const lien = `${ORIGINE}/hym_grille_tarifaire/#grilles/pro-specifiques`;
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1D2226;font-size:14px;line-height:1.5">
-<p><b>Prix du jour à saisir.</b> Les grilles journalières partent aujourd'hui (${echapper(C.jourFr(jour))}) à ${echapper(C.heureFr(rg.heure))}, mais aucun prix de base n'est encore saisi.</p>
-<p>Clients concernés : ${clients.map((c) => echapper(c.nom)).join(", ")}.<br>Prix à saisir (€ HT par m³) : ${echapper(bases.join(", "))}.</p>
-<p>Sans saisie, rien ne part. Une saisie après ${echapper(C.heureFr(rg.heure))} part dans le quart d'heure qui suit.</p>
-<p><a href="${lien}" style="color:#073D27;font-weight:bold">Saisir le prix du jour</a> (Grilles personnalisées).</p>
-<p style="color:#8A9096;font-size:11.5px">Message automatique de l'outil Grille tarifaire, envoyé aux destinataires du Test (Réglages).</p></div>`;
-  return await envoyerMail(`Grille tarifaire · Prix du jour à saisir avant ${C.heureFr(rg.heure)}`, html, rg.essai_a, [], []);
 }
 
 /* B. depuis l'outil (administrateur) */

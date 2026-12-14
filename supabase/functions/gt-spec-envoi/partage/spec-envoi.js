@@ -11,7 +11,8 @@
        (à la main ou automatiquement). Les prix sont saisis à la main : sans cotation enregistrée, rien ne part.
        Période : le jour (journalière), la semaine du lundi au dimanche (hebdo), le mois (mensuelle ; Tarn : mois coté ;
        la cotation du mois suivant, faite à l'avance, part aussi dès qu'elle est enregistrée).
-     - Journalière : 30 minutes avant l'heure, rappel aux destinataires du Test si la cotation du jour manque.
+     - Rappel « cotation du jour à enregistrer » : rappel paramétrable de l'écran Rappels (gt-rappels, SQL 55, 14/12/2026) ;
+       RAPPEL_AVANT n'est plus utilisé par l'envoi.
      - Garde-fou : si un prix repère varie de plus de 8 % par rapport à la dernière cotation de la période précédente,
        rien ne part chez le client ; l'équipe (copies) reçoit l'e-mail « [À VÉRIFIER] » et l'envoie depuis l'outil.
    ===================================================================== */
