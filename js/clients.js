@@ -89,7 +89,7 @@ function panneauPrixJour() {
     : t.hm >= h ? ['err', 'Pas saisi : rien n\'est parti'] : ['wait', `À saisir avant ${CLI.heureFr(h)}`];
   const val = k => x && typeof x.bases[k] === 'number' ? CLI.format(x.bases[k], 2).replace(/\s/g, '') : '';
   return `<div class="panel glass cl-jour"><div class="panel-h"><div><h2>Prix du jour · ${esc(CLI.jourFr(t.jour))} <span class="chip ${chip[0]}">${chip[1]}</span></h2>
-      <p>Prix de base en euros HT par m³, saisi chaque matin pour ${clientsJour().map(c => esc(c.nom)).join(', ')}. L'envoi automatique part à ${CLI.heureFr(h)} (heure réglable dans Réglages) ; sans saisie, rien ne part et un rappel part 30 minutes avant aux destinataires du Test.</p></div></div>
+      <p>Prix de base en euros HT par m³, saisi chaque matin pour ${clientsJour().map(c => esc(c.nom)).join(', ')}. L'envoi automatique part à ${CLI.heureFr(h)} (heure réglable dans Réglages) ; sans saisie, rien ne part (rappel possible dans l'écran Rappels).</p></div></div>
     <div class="cl-jour-f">${requises.map(k => `<label class="field"><span>${nomPrix(k)}</span>
         <div class="money"><input class="in r" data-jour="${k}" inputmode="decimal" value="${esc(val(k))}" placeholder="1 333,58" aria-label="${nomPrix(k)} du jour, en euros HT par m³"><em>€ HT / m³</em></div>
         <small class="hint">${prec && typeof prec.bases[k] === 'number' ? `Précédent : ${CLI.format(prec.bases[k])} € le ${CLI.dateFr(prec.jour)}` : 'Aucune saisie précédente'}</small></label>`).join('')}

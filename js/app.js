@@ -53,7 +53,7 @@ const S = {
 };
 /* Vues de la page (une <section data-view> chacune). La navigation (rail, barre mobile, sous-onglets, adresses,
    recherche) est dans js/nav.js : elle choisit une adresse (#grilles/produits…) qui affiche l'une de ces vues. */
-const VUES = ['grille', 'tp', 'spec', 'donnees', 'archives', 'historique'];
+const VUES = ['grille', 'tp', 'spec', 'donnees', 'archives', 'historique', 'rappels'];
 const courante = () => S.grilles[0] || null;
 const precedente = () => S.grilles[1] || null;
 /* Ordre des grilles : 1 = en vigueur, 2 = précédente (base des variations), puis le reste.
@@ -150,6 +150,7 @@ function renderTab(tab) {
   else if (tab === 'archives') renderArchives();
   else if (tab === 'calcul') renderCalcul();
   else if (tab === 'historique') renderHistorique();
+  else if (tab === 'rappels') renderRappels();
 }
 
 /* =====================================================================
@@ -1022,12 +1023,12 @@ function decrireJournal(e) {
       return d.statut === 'envoye'
         ? { t: d.motif === 'modification' ? 'Rectificatif envoyé par e-mail' : 'Grille envoyée par e-mail', i: 'mail', c: '', p: (d.nb ? `Grille n° ${d.grille_id} · de ${d.de} à ${d.nb} personnes : ${(d.destinataires || []).join(', ')}` : `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`) + (d.commentaire ? ` · Commentaire : « ${d.commentaire.length > 220 ? d.commentaire.slice(0, 220) + '…' : d.commentaire} »` : ''), l: [] }
         : { t: 'Échec de l\'envoi de l\'e-mail', i: 'alert', c: 'err', p: d.erreur || '', l: [] };
-    default: return (typeof decrireJournalTP === 'function' && decrireJournalTP(e)) || { t: e.action, i: 'clock', c: '', p: '', l: [] };
+    default: return (e.action.startsWith('rappel_') && typeof decrireJournalRappel === 'function' && decrireJournalRappel(e)) || (typeof decrireJournalTP === 'function' && decrireJournalTP(e)) || { t: e.action, i: 'clock', c: '', p: '', l: [] };
   }
 }
 function listeHistorique(anim) {
   const box = $('#histList');
-  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_') || e.action.startsWith('cli_') || e.action.startsWith('spec_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' }[S.histFiltre];
+  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_') || e.action.startsWith('cli_') || e.action.startsWith('spec_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' || e.action.startsWith('rappel_') }[S.histFiltre];
   const l = S.journal.filter(fl);
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
   box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);

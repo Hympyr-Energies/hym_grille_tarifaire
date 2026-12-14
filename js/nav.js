@@ -31,12 +31,14 @@ const ROUTES = {
   'archives/produits': { vue: 'archives', groupe: 'archives', nom: 'Grille interne', long: 'Archives · Grille interne', mots: 'produits anciennes grilles date historique prix' },
   'archives/pro-generale': { vue: 'tp', tp: 'semaines', groupe: 'archives', nom: 'Grille TP', long: 'Archives · Grille TP', mots: 'pro generale tp semaines chantiers anciennes' },
   'archives/pro-specifiques': { vue: 'tp', tp: 'archives-cli', groupe: 'archives', nom: 'Grilles personnalisées', long: 'Archives · Grilles personnalisées', mots: 'pro specifiques personnalisees clients envois anciennes semaines smdea malet nge hebdo journaliere' },
+  'rappels': { vue: 'rappels', groupe: 'rappels', nom: 'Rappels', long: 'Rappels par e-mail', mots: 'rappel rappels notification alerte relance oubli email mail heure recurrence declencheur', admin: true },
   'historique': { vue: 'historique', groupe: 'historique', nom: 'Historique', long: 'Historique des actions', mots: 'journal qui quoi quand modifications acces', admin: true }
 };
 const GROUPES = [
   { k: 'grilles', nom: 'Grilles tarifaires', ic: 'table', route: 'grilles/produits' },
   { k: 'tdb', nom: 'Tableau de bord', ic: 'chart', route: 'tableau-de-bord' },
   { k: 'archives', nom: 'Archives', ic: 'archive', route: 'archives/produits' },
+  { k: 'rappels', nom: 'Rappels', ic: 'bell', route: 'rappels', admin: true },
   { k: 'historique', nom: 'Historique', ic: 'clock', route: 'historique', admin: true }
 ];
 const ROUTE_TP = { chantiers: 'grilles/pro-generale', clients: 'grilles/pro-specifiques', semaines: 'archives/pro-generale', 'archives-cli': 'archives/pro-specifiques' };
@@ -232,6 +234,7 @@ function indexRecherche() {
   act('Enregistrer une nouvelle semaine PRO', 'Barème DIREM de la semaine', 'plus', 'nouvelle semaine direm bareme', () => apres('grilles/pro-generale', () => { const b = $('#v-tp [data-tp="nouvelle"]'); if (b) b.click(); }), true);
   act('Créer une grille personnalisée', 'Grilles personnalisées', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
   act('Réglages des grilles personnalisées', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
+  act('Créer un rappel par e-mail', 'Rappels', 'bell', 'nouveau rappel notification alerte relance', () => apres('rappels', () => ouvrirRappel(null)), true);
   act('Saisir le prix du jour', 'Grilles journalières', 'plus', 'prix du jour journaliere saisie matin base', () => apres('grilles/pro-specifiques', () => { const i = $('#clJour [data-jour]'); if (i) i.focus(); else toast('Aucun client en journalière : passez-en un en Journalière dans sa fiche › Modifier', 'alert'); }), true);
   act(root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre', 'Affichage', 'moon', 'theme sombre clair nuit jour', () => basculerTheme());
   act('Envoyer un ticket', 'Support', 'ticket', 'aide probleme erreur suggestion', () => ouvrir($('#ticketOverlay')));
