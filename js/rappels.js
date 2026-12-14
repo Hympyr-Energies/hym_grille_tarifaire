@@ -207,7 +207,11 @@ async function essaiRappel(btn) {
       body: JSON.stringify({ action: 'essai', rappel: e })
     });
     res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Rappels pas encore installés (fonction gt-rappels absente).' : `Erreur ${r.status}.` }));
-  } catch (x) { /* message par défaut */ }
+  } catch (x) {
+    // fonction absente : Supabase répond 404 sans en-tête CORS, le navigateur ne voit qu'une erreur réseau
+    res = { ok: false, message: navigator.onLine === false ? 'Pas de connexion internet : réessayez une fois reconnecté.'
+      : 'La fonction d\'envoi des rappels (gt-rappels) ne répond pas : elle n\'est sans doute pas encore déployée dans Supabase.' };
+  }
   btn.disabled = false; btn.innerHTML = html;
   if (!res.ok) { toast(res.message || 'L\'essai n\'est pas parti', 'alert'); return; }
   toast(e.declencheur === 'toujours' ? `Essai envoyé à ${res.a}` : res.condition ? `Essai envoyé à ${res.a} : condition remplie (${res.details.length})` : `Essai envoyé à ${res.a} : rien à signaler maintenant`, 'send');
