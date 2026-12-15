@@ -73,3 +73,12 @@ test('texte à copier : prix seulement, aucun indice interne', () => {
   assert.doesNotMatch(t, /PRFOD|PRGNR|FOD\d|GNR\d/);
   assert.match(C.texteSimulation(C.simuler(G, 'gasoil', 1000)), /Gasoil : prix sur demande/);
 });
+
+test('palier suivant : seuil, litres manquants et gain au litre', () => {
+  // grille par défaut, fioul : 0,5-0,999 = 1 200 ; 1-1,999 = 1 150 ; 2-3 = 1 130 ; au-delà décideur
+  assert.deepEqual(C.palierSuivant(G, 'fioul', 800), { litres: 1000, manque: 200, ttc_l: 1.15, gain_l: 0.05, libelle: '1 à 2 m³' });
+  assert.equal(C.palierSuivant(G, 'fioul', 1500).litres, 2000);
+  assert.equal(C.palierSuivant(G, 'fioul', 2500), null);      // au-delà : demande à décideur, pas d'incitation
+  assert.equal(C.palierSuivant(G, 'gasoil', 800), null);
+  assert.deepEqual(C.palierSuivant(G, 'fioul', 300), { litres: 500, manque: 200, ttc_l: 1.2, gain_l: null, libelle: '0,5 à 1 m³' });
+});

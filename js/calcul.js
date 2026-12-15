@@ -135,6 +135,24 @@
     const p = palier >= 0 ? paliers[palier] : null;
     return { litres, m3, palier, libelle: urgence && p ? DEPANNAGE.nom : (p ? libCourt(p) : null), urgence: !!urgence, motif, variantes };
   }
+  /* Palier suivant moins cher pour l'ordinaire du produit (incitation à commander un peu plus).
+     Renvoie { litres, manque, ttc_l, gain_l, libelle } : à partir de « litres », le prix au litre TTC baisse de « gain_l ».
+     null si aucun palier plus loin n'a un prix plus bas (au-delà : demande à décideur), ou en urgence. */
+  function palierSuivant(grille, produit, litres) {
+    const sp = SIMU_PRODUITS.find(x => x.k === produit); if (!sp) return null;
+    const paliers = paliersDe(grille), lignes = (grille && grille.lignes) || [];
+    const prix = i => { const l = lignes.find(x => x.produit === sp.ordinaire && x.palier === i); return l && l.mode !== 'decideur' && l.ttc !== null && l.ttc !== undefined ? l.ttc : null; };
+    const m3 = arrondi3b(litres / 1000), ici = palierDuVolume(paliers, m3);
+    const actuel = ici >= 0 ? prix(ici) : null;
+    for (let i = (ici >= 0 ? ici + 1 : 0); i < paliers.length; i++) {
+      if (paliers[i].min <= m3) continue;
+      const p = prix(i); if (p === null) return null;
+      if (actuel !== null && p >= actuel) continue;
+      const seuil = Math.round(paliers[i].min * 1000);
+      return { litres: seuil, manque: seuil - litres, ttc_l: arrondi4(p / 1000), gain_l: actuel === null ? null : arrondi4((actuel - p) / 1000), libelle: libCourt(paliers[i]) };
+    }
+    return null;
+  }
   /* Texte prêt à coller (e-mail, SMS, note CRM). Aucun indice interne (PRFOD, PRGNR…) : seulement des prix. */
   function texteSimulation(sim, { fin } = {}) {
     const l = n => format(n, 4), lignes = [];
@@ -355,7 +373,7 @@
   const dateFichier = d => { const x = new Date(d); const p = n => String(n).padStart(2, '0'); return `${p(x.getDate())}${p(x.getMonth() + 1)}${x.getFullYear()}`; };
   const nomFichierPdf = enregistreLe => `grille_tarifaire_${dateFichier(enregistreLe)}.pdf`;
 
-  return { SIMU_PRODUITS, VOLUME_MAX_L, lireVolume, palierDuVolume, simuler, texteSimulation,
+  return { SIMU_PRODUITS, VOLUME_MAX_L, lireVolume, palierDuVolume, simuler, palierSuivant, texteSimulation,
     PALIERS_DEFAUT, MAX_PALIERS, DEPANNAGE, palierDepannage, depannage, libPalier, libCourt, libGroupe, paliersDe, verifierPaliers, ajouterPalier, supprimerPalier, blocageSuppression, trierPaliers, lireQuantite, nouvelId,
     PRODUITS, SEGMENTS, PALIERS, DEPOTS, AUTRES, FAMILLES, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
     arrondi, lireMontant, verifierFormules, calculer, decrire, format, dateFr, dateFichier, nomFichierPdf };
