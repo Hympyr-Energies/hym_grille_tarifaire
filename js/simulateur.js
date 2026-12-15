@@ -50,6 +50,7 @@ function ouvrirSimulateur() {
   SIM.max = max; SIM.etape = 1;
   $('#simGrille').textContent = `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)}`;
   $('#simReglages').hidden = !S.admin;
+  if (typeof DEV !== 'undefined' && !DEV.charge) chargerReglagesDevis().then(() => { if (!simOv.hidden) dessiner(); });
   const urgPossible = C.palierDepannage(paliers) >= 0;
   if (!urgPossible) SIM.urgence = false;
   const marques = [...new Set(paliers.map(p => Math.round(p.min * 1000)).filter(l => l > 0 && l < max))];
@@ -152,7 +153,7 @@ function dessiner() {
   box.innerHTML = `${motif}<div class="sim-vars">${s.variantes.map(carteVariante).join('')}</div>${astuce}
     <div class="sim-actions" id="simActions">
       <button type="button" class="btn ghost mag" id="simCopier" ${prix ? '' : 'disabled'}>${ic('copy')}Copier le tarif</button>
-      <button type="button" class="btn mag" id="simDevis" ${prix ? '' : 'disabled'}>${ic('doc')}Générer un devis</button>
+      ${devisActif() ? `<button type="button" class="btn mag" id="simDevis" ${prix ? '' : 'disabled'}>${ic('doc')}Générer un devis</button>` : ''}
     </div>`;
 }
 
@@ -168,6 +169,9 @@ function carteVariante(v) {
     </dl>
   </article>`;
 }
+
+/* Bouton « Générer un devis » : masqué quand un administrateur a coupé les devis (paramètres du simulateur) */
+const devisActif = () => typeof DEV === 'undefined' || DEV.reglages.devis_actif;
 
 /* ---------- copie du tarif ---------- */
 async function copierSimulation() {

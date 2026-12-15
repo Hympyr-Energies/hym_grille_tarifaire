@@ -100,7 +100,7 @@ Le devis prend un numéro en base (`gt_devis_creer` : DV2026-00001…, contrôle
 - « Télécharger le PDF » : A4 portrait à la charte (js/devis-pdf.js), avec toutes les informations du gabarit papier (identité légale, RIB, conditions générales, mentions du fioul détaxé), plus numéro, validité (fin de la grille), échéancier et zone « Bon pour accord » ;
 - « Envoyer au client » : le PDF part en pièce jointe depuis contact@hympyr.fr par la fonction Edge `gt-simu-envoi` (verify_jwt false). Elle vérifie que le devis existe et appartient à la personne, recalcule le prix depuis la grille en base (js/calcul.js et js/devis.js importés par jsDelivr au commit indiqué) et refuse si le prix ne correspond plus ; collaborateur en Cci et en « répondre à » ; 20 envois par heure et par personne ; journal `simu_envoi`, date d'envoi dans `gt_devis`.
 
-Paramètres (administrateurs, bouton réglages en haut du simulateur) : modes de paiement, types associés (nombre d'échéances, majoration en %), plafond TTC, mentions de l'entreprise, conditions générales et mentions particulières (`gt_simu_reglages_enregistrer`, journal `simu_reglages_modifies`). Sans réglage enregistré, les valeurs du gabarit (js/devis.js) s'appliquent.
+Paramètres (administrateurs, bouton réglages en haut du simulateur) : interrupteur « Génération de devis » (désactivé = bouton masqué et `gt_devis_creer` refuse, SQL 59), modes de paiement, types associés (nombre d'échéances, majoration en %), plafond TTC, mentions de l'entreprise, conditions générales et mentions particulières (`gt_simu_reglages_enregistrer`, journal `simu_reglages_modifies`). Sans réglage enregistré, les valeurs du gabarit (js/devis.js) s'appliquent.
 
 Prix et montants jamais animés (charte) : seuls les décors bougent.
 

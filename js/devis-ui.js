@@ -31,6 +31,7 @@ async function ouvrirDevis() {
   const g = courante(), s = SIM.dernier;
   if (!g || !s || !s.variantes.some(v => v.mode === 'prix')) return;
   if (!DEV.charge) await chargerReglagesDevis();
+  if (!DEV.reglages.devis_actif) { toast('Génération de devis désactivée par un administrateur', 'alert'); return; }
   const prix = s.variantes.map((v, i) => ({ v, i })).filter(x => x.v.mode === 'prix');
   if (!prix.some(x => x.i === DEV.variante)) DEV.variante = prix[0].i;
   const R = DEV.reglages;
@@ -196,8 +197,11 @@ async function ouvrirReglagesSimu() {
   dessinerReglages();
   ouvrir(regOv);
 }
+const etatDevis = on => on ? 'Activée : le bouton « Générer un devis » apparaît dans le simulateur.' : 'Désactivée : le simulateur donne les prix, sans devis.';
 function dessinerReglages() {
   $('#regCorps').innerHTML = `${DEV.absent ? `<p class="sim-motif">${ic('alert')}<span>Le SQL 58 n'est pas encore passé : paramètres en lecture seule (valeurs du gabarit).</span></p>` : ''}
+    <label class="sim-urg reg-actif tile"><input type="checkbox" id="regDevisActif" role="switch" ${REG.devis_actif ? 'checked' : ''}><span class="sw" aria-hidden="true"><i>${ic('doc')}</i></span>
+      <span class="t"><b>Génération de devis</b><small id="regDevisEtat">${etatDevis(REG.devis_actif)}</small></span></label>
     <h3 class="reg-t">Modes et types de paiement</h3>
     <p class="reg-aide">La majoration s'ajoute au total TTC du devis. Plafond : montant TTC au-delà duquel le mode est refusé (espèces : 1 000 €).</p>
     <div class="reg-modes">${REG.paiements.map((m, i) => `
@@ -236,6 +240,7 @@ function lireReglages() {
       t.nom = $('[data-reg="t_nom"]', te).value; t.echeances = $('[data-reg="t_echeances"]', te).value; t.majoration = $('[data-reg="t_majoration"]', te).value;
     });
   });
+  REG.devis_actif = $('#regDevisActif').checked;
   $$('[data-reg-ent]', regOv).forEach(i => { REG.entreprise[i.dataset.regEnt] = i.value; });
   $$('[data-reg-txt]', regOv).forEach(i => { REG[i.dataset.regTxt] = i.value; });
 }
@@ -247,11 +252,13 @@ async function enregistrerReglagesSimu() {
     const { error } = await sb.rpc('gt_simu_reglages_enregistrer', { p: propre });
     if (error) { toast(error.message, 'alert'); return; }
     DEV.reglages = propre; DEV.dernier = null; DEV.cle = '';
-    toast('Paramètres du simulateur enregistrés');
+    toast(`Paramètres enregistrés · devis ${propre.devis_actif ? 'activés' : 'désactivés'}`);
     fermer(regOv);
+    if (!simOv.hidden) dessiner();
     if (typeof chargerJournal === 'function') chargerJournal();
   });
 }
+regOv.addEventListener('change', e => { if (e.target.id === 'regDevisActif') $('#regDevisEtat').textContent = etatDevis(e.target.checked); });
 regOv.addEventListener('click', e => {
   const mEl = e.target.closest('[data-reg-mode]'), mi = mEl ? +mEl.dataset.regMode : -1;
   if (e.target.closest('[data-reg-ajout-mode]')) { lireReglages(); REG.paiements.push({ nom: 'Nouveau mode', plafond_ttc: null, types: [{ nom: 'Comptant', echeances: 1, majoration: 0 }] }); dessinerReglages(); return; }
