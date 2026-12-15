@@ -25,6 +25,7 @@ const I = {
   chart: '<path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/>',
   archive: '<rect x="3.5" y="4" width="17" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>',
   sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  bolt: '<path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   down: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/>',
@@ -159,6 +160,15 @@ function renderTab(tab) {
 function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true, paliers = C.PALIERS_DEFAUT } = {}) {
   const libP = i => C.libPalier(paliers[i]);
   const prev = avant ? Object.fromEntries(avant.map(l => [l.id, l])) : null;
+  const dep = C.depannage(lignes, paliers);   // forfait dépannage journée (null si la grille n'a pas de palier 100-499 L)
+  const ligneDep = k => {
+    const d = dep && dep.find(x => x.produit === k);
+    if (!d) return '';
+    const lib = `<td class="pal"><span class="dep-t">${ic('bolt')}Forfait dépannage journée</span><small>Livraison le jour même · tout volume</small></td>`;
+    return d.mode === 'decideur'
+      ? `<tr class="dep">${lib}<td class="dec r" colspan="2">Demande à décideur</td></tr>`
+      : `<tr class="dep" title="Même tarif que les commandes de 100 à 499 litres, quel que soit le volume">${lib}<td class="r">${eur(d.ht)}</td><td class="r ttc">${eur(d.ttc)}</td></tr>`;
+  };
   return `<div class="produits">${C.PRODUITS.map(p => {
     const ls = lignes.filter(l => l.produit === p.k).sort((a, b) => a.palier - b.palier);
     const seg = C.SEGMENTS.find(s => s.k === p.segment);
@@ -172,7 +182,7 @@ function tableauProduits(lignes, { avant = null, segment = 'tous', idSt = true, 
         let d = '';
         if (prev && prev[l.id] && prev[l.id].ttc !== null && l.ttc !== null) d = deltaHTML(C.arrondi(l.ttc - prev[l.id].ttc));
         return `<tr class="${l.mode === 'ref' ? 'ref' : ''}"><td class="pal">${esc(libP(l.palier))}</td><td class="r">${eur(l.ht)}</td><td class="r ttc">${eur(l.ttc)}${d}</td></tr>`;
-      }).join('')}</tbody></table></article>`;
+      }).join('')}${ligneDep(p.k)}</tbody></table></article>`;
   }).join('')}
   <article class="prod glass autres ${segment !== 'tous' && segment !== 'pro_tp' ? 'out' : ''}" data-seg="pro_tp" ${idSt ? 'data-st' : ''}>
     ${C.AUTRES.map(a => `<div class="prod-h"><span class="pastille" style="background:${a.couleur}"></span><div class="t"><b>${esc(a.nom)}</b><span>Code ${esc(a.code)}</span></div><span class="chip wait">Demande à décideur</span></div>`).join('')}
