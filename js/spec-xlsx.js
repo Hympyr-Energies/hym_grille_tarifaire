@@ -331,7 +331,31 @@
   function supprimerLigne(xml, r) { return xml.replace(new RegExp(`<row r="${r}"[^>]*?(?:/>|>[\\s\\S]*?</row>)`), ''); }
 
   // classeur modifié : recalcul complet à l'ouverture, chaîne de calcul d'Excel retirée (elle serait périmée)
+  // Dates : le format intégré 14 (et 22) d'Excel suit la langue de la machine qui ouvre ou convertit le fichier
+  // (mois avant le jour sur un poste ou un serveur en anglais, dont la conversion PDF Microsoft 365).
+  // On le remplace par un format explicite jour/mois/année, identique partout (demande de Quentin, 15/12/2026).
+  const DATES_FR = { 14: 'dd/mm/yyyy', 22: 'dd/mm/yyyy hh:mm' };
+  function datesFr(st) {
+    if (!/numFmtId="(14|22)"/.test(st)) return st;
+    const ids = [...st.matchAll(/<numFmt\b[^>]*numFmtId="(\d+)"/g)].map(m => +m[1]);
+    let suivant = Math.max(163, ...ids) + 1;
+    const neuf = {}, ajout = [];
+    for (const k of Object.keys(DATES_FR)) {
+      if (!new RegExp(`numFmtId="${k}"`).test(st)) continue;
+      neuf[k] = suivant++;
+      ajout.push(`<numFmt numFmtId="${neuf[k]}" formatCode="${DATES_FR[k]}"/>`);
+    }
+    // seulement dans les styles de cellule (xf), pas dans d'autres balises
+    st = st.replace(/<xf\b[^>]*>/g, x => x.replace(/numFmtId="(14|22)"/, (m, k) => `numFmtId="${neuf[k]}" applyNumberFormat="1"`).replace(/(applyNumberFormat="1")([^>]*?)\s+applyNumberFormat="[01]"/, '$1$2'));
+    if (/<numFmts\b[^>]*\/>/.test(st)) st = st.replace(/<numFmts\b[^>]*\/>/, `<numFmts count="${ajout.length}">${ajout.join('')}</numFmts>`);
+    else if (/<numFmts\b/.test(st)) st = st.replace(/<numFmts\b([^>]*)>([\s\S]*?)<\/numFmts>/, (m, a, c) => {
+      const tout = c + ajout.join('');
+      return `<numFmts count="${(tout.match(/<numFmt\b/g) || []).length}">${tout}</numFmts>`; });
+    else st = st.replace(/(<styleSheet\b[^>]*>)/, `$1<numFmts count="${ajout.length}">${ajout.join('')}</numFmts>`);
+    return st;
+  }
   function finaliser(out) {
+    if (out['xl/styles.xml']) out['xl/styles.xml'] = datesFr(txt(out['xl/styles.xml']));
     let wb = txt(out['xl/workbook.xml']);
     wb = /<calcPr\b/.test(wb) ? wb.replace(/<calcPr\b([^>]*?)\/?>/, (m, a) => `<calcPr${a.replace(/\s*fullCalcOnLoad="[^"]*"/, '')} fullCalcOnLoad="1"/>`)
       : wb.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
@@ -475,5 +499,5 @@
     return `${base}_${j.split('-').reverse().join('')}.xlsx`;
   };
 
-  return { lire, detecter, importer, exporter, nomFichier, versSerie, depuisSerie, ecrire, colNum, colLet };
+  return { lire, detecter, importer, exporter, nomFichier, versSerie, depuisSerie, ecrire, colNum, colLet, datesFr };
 });

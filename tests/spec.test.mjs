@@ -275,3 +275,13 @@ test('e-mail : garde-fou « [À VÉRIFIER] » vers l\'équipe', () => {
   assert.match(m.sujet, /^\[À VÉRIFIER\] /);
   assert.match(m.html, /\+9,2 %/);
 });
+test('Dates : format 14 (langue de la machine) remplacé par jj/mm/aaaa explicite', () => {
+  const st = '<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts><cellXfs count="3"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/><xf numFmtId="14" xfId="0"/></cellXfs></styleSheet>';
+  const n = X.datesFr(st);
+  assert.ok(!/numFmtId="14"/.test(n));
+  assert.match(n, /<numFmts count="2">.*<numFmt numFmtId="165" formatCode="dd\/mm\/yyyy"\/><\/numFmts>/);
+  assert.equal((n.match(/numFmtId="165" applyNumberFormat="1"/g) || []).length, 2);
+  assert.ok([...n.matchAll(/<xf\b[^>]*>/g)].every(m => (m[0].match(/applyNumberFormat/g) || []).length <= 1));
+  assert.match(X.datesFr('<styleSheet><cellXfs><xf numFmtId="14"/></cellXfs></styleSheet>'), /^<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\/mm\/yyyy"\/><\/numFmts>/);
+  assert.equal(X.datesFr(st.replace(/numFmtId="14"/g, 'numFmtId="0"')), st.replace(/numFmtId="14"/g, 'numFmtId="0"'));
+});
