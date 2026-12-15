@@ -1,4 +1,4 @@
-// Fonction Edge « gt-simu-envoi » : envoie au client, depuis appro@hympyr.fr (Microsoft 365), le devis du simulateur
+// Fonction Edge « gt-simu-envoi » : envoie au client, depuis contact@hympyr.fr (Microsoft 365), le devis du simulateur
 // de prix de la grille tarifaire. Demande de Quentin du 15/12/2026.
 //
 // Requête de la page : { grille_id, produit, litres, urgence, email }.
@@ -8,7 +8,8 @@
 // - Un seul destinataire externe. Le commercial (adresse @hympyr.fr) est en copie cachée et reçoit les réponses (replyTo).
 // - Garde-fou : 20 devis par heure et par personne (compté dans gt_journal).
 // - Journal : gt_journal, action simu_envoi (SQL 57). Si le SQL 57 n'est pas encore passé, l'envoi part quand même.
-// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; facultatif GT_EXPEDITEUR (appro@hympyr.fr).
+// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; facultatif GT_SIMU_EXPEDITEUR (contact@hympyr.fr).
+// contact@ doit être dans le périmètre RBAC Exchange de l'application (voir README, « Envoi du simulateur »).
 
 import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/calcul.js";
 import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/simu-mail.js";
@@ -26,7 +27,7 @@ const ENV = {
   msTenant: Deno.env.get("MS_TENANT_ID") ?? "",
   msClient: Deno.env.get("MS_CLIENT_ID") ?? "",
   msSecret: Deno.env.get("MS_CLIENT_SECRET") ?? "",
-  expediteur: (Deno.env.get("GT_EXPEDITEUR") ?? "appro@hympyr.fr").toLowerCase(),
+  expediteur: (Deno.env.get("GT_SIMU_EXPEDITEUR") ?? "contact@hympyr.fr").toLowerCase(),
 };
 const INTERNE = /^[^@\s,;]+@hympyr\.fr$/i;
 const MAIL_OK = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[a-z]{2,}$/i;
@@ -64,6 +65,7 @@ async function envoyerMail(sujet: string, html: string, a: string, cci: string[]
     }),
   });
   if (r.status === 202) return "";
+  if (r.status === 403 || r.status === 404) return `Microsoft 365 n'autorise pas encore l'envoi depuis ${ENV.expediteur} : un administrateur M365 doit ajouter cette boîte au périmètre de l'application (voir README).`;
   return `Microsoft 365 a refusé l'envoi (${r.status}) : ${(await r.text()).slice(0, 300)}`;
 }
 

@@ -88,7 +88,7 @@ Fenêtre à 80vw, sans défilement : un hub en 3 écrans qui s'enchaînent seuls
 - Produit : fioul domestique, GNR TP, GNR agricole, gasoil routier (goutte bicolore dans un cercle blanc). Un clic passe au volume.
 - Volume : litres (ou « 1,5 m3 »), réglette des paliers (vert = prix en grille, hachuré = décideur), cuve, volumes courants (un clic affiche le prix), interrupteur Urgence (forfait dépannage). Entrée ou « Voir le prix ».
 - Prix : ordinaire et additivé, totaux TTC et HT en vedette, puis prix au litre (4 décimales) et au m³. HT du total = TTC du total ÷ (1 + TVA). Astuce « + X L -> prix au litre du palier suivant ».
-- « Copier le tarif » (texte sans indice interne) et « Envoyer par mail » : e-mail du client, devis HTML envoyé depuis appro@ par la fonction Edge `gt-simu-envoi` (verify_jwt false). La fonction relit la grille en base et refait le calcul (code de js/calcul.js et js/simu-mail.js importé par jsDelivr au commit indiqué) ; le collaborateur est en Cci et reçoit les réponses ; 20 devis par heure et par personne ; journal gt_journal `simu_envoi` (SQL 57).
+- « Copier le tarif » (texte sans indice interne) et « Envoyer par mail » : e-mail du client, devis HTML envoyé depuis contact@hympyr.fr (demande de Quentin du 15/12) par la fonction Edge `gt-simu-envoi` (verify_jwt false). La fonction relit la grille en base et refait le calcul (code de js/calcul.js et js/simu-mail.js importé par jsDelivr au commit indiqué) ; le collaborateur est en Cci et reçoit les réponses ; 20 devis par heure et par personne ; journal gt_journal `simu_envoi` (SQL 57).
 
 Prix et montants jamais animés (charte) : seuls les décors bougent.
 
@@ -151,6 +151,11 @@ Demandé par la direction le 04/12/2026, envoi par Microsoft 365 choisi par Quen
    New-ManagementRoleAssignment -App <ID application> -Role "Application Mail.Send" -CustomResourceScope "Grille tarifaire - boite appro"
    Test-ServicePrincipalAuthorization -Identity <ID application> -Resource appro@hympyr.fr   # doit répondre InScope = True
    Test-ServicePrincipalAuthorization -Identity <ID application> -Resource quentin.d@hympyr.fr # doit répondre InScope = False
+   ```
+   Envoi du simulateur (15/12/2026) : la fonction `gt-simu-envoi` écrit depuis contact@hympyr.fr. Élargir le périmètre à cette boîte :
+   ```powershell
+   Set-ManagementScope -Identity "Grille tarifaire - boite appro" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'appro@hympyr.fr' -or PrimarySmtpAddress -eq 'contact@hympyr.fr'"
+   Test-ServicePrincipalAuthorization -Identity <ID application> -Resource contact@hympyr.fr  # doit répondre InScope = True
    ```
    Documentation Microsoft : https://learn.microsoft.com/exchange/permissions-exo/application-rbac (la prise en compte peut prendre jusqu'à 2 h).
 5. Supabase > Edge Functions > Secrets : `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (facultatif : `GT_EXPEDITEUR` si la boîte n'est pas appro@hympyr.fr).

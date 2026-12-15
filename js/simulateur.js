@@ -2,7 +2,7 @@
    Grille tarifaire Hympyr Energies · simulateur de prix (15/12/2026)
    Hub en 3 écrans qui s'enchaînent sans défilement : 1. produit -> 2. volume -> 3. prix
    (ordinaire et variante additivée : totaux TTC et HT en vedette, prix au litre et au m³), copie du tarif
-   et envoi du devis au client par e-mail depuis appro@ (fonction Edge gt-simu-envoi).
+   et envoi du devis au client par e-mail depuis contact@ (fonction Edge gt-simu-envoi).
    Le calcul est dans js/calcul.js (C.simuler) : il lit les prix de la grille en vigueur, il n'en calcule pas.
    Prix et montants jamais animés (charte) : seuls les décors bougent (gouttes, cuve, passage d'un écran à l'autre).
    ===================================================================== */
@@ -213,7 +213,7 @@ async function envoyerDevis() {
       body: JSON.stringify({ grille_id: g.id, produit: SIM.produit, litres: SIM.dernier.litres, urgence: SIM.urgence, email })
     });
     res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-simu-envoi absente).' : `Erreur ${r.status}.` }));
-  } catch (e) { res = { ok: false, message: 'Envoi impossible : vérifiez votre connexion.' }; }
+  } catch (e) { res = { ok: false, message: 'Envoi impossible : service d\'envoi injoignable. Réessayez dans un instant ou prévenez un administrateur.' }; }
   b.disabled = false; b.innerHTML = html;
   if (!res.ok) { toast(res.message || 'L\'e-mail n\'est pas parti', 'alert'); return; }
   toast(`Devis envoyé à ${res.a}${res.copie ? ' (copie dans votre boîte)' : ''}`, 'send');
