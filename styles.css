@@ -1241,11 +1241,12 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .reg-mode{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .reg-mode-h{display:grid;grid-template-columns:1fr 130px auto;gap:8px;align-items:end}
 .reg-types{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.reg-type{display:grid;grid-template-columns:1fr 110px 90px auto;gap:6px;align-items:center;width:100%}
+.reg-type{display:grid;grid-template-columns:minmax(0,1fr) 128px 84px auto;gap:6px;align-items:center;width:100%}
 .reg-type .in,.reg-mode .in{min-height:38px;font-size:13.5px;padding:0 10px;border-radius:11px}
 .reg-type .icon-btn,.reg-mode-h .icon-btn{width:36px;height:36px}
 .modal label.reg-mini,.reg-mini{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.reg-mini .in{width:56px;text-align:right}
+.reg-mini .in{width:52px;flex:none;text-align:right}
+.overlay#simRegOverlay .modal.reg-modal{background:color-mix(in srgb,var(--bg) 93%,transparent)}
 .reg-ent{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .reg-ent .in{min-height:38px;font-size:13.5px}
 .reg-corps textarea.in{min-height:0;padding:10px 12px;font-size:13px;line-height:1.5;resize:vertical}
