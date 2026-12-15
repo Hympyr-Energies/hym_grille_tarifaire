@@ -199,10 +199,12 @@
     // Place disponible = jusqu'au pied de page, moins gasoil (15,5 mm) et prise de commande (21,8 mm) ;
     // s'il reste trop peu de place, la zone de prise de commande (à remplir à la main) est retirée.
     const nPrix = groupes.filter(gp => !gp.dec).length, nDec = groupes.length - nPrix;
-    const place = bas => (bas - y - nDec * (9 + gap) - nPrix * gap) / Math.max(nPrix, 1);
+    // forfait dépannage journée : une ligne de plus sous les paliers (prix du palier 100-499 L, quel que soit le volume)
+    const dep = C.depannage(lignes, PAL), depSerre = nPrix >= 8, hDep = dep ? (depSerre ? 9.5 : 13) : 0, eDep = dep ? hDep + 2.4 : 0;   // version compacte si 8 paliers chiffrés ou plus
+    const place = bas => (bas - y - eDep - nDec * (9 + gap) - nPrix * gap) / Math.max(nPrix, 1);
     const limite = H - M - 4.2 - 3 - 15.5;
     const priseCommande = place(limite - 21.8) >= 10;
-    const hPrix = Math.max(8, Math.min(16.5, place(priseCommande ? limite - 21.8 : limite)));
+    const hPrix = Math.max(dep ? 7 : 8, Math.min(16.5, place(priseCommande ? limite - 21.8 : limite)));
     groupes.forEach(gp => {
       if (gp.dec) {
         const h = 9;
@@ -226,6 +228,30 @@
       });
       y += h + gap;
     });
+
+    // forfait dépannage journée : bandeau ambre, cases blanches bordées de la couleur produit, filet pointillé au-dessus
+    if (dep) {
+      const h = hDep, amb = '#B7791F';
+      y += 1.2;
+      stroke(teinte(amb, .55), .3); doc.setLineDashPattern([1, 1], 0); doc.line(M, y - .6, W - M, y - .6); doc.setLineDashPattern([], 0);
+      box(M, y, lab, h, 2.6, teinte(amb, .16));
+      // éclair (pictogramme urgence)
+      const ey = y + h / 2 - 3.6; fill(amb); doc.triangle(M + 4.6, ey, M + 2.6, ey + 3.9, M + 4.4, ey + 3.9, 'F'); doc.triangle(M + 4.4, ey + 3.2, M + 6.2, ey + 3.2, M + 3.9, ey + 7.2, 'F');
+      if (depSerre) { font('bold', 6.8, K.deep); doc.text('Forfait dépannage', M + 8, y + 4.1); doc.text('journée', M + 8, y + 7); }
+      else {
+        font('bold', 7.8, K.deep); doc.text('Forfait dépannage', M + 8, y + 4.6); doc.text('journée', M + 8, y + 7.9);
+        font('normal', 5.2, K.gris); doc.text('Livré le jour même · tout volume', M + 8, y + 11, { maxWidth: lab - 9 });
+      }
+      ordre.forEach((k, i) => {
+        const p = P[k], x = colX(i), c = dep.find(d => d.produit === k);
+        box(x, y, cw6, h, 2.6, K.blanc, [teinte(p.couleur, .55), .35]);
+        fill(p.couleur); doc.roundedRect(x + 1.3, y + 2, 1.1, h - 4, .55, .55, 'F');
+        if (!c || c.mode === 'decideur') { font('semibold', 7, K.gris); doc.text('DÉCIDEUR', x + cw6 / 2 + .8, y + h / 2 + 1, { align: 'center', charSpace: .3 }); return; }
+        font('bold', depSerre ? 9.6 : 11, K.deep); doc.text(euro(c.ttc), x + cw6 / 2 + .8, y + h / 2 + (depSerre ? -.2 : .2), { align: 'center' });
+        font('bold', depSerre ? 6 : 6.6, K.graphite); doc.text(txt(`HT ${euro(c.ht)}`), x + cw6 / 2 + .8, y + h / 2 + (depSerre ? 3.1 : 3.9), { align: 'center' });
+      });
+      y += h + gap;
+    }
 
     // gasoil et gasoil efficient : toujours sur demande au décideur
     {

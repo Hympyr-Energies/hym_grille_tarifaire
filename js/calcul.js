@@ -58,6 +58,26 @@
     { code: 1, nom: 'Labastide' }, { code: 2, nom: 'Saint-Sulpice' }, { code: 4, nom: 'Montréjeau' },
     { code: 5, nom: 'Lannemezan' }, { code: 7, nom: 'Saint-Paul-Cap-de-Joux' }
   ];
+  /* Forfait dépannage journée (15/12/2026, demande de la direction) : tarif des urgences, livraison dans la journée.
+     Il vaut, quel que soit le volume commandé, le prix du palier qui couvre les commandes de 100 à 499 litres.
+     Ce n'est pas une ligne de calcul : il se lit dans les lignes de la grille, donc rien à enregistrer en base
+     et les anciennes grilles l'affichent aussi dès qu'elles ont ce palier. */
+  const DEPANNAGE = { nom: 'Forfait dépannage journée', detail: 'Urgence · livraison dans la journée, quel que soit le volume', min: 0.1, max: 0.499 };
+  /* Position du palier qui couvre tout l'intervalle 0,100 – 0,499 m³, ou -1 si la grille n'en a pas */
+  function palierDepannage(paliers) {
+    return (paliers || []).findIndex(p => p && p.min <= DEPANNAGE.min + 1e-9 && (p.max === null || p.max === undefined || p.max >= DEPANNAGE.max - 1e-9));
+  }
+  /* Lignes du forfait, une par produit (même ordre que PRODUITS) : { produit, id, mode, ttc, ht }, ou null sans palier 100-499 L */
+  function depannage(lignes, paliers) {
+    const pal = palierDepannage(paliers);
+    if (pal < 0) return null;
+    return PRODUITS.map(p => {
+      const l = (lignes || []).find(x => x.produit === p.k && x.palier === pal);
+      return l && l.mode !== 'decideur' && l.ttc !== null && l.ttc !== undefined
+        ? { produit: p.k, id: l.id, mode: 'calc', ttc: l.ttc, ht: l.ht }
+        : { produit: p.k, id: l ? l.id : null, mode: 'decideur', ttc: null, ht: null };
+    });
+  }
   /* Produits hors calcul, toujours sur demande au décideur (affichés dans la grille et le PDF) */
   const AUTRES = [
     { k: 'GASOIL', nom: 'Gasoil', code: '2', couleur: '#E3B505' },
@@ -266,7 +286,7 @@
   const dateFichier = d => { const x = new Date(d); const p = n => String(n).padStart(2, '0'); return `${p(x.getDate())}${p(x.getMonth() + 1)}${x.getFullYear()}`; };
   const nomFichierPdf = enregistreLe => `grille_tarifaire_${dateFichier(enregistreLe)}.pdf`;
 
-  return { PALIERS_DEFAUT, MAX_PALIERS, libPalier, libCourt, libGroupe, paliersDe, verifierPaliers, ajouterPalier, supprimerPalier, blocageSuppression, trierPaliers, lireQuantite, nouvelId,
+  return { PALIERS_DEFAUT, MAX_PALIERS, DEPANNAGE, palierDepannage, depannage, libPalier, libCourt, libGroupe, paliersDe, verifierPaliers, ajouterPalier, supprimerPalier, blocageSuppression, trierPaliers, lireQuantite, nouvelId,
     PRODUITS, SEGMENTS, PALIERS, DEPOTS, AUTRES, FAMILLES, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
     arrondi, lireMontant, verifierFormules, calculer, decrire, format, dateFr, dateFichier, nomFichierPdf };
 });

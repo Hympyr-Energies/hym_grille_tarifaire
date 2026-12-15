@@ -77,3 +77,20 @@ test('nom du fichier PDF', () => {
   assert.equal(C.nomFichierPdf('2026-11-26T15:00:00'), 'grille_tarifaire_26112026.pdf');
   assert.equal(C.dateFr('2026-12-01'), '01/12/2026');
 });
+
+test('forfait dépannage journée = prix du palier 100 à 499 litres, par produit', () => {
+  const pal = [{ min: 0.1, max: 0.499 }, { min: 0.5, max: 0.999 }, { min: 1, max: null }];
+  const lignes = [
+    { id: 'FOD10', produit: 'FOD_O', palier: 0, mode: 'calc', ttc: 1580, ht: 1316.67 },
+    { id: 'FOD1', produit: 'FOD_O', palier: 1, mode: 'calc', ttc: 1540, ht: 1283.33 },
+    { id: 'GNR20', produit: 'GNR_O', palier: 0, mode: 'decideur', ttc: null, ht: null }
+  ];
+  assert.equal(C.palierDepannage(pal), 0);
+  const d = Object.fromEntries(C.depannage(lignes, pal).map(x => [x.produit, x]));
+  assert.equal(d.FOD_O.ttc, 1580);
+  assert.equal(d.FOD_O.ht, 1316.67);
+  assert.equal(d.GNR_O.mode, 'decideur');
+  assert.equal(d.FOD_A.mode, 'decideur');          // pas de ligne : sur demande
+  assert.equal(C.depannage(lignes, C.PALIERS_DEFAUT), null);   // anciennes grilles sans palier 100-499 L : pas de forfait
+  assert.equal(C.palierDepannage([{ min: 0, max: 0.999 }]), 0); // un palier plus large qui couvre 100-499 L convient aussi
+});
