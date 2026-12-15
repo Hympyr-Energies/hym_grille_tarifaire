@@ -88,7 +88,19 @@ Fenêtre à 80vw, sans défilement : un hub en 3 écrans qui s'enchaînent seuls
 - Produit : fioul domestique, GNR TP, GNR agricole, gasoil routier (goutte bicolore dans un cercle blanc). Un clic passe au volume.
 - Volume : litres (ou « 1,5 m3 »), réglette des paliers (vert = prix en grille, hachuré = décideur), cuve, volumes courants (un clic affiche le prix), interrupteur Urgence (forfait dépannage). Entrée ou « Voir le prix ».
 - Prix : ordinaire et additivé, totaux TTC et HT en vedette, puis prix au litre (4 décimales) et au m³. HT du total = TTC du total ÷ (1 + TVA). Astuce « + X L -> prix au litre du palier suivant ».
-- « Copier le tarif » (texte sans indice interne) et « Envoyer par mail » : e-mail du client, devis HTML envoyé depuis contact@hympyr.fr (demande de Quentin du 15/12) par la fonction Edge `gt-simu-envoi` (verify_jwt false). La fonction relit la grille en base et refait le calcul (code de js/calcul.js et js/simu-mail.js importé par jsDelivr au commit indiqué) ; le collaborateur est en Cci et reçoit les réponses ; 20 devis par heure et par personne ; journal gt_journal `simu_envoi` (SQL 57).
+- « Copier le tarif » (texte sans indice interne) et « Générer un devis ».
+
+### Devis (demande de Quentin du 15/12/2026, SQL 58a-c)
+« Générer un devis » ouvre une fenêtre sans défilement, au-dessus du simulateur :
+- client et adresse de livraison (civilité, nom, prénom, adresse, complément, code postal, ville ; e-mail, téléphone et code client facultatifs) ;
+- produit (ordinaire ou additivé), mode de paiement (carte, prélèvement, chèque, LCR, espèces) et type (comptant, 3, 5, 10 fois) ;
+- montants : la majoration du type s'ajoute au total TTC, HT = TTC ÷ (1 + TVA), TVA = TTC − HT, échéancier au centime près (la dernière échéance prend l'arrondi). Un mode peut avoir un plafond TTC (espèces : 1 000 €).
+
+Le devis prend un numéro en base (`gt_devis_creer` : DV2026-00001…, contrôle du mode, du type et de la majoration en vigueur), puis :
+- « Télécharger le PDF » : A4 portrait à la charte (js/devis-pdf.js), avec toutes les informations du gabarit papier (identité légale, RIB, conditions générales, mentions du fioul détaxé), plus numéro, validité (fin de la grille), échéancier et zone « Bon pour accord » ;
+- « Envoyer au client » : le PDF part en pièce jointe depuis contact@hympyr.fr par la fonction Edge `gt-simu-envoi` (verify_jwt false). Elle vérifie que le devis existe et appartient à la personne, recalcule le prix depuis la grille en base (js/calcul.js et js/devis.js importés par jsDelivr au commit indiqué) et refuse si le prix ne correspond plus ; collaborateur en Cci et en « répondre à » ; 20 envois par heure et par personne ; journal `simu_envoi`, date d'envoi dans `gt_devis`.
+
+Paramètres (administrateurs, bouton réglages en haut du simulateur) : modes de paiement, types associés (nombre d'échéances, majoration en %), plafond TTC, mentions de l'entreprise, conditions générales et mentions particulières (`gt_simu_reglages_enregistrer`, journal `simu_reglages_modifies`). Sans réglage enregistré, les valeurs du gabarit (js/devis.js) s'appliquent.
 
 Prix et montants jamais animés (charte) : seuls les décors bougent.
 

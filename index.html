@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=33">
+<link rel="stylesheet" href="styles.css?v=34">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -232,8 +232,28 @@
 <div class="overlay" id="simOverlay" hidden>
   <div class="modal glass sim-modal" role="dialog" aria-modal="true" aria-labelledby="simTitre">
     <div class="mhead"><div><span class="label" id="simGrille">Grille en vigueur</span><h2 id="simTitre" style="margin-top:6px">Simulateur de prix</h2></div>
-      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="sim-tete-b"><button class="icon-btn" id="simReglages" hidden aria-label="Paramètres du simulateur" title="Paramètres du simulateur"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div>
     <div id="simCorps"></div>
+  </div>
+</div>
+
+<!-- Devis client (js/devis-ui.js) : ouvert depuis le simulateur, au-dessus de lui -->
+<div class="overlay" id="devisOverlay" hidden>
+  <div class="modal glass dv-modal" role="dialog" aria-modal="true" aria-labelledby="devisTitre">
+    <div class="mhead"><div><span class="label" id="devisSous">Devis</span><h2 id="devisTitre" style="margin-top:6px">Générer un devis</h2></div>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="devisCorps"></div>
+  </div>
+</div>
+
+<!-- Paramètres du simulateur (administrateurs) : paiements, majorations, mentions du devis -->
+<div class="overlay" id="simRegOverlay" hidden>
+  <div class="modal glass reg-modal" role="dialog" aria-modal="true" aria-labelledby="regTitre">
+    <div class="mhead"><div><span class="label">Simulateur de prix</span><h2 id="regTitre" style="margin-top:6px">Paramètres des devis</h2></div>
+      <button class="icon-btn" data-close aria-label="Fermer"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="regCorps" class="reg-corps"></div>
+    <div class="reg-pied"><button type="button" class="btn ghost mag" data-close>Annuler</button><button type="button" class="btn mag" id="regEnregistrer">Enregistrer</button></div>
   </div>
 </div>
 
@@ -417,9 +437,11 @@
 <script src="js/spec-mail.js?v=2"></script>
 <script src="js/spec-envoi.js?v=2"></script>
 <script src="js/rappels-regles.js?v=1"></script>
-<script src="js/app.js?v=17"></script>
-<script src="js/simu-mail.js?v=1"></script>
-<script src="js/simulateur.js?v=4"></script>
+<script src="js/app.js?v=18"></script>
+<script src="js/devis.js?v=1"></script>
+<script src="js/devis-pdf.js?v=1"></script>
+<script src="js/simulateur.js?v=5"></script>
+<script src="js/devis-ui.js?v=1"></script>
 <script src="js/tp.js?v=10"></script>
 <script src="js/liste.js?v=1"></script>
 <script src="js/clients.js?v=18"></script>

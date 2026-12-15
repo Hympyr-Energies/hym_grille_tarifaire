@@ -83,16 +83,65 @@ test('palier suivant : seuil, litres manquants et gain au litre', () => {
   assert.deepEqual(C.palierSuivant(G, 'fioul', 300), { litres: 500, manque: 200, ttc_l: 1.2, gain_l: null, libelle: '0,5 à 1 m³' });
 });
 
-test('e-mail devis : code de la page importé par la fonction Edge, contenu client sans indice interne', async () => {
+test('fonction Edge : code de la page importé et figé à un commit', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../supabase/functions/gt-simu-envoi/index.ts', import.meta.url), 'utf8');
-  for (const f of ['calcul.js', 'simu-mail.js']) assert.match(src, new RegExp('hym_grille_tarifaire@[0-9a-f]{40}/js/' + f.replace('.', '\.')), f);
-  const M = require('../js/simu-mail.js');
-  const m = M.composer(C.simuler(G, 'fioul', 1500), { produit: 'fioul', fin: '2026-12-17', tva: 20, signataire: 'Jean <Test>' });
-  assert.equal(m.sujet, 'Votre tarif Hympyr Energies : 1 500 litres de fioul domestique');
-  assert.match(m.html, /1 725,00 €/); assert.match(m.html, /1 437,50 € HT/); assert.match(m.html, /ESSO Fioul 4 saisons plus/);
-  assert.match(m.html, /jusqu'au 17\/12\/2026/); assert.match(m.html, /Jean &lt;Test&gt;/);
-  assert.doesNotMatch(m.html + m.texte, /PRFOD|PRGNR|FOD\d|GNR\d|palier/i);
-  const u = M.composer(C.simuler(G, 'gasoil', 1000), { produit: 'gasoil' });
-  assert.match(u.html, /Nous consulter/);
+  for (const f of ['calcul.js', 'devis.js']) assert.match(src, new RegExp('hym_grille_tarifaire@[0-9a-f]{40}/js/' + f.replace('.', '\\.')), f);
+});
+
+const DV = require('../js/devis.js');
+const nb = s => s.replace(/[  ]/g, ' ');
+test('devis : majoration ajoutée au TTC, HT et TVA recalculés, échéancier juste au centime', () => {
+  const v = C.simuler(G, 'fioul', 1500).variantes[0];           // 1 725,00 € TTC, 1 437,50 € HT
+  const c = DV.montants(v, { nom: 'Comptant', echeances: 1, majoration: 0 }, 20);
+  assert.deepEqual([c.total_ttc, c.total_ht, c.tva, c.majoration_ttc, c.produit_ht], [1725, 1437.5, 287.5, 0, 1437.5]);
+  const m = DV.montants(v, { nom: '3 fois', echeances: 3, majoration: 2.5 }, 20);
+  assert.equal(m.majoration_ttc, 43.13); assert.equal(m.total_ttc, 1768.13);
+  assert.equal(m.total_ht, 1473.44); assert.equal(m.tva, 294.69);
+  assert.equal(DV.arr(m.produit_ht + m.majoration_ht), m.total_ht);      // les lignes HT tombent sur le total
+  assert.equal(DV.arr(m.echeance * 2 + m.derniere), m.total_ttc);
+  assert.equal(nb(DV.texteEcheancier(m)), '3 échéances : 2 × 589,37 € puis 589,39 €');
+  assert.equal(nb(DV.texteEcheancier(c)), 'Paiement en une fois : 1 725,00 €');
+});
+
+test('devis : réglages par défaut (gabarit), nettoyage et contrôles', () => {
+  const r = DV.normaliser(null);
+  assert.deepEqual(r.paiements.map(m => m.nom), ['Carte bancaire', 'Prélèvement', 'Chèque', 'LCR', 'Espèces']);
+  assert.deepEqual(r.paiements[0].types.map(t => t.nom), ['Comptant', '3 fois', '5 fois', '10 fois']);
+  assert.equal(r.entreprise.iban, 'FR76 1189 9001 1900 0200 4594 527');
+  assert.match(r.cgv, /loi du 12 mai 1980/); assert.match(r.mentions, /24\.04\.1970/);
+  const esp = DV.trouverMode(r, 'Espèces');
+  assert.equal(DV.horsPlafond(esp, 1000), false); assert.equal(DV.horsPlafond(esp, 1000.01), true);
+  const n = DV.normaliser({ paiements: [{ nom: ' Virement ', plafond_ttc: '', types: [{ nom: '2 fois', echeances: '2', majoration: '1,5' }, { nom: '', echeances: 1 }] }] });
+  assert.deepEqual(n.paiements, [{ nom: 'Virement', plafond_ttc: null, types: [{ nom: '2 fois', echeances: 2, majoration: 1.5 }] }]);
+  assert.equal(DV.normaliser({ paiements: [{ nom: 'X', types: [{ nom: 'Y', echeances: 99, majoration: 80 }] }] }).paiements[0].types[0].majoration, 50);
+  assert.deepEqual(DV.verifierReglages(DV.normaliser({ paiements: [{ nom: 'A', types: [{ nom: 'C' }] }, { nom: 'a', types: [{ nom: 'C' }] }] })), ['Deux modes de paiement portent le même nom.']);
+  const cl = DV.nettoyerClient({ civilite: 'Madame', nom: ' delord ', prenom: 'Maryse', adresse: '750 route', cp: '8150', ville: 'Fiac', email: 'X@' });
+  assert.equal(cl.nom, 'DELORD');
+  assert.deepEqual(Object.keys(DV.verifierClient(cl)), ['cp', 'email']);
+  assert.deepEqual(Object.keys(DV.verifierClient(DV.nettoyerClient({ civilite: 'Société', nom: 'SARL Test', adresse: 'a', cp: '31000', ville: 'Toulouse' }))), []);
+  assert.equal(DV.nomClient(cl), 'Madame Maryse DELORD');
+});
+
+test('devis : e-mail au client sans indice interne, texte échappé', () => {
+  const v = C.simuler(G, 'fioul', 1500).variantes[0];
+  const m = DV.mail({ numero: 'DV2026-00012', client: DV.nettoyerClient({ civilite: 'Madame', nom: 'Delord <b>' }), montants: DV.montants(v, null, 20), fin: '2026-12-17', litres: 1500, produit_nom: v.nom }, { signataire: 'Jean' });
+  assert.equal(m.sujet, 'Votre devis Hympyr Energies n° DV2026-00012');
+  assert.match(nb(m.html), /1 725,00 € TTC/); assert.match(m.html, /17\/12\/2026/); assert.match(m.html, /Bonjour Madame DELORD &lt;B&gt;,/);
+  assert.doesNotMatch(m.html, /PRFOD|PRGNR|FOD\d|GNR\d|palier/i);
+  assert.equal(DV.nomFichier('DV2026-00012'), 'Devis-Hympyr-DV2026-00012.pdf');
+});
+
+test('devis : PDF A4 d\'une page avec les mentions du gabarit', async () => {
+  let jsPDF; try { ({ jsPDF } = require('/tmp/dv/node_modules/jspdf')); } catch (e) { return; }   // jsPDF absent : test sauté
+  const P = require('../js/devis-pdf.js'), v = C.simuler(G, 'fioul', 1500).variantes[1];
+  const d = { numero: 'DV2026-00012', date: '2026-12-15', fin: '2026-12-17', client: DV.nettoyerClient({ civilite: 'Monsieur', nom: 'Test', prenom: 'Jean', adresse: '1 rue', cp: '31000', ville: 'Toulouse' }),
+    produit_nom: v.nom, litres: 1500, urgence: true, ht_l: v.ht_l, ttc_l: v.ttc_l, montants: DV.montants(v, { nom: '10 fois', echeances: 10, majoration: 3 }, 20), mode: 'Prélèvement', type: '10 fois', reglages: DV.normaliser(null) };
+  const textes = [];
+  function Espion(o) { const doc = new jsPDF(o), t = doc.text.bind(doc); doc.text = (x, ...r) => { textes.push([].concat(x).join(' ')); return t(x, ...r); }; return doc; }
+  const doc = P.dessiner(Espion, d, {});
+  assert.equal(doc.getNumberOfPages(), 1);
+  const tout = textes.join('\n');
+  for (const t of ['Devis', 'DV2026-00012', 'BON POUR ACCORD', 'CMCIFR2A', 'Majoration paiement en 10 fois', 'APE 4671Z', 'forfait dépannage', 'loi du 12 mai 1980', 'NET À PAYER', '10 échéances'])
+    assert.ok(tout.includes(t), t);
 });

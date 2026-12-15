@@ -1,22 +1,23 @@
-// Fonction Edge « gt-simu-envoi » : envoie au client, depuis contact@hympyr.fr (Microsoft 365), le devis du simulateur
-// de prix de la grille tarifaire. Demande de Quentin du 15/12/2026.
+// Fonction Edge « gt-simu-envoi » : envoie au client, depuis contact@hympyr.fr (Microsoft 365), le devis PDF généré
+// depuis le simulateur de prix de la grille tarifaire. Demandes de Quentin du 15/12/2026.
 //
-// Requête de la page : { grille_id, produit, litres, urgence, email }.
+// Requête de la page : { devis_id, email, pdf } (pdf = le devis en base64, fabriqué par la page avec js/devis-pdf.js).
 // - Réservé aux utilisateurs de l'outil grille_tarifaire (lecteur ou admin), vérifié par la base avec leur jeton (gt_role).
-// - Les prix ne viennent JAMAIS de la page : la fonction relit la grille en base et refait la simulation avec le code
-//   de la page (js/calcul.js et js/simu-mail.js), figé au commit indiqué et servi par jsDelivr. À remonter quand ils changent.
+// - Le devis doit exister en base (gt_devis, SQL 58 : numéro, client, montants contrôlés à la création) et appartenir
+//   à la personne (ou elle est admin). Les prix sont recalculés ici depuis la grille en base (js/calcul.js, figé au
+//   commit indiqué et servi par jsDelivr) : si le prix du produit ne correspond plus au devis, rien ne part.
+// - Corps de l'e-mail : js/devis.js (mail), sans prix au détail ; le PDF est joint.
 // - Un seul destinataire externe. Le commercial (adresse @hympyr.fr) est en copie cachée et reçoit les réponses (replyTo).
-// - Garde-fou : 20 devis par heure et par personne (compté dans gt_journal).
-// - Journal : gt_journal, action simu_envoi (SQL 57). Si le SQL 57 n'est pas encore passé, l'envoi part quand même.
+// - Garde-fou : 20 envois par heure et par personne (compté dans gt_journal, action simu_envoi).
 // Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; facultatif GT_SIMU_EXPEDITEUR (contact@hympyr.fr).
 // contact@ doit être dans le périmètre RBAC Exchange de l'application (voir README, « Envoi du simulateur »).
 
 import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/calcul.js";
-import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/simu-mail.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@COMMIT_DEVIS/js/devis.js";
 
 // deno-lint-ignore no-explicit-any
 const G = globalThis as any;
-const C = G.GT_CALCUL, MAIL = G.GT_SIMU_MAIL;
+const C = G.GT_CALCUL, DV = G.GT_DEVIS;
 
 const ORIGINE = "https://hympyr-energies.github.io";
 const ORIGINES = new Set([ORIGINE, ...(Deno.env.get("GT_ALLOWED_ORIGIN") ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean)]);
@@ -41,7 +42,7 @@ const rest = (chemin: string, init: RequestInit = {}) =>
 const rpcUtilisateur = (nom: string, jeton: string) =>
   fetch(`${ENV.url}/rest/v1/rpc/${nom}`, { method: "POST", headers: { apikey: ENV.anon, Authorization: "Bearer " + jeton, "Content-Type": "application/json" }, body: "{}" });
 
-async function envoyerMail(sujet: string, html: string, a: string, cci: string[], repondreA: string): Promise<string> {
+async function envoyerMail(sujet: string, html: string, a: string, cci: string[], repondreA: string, pj: { nom: string; base64: string }): Promise<string> {
   if (!ENV.msTenant || !ENV.msClient || !ENV.msSecret) return "Secrets Microsoft 365 absents (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).";
   const t = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(ENV.msTenant)}/oauth2/v2.0/token`, {
     method: "POST",
@@ -60,6 +61,7 @@ async function envoyerMail(sujet: string, html: string, a: string, cci: string[]
         toRecipients: [{ emailAddress: { address: a } }],
         bccRecipients: cci.map((address) => ({ emailAddress: { address } })),
         ...(repondreA ? { replyTo: [{ emailAddress: { address: repondreA } }] } : {}),
+        attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: pj.nom, contentType: "application/pdf", contentBytes: pj.base64 }],
       },
       saveToSentItems: true,
     }),
@@ -82,35 +84,43 @@ async function traiter(req: Request, corps: Record<string, unknown>): Promise<[R
   if (r !== "lecteur" && r !== "admin") return [{ ok: false, message: "Réservé aux utilisateurs de la grille tarifaire." }, 403];
 
   // 2. requête
-  const grilleId = Number(corps.grille_id), litres = Number(corps.litres), produit = String(corps.produit ?? "");
-  const email = String(corps.email ?? "").trim().toLowerCase(), urgence = corps.urgence === true;
+  const devisId = Number(corps.devis_id), email = String(corps.email ?? "").trim().toLowerCase(), pdf = String(corps.pdf ?? "");
   if (!MAIL_OK.test(email)) return [{ ok: false, message: "Adresse e-mail du client invalide." }, 400];
-  if (!Number.isInteger(grilleId) || grilleId <= 0 || !Number.isInteger(litres) || litres <= 0 || litres > C.VOLUME_MAX_L || !C.SIMU_PRODUITS.some((p: { k: string }) => p.k === produit)) return [{ ok: false, message: "Requête invalide." }, 400];
+  if (!Number.isInteger(devisId) || devisId <= 0) return [{ ok: false, message: "Requête invalide." }, 400];
+  if (!pdf.startsWith("JVBER") || pdf.length > 4_000_000 || !/^[A-Za-z0-9+/=]+$/.test(pdf)) return [{ ok: false, message: "PDF du devis invalide ou trop lourd." }, 400];
 
-  // 3. garde-fou : nombre de devis envoyés dans l'heure par cette personne
+  // 3. garde-fou : nombre d'envois dans l'heure par cette personne
   const depuis = new Date(Date.now() - 3600e3).toISOString();
   const n = await rest(`/gt_journal?select=id&action=eq.simu_envoi&par=eq.${uid}&le=gte.${encodeURIComponent(depuis)}`, { headers: { Prefer: "count=exact", Range: "0-0" } });
   const total = n.ok ? Number((n.headers.get("content-range") ?? "").split("/")[1] ?? 0) : 0;
-  if (total >= PAR_HEURE) return [{ ok: false, message: `Limite de ${PAR_HEURE} devis par heure atteinte : réessayez plus tard.` }, 429];
+  if (total >= PAR_HEURE) return [{ ok: false, message: `Limite de ${PAR_HEURE} envois par heure atteinte : réessayez plus tard.` }, 429];
 
-  // 4. prix relus en base et simulation refaite ici
-  const rg = await rest(`/gt_grilles?id=eq.${grilleId}&select=id,debut,fin,tva,lignes,paliers`);
+  // 4. le devis en base, à cette personne (ou admin)
+  const rd = await rest(`/gt_devis?id=eq.${devisId}&select=*`);
+  const d = rd.ok ? (await rd.json())[0] : null;
+  if (!d) return [{ ok: false, message: "Devis introuvable : générez-le de nouveau (SQL 58 passé ?)." }, 404];
+  if (d.par !== uid && r !== "admin") return [{ ok: false, message: "Ce devis a été établi par quelqu'un d'autre." }, 403];
+
+  // 5. prix recalculés depuis la grille en base : le devis doit toujours correspondre
+  const rg = await rest(`/gt_grilles?id=eq.${Number(d.grille_id)}&select=id,debut,fin,tva,lignes,paliers`);
   const g = rg.ok ? (await rg.json())[0] : null;
-  if (!g) return [{ ok: false, message: "Grille introuvable : rechargez la page." }, 404];
-  const sim = C.simuler(g, produit, litres, { urgence });
-  if (!sim.variantes.some((v: { mode: string }) => v.mode === "prix")) return [{ ok: false, message: "Aucun prix en grille pour cette demande : le décideur fixe le tarif." }, 400];
+  if (!g) return [{ ok: false, message: "Grille du devis introuvable." }, 404];
+  const sim = C.simuler(g, d.produit, d.litres, { urgence: d.urgence });
+  const v = sim.variantes.find((x: { produit: string; mode: string }) => x.produit === d.variante && x.mode === "prix");
+  if (!v || Math.abs(v.total_ttc - Number(d.montants?.base_ttc)) > 0.011) return [{ ok: false, message: "Le prix du devis ne correspond plus à la grille : générez un nouveau devis." }, 409];
 
-  // 5. signature : nom du collaborateur au portail, sinon l'équipe
+  // 6. e-mail (js/devis.js) + PDF joint
   let signataire = "";
-  try { const m = await rpcUtilisateur("portail_moi", jeton); const d = m.ok ? await m.json() : null; signataire = String((Array.isArray(d) ? d[0] : d)?.nom ?? ""); } catch { /* signature générique */ }
-  const { sujet, html } = MAIL.composer(sim, { produit, fin: g.fin, tva: g.tva, signataire });
+  try { const m = await rpcUtilisateur("portail_moi", jeton); const p = m.ok ? await m.json() : null; signataire = String((Array.isArray(p) ? p[0] : p)?.nom ?? ""); } catch { /* signature générique */ }
+  const { sujet, html } = DV.mail({ numero: d.numero, client: d.client, montants: d.montants, fin: g.fin, litres: d.litres, produit_nom: v.nom }, { signataire, expediteur: ENV.expediteur });
   const interne = INTERNE.test(moi) ? moi : "";
-  const err = await envoyerMail(sujet, html, email, interne ? [interne] : [], interne);
+  const err = await envoyerMail(sujet, html, email, interne ? [interne] : [], interne, { nom: DV.nomFichier(d.numero), base64: pdf });
   if (err) return [{ ok: false, message: err }, 502];
 
+  await rest(`/gt_devis?id=eq.${d.id}`, { method: "PATCH", body: JSON.stringify({ envoye_le: new Date().toISOString(), envoye_a: email }) }).catch(() => null);
   await rest("/gt_journal", { method: "POST", body: JSON.stringify({ par: uid, par_email: moi, action: "simu_envoi",
-    detail: { a: email, grille_id: g.id, produit, litres, urgence, prix: sim.variantes.map((v: { nom: string; total_ttc?: number }) => ({ nom: v.nom, total_ttc: v.total_ttc ?? null })) } }) }).catch(() => null);
-  return [{ ok: true, a: email, copie: interne }, 200];
+    detail: { numero: d.numero, a: email, total_ttc: d.montants?.total_ttc ?? null } }) }).catch(() => null);
+  return [{ ok: true, a: email, copie: interne, numero: d.numero }, 200];
 }
 
 Deno.serve(async (req) => {
