@@ -1191,3 +1191,83 @@ table.sp-sites .in.xs.wide{min-width:300px}
   .sim-cta-go{width:100%;justify-content:center}
   .sim-cta-go .kbd{display:none}
 }
+
+/* ===== Devis du simulateur (js/devis-ui.js) : fenêtre sans défilement, 80vw comme le simulateur ===== */
+.sim-tete-b{display:flex;gap:6px}
+.sim-tete-b .icon-btn[hidden]{display:none}
+.overlay#devisOverlay .modal.dv-modal{width:80vw;max-width:none;height:min(680px,calc(100dvh - 32px));overflow:hidden;display:flex;flex-direction:column;padding:26px 32px}
+#devisCorps{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px;margin-top:16px}
+.dv-grille{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}
+.dv-col{display:flex;flex-direction:column;gap:9px;min-height:0}
+.dv-col.tile{padding:18px 20px}
+.dv-civ{align-self:flex-start}
+.dv-civ .dv-opt{min-height:32px}
+.dv-l3b{display:grid;grid-template-columns:1.3fr 1fr .8fr;gap:10px}
+.overlay#devisOverlay .modal.dv-modal{background:color-mix(in srgb,var(--bg) 93%,transparent)}
+.modal label.dv-f,.dv-f{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:500;color:var(--muted);min-width:0;transition:opacity .3s var(--ease)}
+.dv-f i{font-style:normal;color:var(--err)}
+.dv-f .in{min-height:40px;font-size:14px;padding:0 12px;border-radius:12px}
+.dv-f.off{opacity:.4}
+.dv-l2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dv-l3{display:grid;grid-template-columns:120px 1fr;gap:10px}
+.dv-droite{gap:12px}
+.dv-bloc{display:flex;flex-direction:column;gap:7px}
+.dv-opts{display:flex;flex-wrap:wrap;gap:6px}
+.dv-opt{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border-radius:999px;font-size:13px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--hair-2);color:var(--text);cursor:pointer;transition:background .3s var(--ease),box-shadow .3s var(--ease),color .3s var(--ease)}
+.dv-opt:hover{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--link) 55%,transparent)}
+.dv-opt[aria-checked="true"]{background:var(--primary);color:var(--on-primary);box-shadow:none}
+.dv-opt small{font-size:11.5px;opacity:.75;font-weight:500}
+.dv-opt .pastille{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px #fff}
+.dv-recap{margin-top:auto;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.dv-lignes{display:flex;flex-direction:column;gap:4px;margin:0}
+.dv-lignes div{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}
+.dv-lignes dt{color:var(--muted)}
+.dv-lignes dd{margin:0;font-weight:600;color:var(--head);font-variant-numeric:tabular-nums}
+.dv-lignes .maj dt,.dv-lignes .maj dd{color:var(--link)}
+.dv-ttc{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-top:8px;border-top:1px solid var(--hair-2)}
+.dv-ttc span{font-weight:600;color:var(--head)}
+.dv-ttc b{font-size:clamp(24px,2.4vw,32px);font-weight:700;color:var(--head);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.dv-ech{margin:0;font-size:13px;color:var(--muted)}
+.dv-err{display:inline-flex;align-items:center;gap:6px;color:var(--err);font-weight:600}
+.dv-err svg.i{width:16px;height:16px}
+.dv-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px}
+.dv-note{margin-right:auto;font-size:12.5px;color:var(--warn)}
+/* Paramètres du simulateur : formulaire long, celui-là défile */
+.overlay#simRegOverlay .modal.reg-modal{width:min(880px,92vw);max-width:none;display:flex;flex-direction:column;overflow:hidden;max-height:calc(100dvh - 32px)}
+.reg-corps{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;margin:14px -8px 0;padding:4px 8px 8px}
+.reg-t{font-size:16px;margin-top:8px}
+.reg-aide{font-size:13px;color:var(--muted);margin:0}
+.reg-modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.reg-mode{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.reg-mode-h{display:grid;grid-template-columns:1fr 130px auto;gap:8px;align-items:end}
+.reg-types{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.reg-type{display:grid;grid-template-columns:minmax(0,1fr) 128px 84px auto;gap:6px;align-items:center;width:100%}
+.reg-type .in,.reg-mode .in{min-height:38px;font-size:13.5px;padding:0 10px;border-radius:11px}
+.reg-type .icon-btn,.reg-mode-h .icon-btn{width:36px;height:36px}
+.modal label.reg-mini,.reg-mini{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.reg-mini .in{width:52px;flex:none;text-align:right}
+.overlay#simRegOverlay .modal.reg-modal{background:color-mix(in srgb,var(--bg) 93%,transparent)}
+.reg-ent{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.reg-ent .in{min-height:38px;font-size:13.5px}
+.reg-corps textarea.in{min-height:0;padding:10px 12px;font-size:13px;line-height:1.5;resize:vertical}
+.reg-pied{display:flex;justify-content:flex-end;gap:10px;padding-top:14px;border-top:1px solid var(--hair)}
+@media (max-width:900px){
+  .overlay#devisOverlay .modal.dv-modal{width:calc(100vw - 16px);height:calc(100dvh - 16px);padding:18px 16px}
+  #devisCorps{margin-top:10px;gap:10px}
+  .dv-grille{grid-template-columns:1fr;gap:10px;overflow:hidden}
+  .dv-col.tile{padding:12px 14px;gap:7px}
+  .dv-civ,#devisCorps .dv-code,#devisCorps .label{display:none}
+  .dv-ttc{border-top:0;padding-top:0}
+  .dv-l3b{grid-template-columns:1fr 1fr}
+  .dv-f .in{min-height:36px}
+  .dv-f > span{display:none}
+  .dv-f .in::placeholder{color:var(--muted)}
+  .dv-droite{gap:8px}
+  .dv-opt{min-height:32px;padding:0 11px;font-size:12.5px}
+  .dv-recap{padding:10px 14px;gap:4px}
+  .dv-lignes{display:none}
+  .dv-actions .btn{flex:1;padding:0 10px;font-size:13px;min-height:44px}
+  .dv-actions [data-dv-fermer],.dv-note{display:none}
+  .reg-ent{grid-template-columns:1fr 1fr}
+  .reg-modes{grid-template-columns:1fr}
+}

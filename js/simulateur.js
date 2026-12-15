@@ -2,7 +2,7 @@
    Grille tarifaire Hympyr Energies · simulateur de prix (15/12/2026)
    Hub en 3 écrans qui s'enchaînent sans défilement : 1. produit -> 2. volume -> 3. prix
    (ordinaire et variante additivée : totaux TTC et HT en vedette, prix au litre et au m³), copie du tarif
-   et envoi du devis au client par e-mail depuis contact@ (fonction Edge gt-simu-envoi).
+   et « Générer un devis » (fenêtre client et paiement, PDF, envoi depuis contact@ : js/devis-ui.js).
    Le calcul est dans js/calcul.js (C.simuler) : il lit les prix de la grille en vigueur, il n'en calcule pas.
    Prix et montants jamais animés (charte) : seuls les décors bougent (gouttes, cuve, passage d'un écran à l'autre).
    ===================================================================== */
@@ -49,6 +49,7 @@ function ouvrirSimulateur() {
   const paliers = C.paliersDe(g), max = bornesReglette(paliers);
   SIM.max = max; SIM.etape = 1;
   $('#simGrille').textContent = `Grille du ${C.dateFr(g.debut)} au ${C.dateFr(g.fin)}`;
+  $('#simReglages').hidden = !S.admin;
   const urgPossible = C.palierDepannage(paliers) >= 0;
   if (!urgPossible) SIM.urgence = false;
   const marques = [...new Set(paliers.map(p => Math.round(p.min * 1000)).filter(l => l > 0 && l < max))];
@@ -151,13 +152,8 @@ function dessiner() {
   box.innerHTML = `${motif}<div class="sim-vars">${s.variantes.map(carteVariante).join('')}</div>${astuce}
     <div class="sim-actions" id="simActions">
       <button type="button" class="btn ghost mag" id="simCopier" ${prix ? '' : 'disabled'}>${ic('copy')}Copier le tarif</button>
-      <button type="button" class="btn mag" id="simMail" ${prix ? '' : 'disabled'}>${ic('mail')}Envoyer par mail</button>
-    </div>
-    <form class="sim-envoi" id="simEnvoi" hidden novalidate>
-      <div class="money"><input class="in" type="email" id="simEmail" autocomplete="off" placeholder="client@exemple.fr" aria-label="E-mail du client"><em>${ic('mail')}</em></div>
-      <button type="button" class="btn ghost mag" id="simEnvoiAnnuler">Annuler</button>
-      <button type="submit" class="btn mag" id="simEnvoiOk">${ic('send')}Envoyer</button>
-    </form>`;
+      <button type="button" class="btn mag" id="simDevis" ${prix ? '' : 'disabled'}>${ic('doc')}Générer un devis</button>
+    </div>`;
 }
 
 function carteVariante(v) {
@@ -173,7 +169,7 @@ function carteVariante(v) {
   </article>`;
 }
 
-/* ---------- copie et envoi ---------- */
+/* ---------- copie du tarif ---------- */
 async function copierSimulation() {
   const g = courante(); if (!SIM.dernier || !g) return;
   const texte = C.texteSimulation(SIM.dernier, { fin: g.fin });
@@ -190,37 +186,6 @@ function copieClassique(texte) {
   document.body.removeChild(t);
   return ok;
 }
-function basculerEnvoi(ouvert) {
-  const f = $('#simEnvoi'), a = $('#simActions'); if (!f) return;
-  const montre = ouvert ? f : a, cache = ouvert ? a : f;
-  cache.hidden = true; montre.hidden = false;
-  if (!RM) montre.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE });
-  if (ouvert) $('#simEmail').focus({ preventScroll: true });
-}
-const MAIL_CLIENT = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[a-z]{2,}$/i;
-async function envoyerDevis() {
-  const g = courante(), i = $('#simEmail'), b = $('#simEnvoiOk');
-  const email = i.value.trim().toLowerCase();
-  if (!MAIL_CLIENT.test(email)) { i.classList.add('bad'); toast('Adresse e-mail du client invalide', 'alert'); i.focus(); return; }
-  i.classList.remove('bad');
-  if (!g || !SIM.dernier) return;
-  const html = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spin" style="width:16px;height:16px"></span>Envoi';
-  let res = { ok: false };
-  try {
-    const { data: { session } } = await sb.auth.getSession();
-    const r = await fetch(SB_URL + '/functions/v1/gt-simu-envoi', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
-      body: JSON.stringify({ grille_id: g.id, produit: SIM.produit, litres: SIM.dernier.litres, urgence: SIM.urgence, email })
-    });
-    res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Envoi pas encore installé (fonction gt-simu-envoi absente).' : `Erreur ${r.status}.` }));
-  } catch (e) { res = { ok: false, message: 'Envoi impossible : service d\'envoi injoignable. Réessayez dans un instant ou prévenez un administrateur.' }; }
-  b.disabled = false; b.innerHTML = html;
-  if (!res.ok) { toast(res.message || 'L\'e-mail n\'est pas parti', 'alert'); return; }
-  toast(`Devis envoyé à ${res.a}${res.copie ? ' (copie dans votre boîte)' : ''}`, 'send');
-  i.value = ''; basculerEnvoi(false);
-  if (typeof chargerJournal === 'function') chargerJournal();
-}
-
 /* ---------- événements ---------- */
 const simOv = $('#simOverlay');
 simOv.addEventListener('click', e => {
@@ -239,14 +204,12 @@ simOv.addEventListener('click', e => {
   if (v) { SIM.saisie = v.dataset.simVol; $('#simVol').value = C.format(+SIM.saisie, 0); dessiner(); allerA(3); return; }
   if (e.target.closest('#simVoir')) { allerA(3); return; }
   if (e.target.closest('#simCopier')) { copierSimulation(); return; }
-  if (e.target.closest('#simMail')) { basculerEnvoi(true); return; }
-  if (e.target.closest('#simEnvoiAnnuler')) { basculerEnvoi(false); return; }
+  if (e.target.closest('#simDevis')) { ouvrirDevis(); return; }
+  if (e.target.closest('#simReglages')) { ouvrirReglagesSimu(); return; }
 });
-simOv.addEventListener('submit', e => { if (e.target.id === 'simEnvoi') { e.preventDefault(); envoyerDevis(); } });
 simOv.addEventListener('input', e => {
   if (e.target.id === 'simVol') { SIM.saisie = e.target.value; dessiner(); }
   if (e.target.id === 'simRange') { const l = +e.target.value; SIM.saisie = l ? String(l) : ''; $('#simVol').value = l ? C.format(l, 0) : ''; dessiner(); }
-  if (e.target.id === 'simEmail') e.target.classList.remove('bad');
 });
 simOv.addEventListener('change', e => { if (e.target.id === 'simUrg') { SIM.urgence = e.target.checked; dessiner(); } });
 simOv.addEventListener('keydown', e => {

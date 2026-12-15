@@ -41,6 +41,7 @@ const I = {
   grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
   calc: '<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8.5 6.5h7"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/>',
   copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
+  doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5h6V7"/>'
 };
 const ic = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -1091,7 +1092,7 @@ async function fermer(ov) { if (ov.hidden) return; await Promise.all([ov.animate
 function fermerToutes() { $$('.overlay').filter(o => !o.hidden).forEach(o => { o.hidden = true; o.getAnimations().forEach(a => a.cancel()); }); }
 $('#sOk').onclick = () => supprimerGrille(+$('#sOk').dataset.id);
 $$('.overlay').forEach(ov => { ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-close]')) fermer(ov); }); });
-addEventListener('keydown', e => { if (e.key === 'Escape') $$('.overlay').filter(o => !o.hidden).forEach(fermer); });
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; const v = $$('.overlay').filter(o => !o.hidden); if (v.length) fermer(v[v.length - 1]); }); // seulement la fenêtre du dessus
 
 /* ---------- ticket -> portail_tickets (Administration > Tickets du portail) ---------- */
 $('#ticketBtn').onclick = () => ouvrir($('#ticketOverlay'));
