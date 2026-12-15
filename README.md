@@ -81,6 +81,15 @@ Demande de Quentin du 14/12/2026. Écran **Rappels** (rail, adresse `#rappels`) 
 - Remplace les rappels codés en dur « prix du jour » (`gt-clients-envoi`) et « cotation du jour » (`gt-spec-envoi`) : le SQL 55d les reprend en un rappel modifiable, créé désactivé.
 - Mise en service : déployer `gt-rappels` (verify_jwt false), puis `supabase/sql/55_rappels/55a` à `55d`, un fichier par onglet.
 
+## Simulateur de prix
+
+Bouton « Simuler un prix » de la grille interne (aussi dans la recherche Ctrl K et le menu mobile), ouvert à tous les rôles.
+1. Produit : fioul domestique, GNR TP, GNR agricole ou gasoil routier.
+2. Volume : en litres (« 1500 », « 1 500 L ») ou en m³ avec l'unité (« 1,5 m3 »), plus des volumes courants en un clic. Case « Urgence » = forfait dépannage journée (tarif du palier 100-499 L, quel que soit le volume), si la grille a ce palier.
+3. Prix de l'ordinaire et de sa variante additivée : au litre (4 décimales), au m³ et total, en TTC et en HT (HT du total = TTC du total ÷ 1,2), plus l'écart additivé/ordinaire.
+
+Il lit les prix de la grille en vigueur et ne calcule aucun nouveau prix (C.simuler dans js/calcul.js, écran dans js/simulateur.js). Hors palier chiffré : « Demande à décideur ». « Copier le tarif » met dans le presse-papiers un texte pour le client, sans indice interne. Aucun SQL.
+
 ## Droits
 
 Rôles de l'outil dans `portail_acces` : `admin` (édition) et `lecteur` (lecture seule). Ils se donnent dans le portail, Administration > Collaborateurs, avec une date de fin facultative pour un administrateur temporaire.
