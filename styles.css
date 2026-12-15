@@ -1020,64 +1020,75 @@ table.sp-sites .in.xs.wide{min-width:300px}
 @media (max-width:640px){.rp-actions .btn{flex:1 1 calc(50% - 6px)}.rp-actions .rp-espace{display:none}}
 
 /* ===== Simulateur de prix (js/simulateur.js) =====
-   Ludique mais sobre : seuls les décors bougent (gouttes, cuve, coches). Prix et montants jamais animés. */
+   Hub en 3 écrans sans défilement. Seuls les décors bougent ; prix et montants jamais animés (charte). */
 /* carte d'appel sur la grille interne */
-.sim-cta{display:flex;align-items:center;gap:22px;width:100%;padding:20px 24px;text-align:left;cursor:pointer;overflow:hidden;
+.sim-cta{display:flex;align-items:center;gap:22px;width:100%;padding:18px 22px;text-align:left;cursor:pointer;overflow:hidden;
   background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 26%,var(--glass)) 0%,var(--glass) 62%);border-color:color-mix(in srgb,var(--accent) 45%,transparent);
   transition:transform .4s var(--ease),box-shadow .4s var(--ease),border-color .4s var(--ease)}
 .sim-cta:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 70%,transparent);box-shadow:var(--shadow),0 14px 40px -18px color-mix(in srgb,var(--accent) 70%,transparent)}
 .sim-cta:focus-visible{outline:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent)}
-.sim-cta-gouttes{display:flex;align-items:flex-end;flex:none}
-.sim-cta-gouttes .sim-goutte{width:34px;height:41px;margin-right:-8px;filter:drop-shadow(0 4px 8px rgba(0,0,0,.14));transition:transform .5s var(--ease)}
-.sim-cta-gouttes .sim-goutte:nth-child(2){width:42px;height:50px;z-index:1}
-.sim-cta:hover .sim-goutte:nth-child(1){transform:translateY(-4px) rotate(-6deg)}
-.sim-cta:hover .sim-goutte:nth-child(2){transform:translateY(-7px)}
-.sim-cta:hover .sim-goutte:nth-child(3){transform:translateY(-4px) rotate(6deg)}
-.sim-cta-t{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;margin-left:8px}
-.sim-cta-t b{font-size:20px;color:var(--head);line-height:1.2}
-.sim-cta-t small{font-size:13.5px;color:var(--muted)}
+.sim-cta-gouttes{display:flex;flex:none}
+.sim-cta-gouttes .sim-rond{width:46px;height:46px;margin-right:-10px;transition:transform .5s var(--ease)}
+.sim-cta-gouttes .sim-rond:nth-child(2){z-index:1}
+.sim-cta:hover .sim-rond:nth-child(1){transform:translateY(-3px) rotate(-6deg)}
+.sim-cta:hover .sim-rond:nth-child(2){transform:translateY(-5px)}
+.sim-cta:hover .sim-rond:nth-child(3){transform:translateY(-3px) rotate(6deg)}
+.sim-cta-t{min-width:0;flex:1;margin-left:10px}
+.sim-cta-t b{font-size:20px;color:var(--head)}
 .sim-cta-go{display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 22px;border-radius:999px;background:var(--primary);color:var(--on-primary);font-weight:600;font-size:15px;white-space:nowrap;flex:none;transition:transform .4s var(--ease)}
 .sim-cta:hover .sim-cta-go{transform:translateX(3px)}
 .sim-cta-go .kbd{background:rgba(255,255,255,.18);color:inherit;border-color:rgba(255,255,255,.3)}
 
-.sim-modal{max-width:840px;padding:28px 32px}
-.sim-etape{display:flex;align-items:center;gap:10px;margin:20px 0 10px}
-.sim-etape h3{font-size:15px;font-weight:600;color:var(--head)}
-.sim-etape > span:last-child:not(.sim-n){margin-left:auto}
-.sim-n{position:relative;width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--link);flex:none;transition:background .35s var(--ease),color .35s var(--ease)}
+/* goutte dans un cercle blanc */
+.sim-rond{display:inline-grid;place-items:center;width:56px;height:56px;border-radius:50%;background:#fff;flex:none;box-shadow:0 4px 14px -4px rgba(7,61,39,.28),inset 0 0 0 1px rgba(7,61,39,.06)}
+.sim-rond .sim-goutte{width:46%;height:auto}
+
+/* fenêtre : 80vw, hauteur fixe, aucun défilement */
+.overlay#simOverlay .modal.sim-modal{width:80vw;max-width:none;height:min(680px,calc(100dvh - 32px));overflow:hidden;display:flex;flex-direction:column;padding:26px 32px}
+#simCorps{flex:1;min-height:0;display:flex;flex-direction:column;--sim-c:#1F704F}
+.sim-pas{display:flex;align-items:center;gap:10px;margin:18px 0 16px}
+.sim-pas-b{display:flex;align-items:center;gap:10px;min-width:0;padding:6px 14px 6px 6px;border-radius:999px;cursor:pointer;transition:background .3s var(--ease)}
+.sim-pas-b:hover:not([disabled]){background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.sim-pas-b[disabled]{cursor:default;opacity:.5}
+.sim-pas-b .t{font-size:14px;font-weight:600;color:var(--muted);transition:color .3s var(--ease)}
+.sim-pas-b .v{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sim-pas-b.on .t,.sim-pas-b.fait .t{color:var(--head)}
+.sim-pas-l{flex:1;height:2px;min-width:16px;border-radius:2px;background:var(--hair-2)}
+.sim-n{position:relative;width:28px;height:28px;border-radius:50%;display:inline-grid;place-items:center;font-size:12.5px;font-weight:700;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--link);flex:none;transition:background .35s var(--ease),color .35s var(--ease),box-shadow .35s var(--ease)}
 .sim-n > *{grid-area:1/1;transition:opacity .3s var(--ease),transform .35s var(--ease)}
 .sim-n svg.i{width:15px;height:15px;stroke-width:2.6;opacity:0;transform:scale(.5)}
-.sim-etape.fait .sim-n{background:var(--action);color:#fff}
-.sim-etape.fait .sim-n b{opacity:0;transform:scale(.5)}
-.sim-etape.fait .sim-n svg.i{opacity:1;transform:none}
+.sim-pas-b.on .sim-n{background:var(--action);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 25%,transparent)}
+.sim-pas-b.fait:not(.on) .sim-n{background:var(--action);color:#fff}
+.sim-pas-b.fait:not(.on) .sim-n b{opacity:0;transform:scale(.5)}
+.sim-pas-b.fait:not(.on) .sim-n svg.i{opacity:1;transform:none}
+.sim-scene{position:relative;flex:1;min-height:0;overflow:hidden;margin:0 -8px}
+.sim-rail{display:flex;height:100%;transition:transform .55s var(--ease)}
+.sim-ecran{flex:0 0 100%;height:100%;padding:4px 8px;display:flex;flex-direction:column;justify-content:center;opacity:.35;transition:opacity .45s var(--ease)}
+.sim-ecran.on{opacity:1}
 
-/* 1. produits */
-.sim-prods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.sim-prod{display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;cursor:pointer;transition:background .3s var(--ease),border-color .3s var(--ease),box-shadow .3s var(--ease),transform .3s var(--ease)}
-.sim-prod .sim-goutte{width:28px;height:34px;flex:none;filter:saturate(.75);opacity:.85;transition:filter .3s var(--ease),opacity .3s var(--ease)}
-.sim-prod-t{display:flex;flex-direction:column;gap:2px;min-width:0}
-.sim-prod b{font-size:14px;color:var(--head)}
-.sim-prod small{font-size:12px;color:var(--muted)}
-.sim-prod:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);transform:translateY(-1px)}
-.sim-prod:hover .sim-goutte{filter:none;opacity:1}
-.sim-prod[aria-checked="true"]{background:color-mix(in srgb,var(--accent) 14%,var(--tile));border-color:color-mix(in srgb,var(--link) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
-.sim-prod[aria-checked="true"] .sim-goutte{filter:drop-shadow(0 3px 6px rgba(0,0,0,.18));opacity:1}
-.sim-prod:focus-visible{outline:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 30%,transparent)}
+/* écran 1 : produits */
+.sim-prods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.sim-prod{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:220px;padding:22px 16px;text-align:center;cursor:pointer;transition:background .3s var(--ease),border-color .3s var(--ease),box-shadow .3s var(--ease),transform .35s var(--ease)}
+.sim-prod .sim-rond{width:84px;height:84px;margin-bottom:8px;transition:transform .4s var(--ease)}
+.sim-prod b{font-size:17px;color:var(--head)}
+.sim-prod small{font-size:13px;color:var(--muted)}
+.sim-prod:hover{border-color:color-mix(in srgb,var(--accent) 50%,transparent);transform:translateY(-3px)}
+.sim-prod:hover .sim-rond{transform:translateY(-2px) scale(1.04)}
+.sim-prod[aria-checked="true"]{background:color-mix(in srgb,var(--accent) 14%,var(--tile));border-color:color-mix(in srgb,var(--link) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+.sim-prod:focus-visible{outline:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent)}
 
-/* 2. volume : cuve + saisie + réglette */
-.sim-vol{display:grid;grid-template-columns:88px minmax(0,1fr);gap:22px;align-items:stretch}
-.sim-cuve{position:relative;border-radius:22px 22px 16px 16px;background:color-mix(in srgb,var(--text) 5%,transparent);border:2px solid var(--hair-2);overflow:hidden;min-height:190px;
-  box-shadow:inset 0 8px 16px -10px rgba(0,0,0,.18)}
+/* écran 2 : volume */
+.sim-vol{display:grid;grid-template-columns:110px minmax(0,1fr);gap:28px;align-items:stretch;height:100%;max-height:420px;width:100%;max-width:900px;margin:0 auto}
+.sim-cuve{position:relative;border-radius:26px 26px 18px 18px;background:color-mix(in srgb,var(--text) 5%,transparent);border:2px solid var(--hair-2);overflow:hidden;box-shadow:inset 0 8px 16px -10px rgba(0,0,0,.18)}
 .sim-liquide{position:absolute;inset:0;transform-origin:bottom;transform:scaleY(0);transition:transform .6s cubic-bezier(.34,1.3,.5,1),background .5s var(--ease);
   background:linear-gradient(180deg,color-mix(in srgb,var(--sim-c) 70%,#fff) 0%,var(--sim-c) 70%)}
 .sim-liquide::before{content:"";position:absolute;left:-50%;right:-50%;top:-5px;height:10px;border-radius:50%;background:color-mix(in srgb,var(--sim-c) 55%,#fff);opacity:.7;animation:sim-vague 3.6s ease-in-out infinite alternate}
 @keyframes sim-vague{from{transform:translateX(-12%) scaleY(.7)}to{transform:translateX(12%) scaleY(1.1)}}
-.sim-grad{position:absolute;left:0;width:14px;height:0;border-top:2px solid color-mix(in srgb,var(--text) 22%,transparent)}
-.sim-cuve-l{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;font-weight:700;color:var(--head);font-variant-numeric:tabular-nums;text-shadow:0 0 6px var(--glass)}
-.sim-vol-c{display:flex;flex-direction:column;gap:10px;min-width:0}
-.sim-vol .in.big{min-height:56px;font-size:24px}
-.sim-vol .hint{font-size:12px;color:var(--muted)}
-.sim-regle{position:relative;padding:6px 0 20px}
+.sim-grad{position:absolute;left:0;width:16px;height:0;border-top:2px solid color-mix(in srgb,var(--text) 22%,transparent)}
+.sim-cuve-l{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:13px;font-weight:700;color:var(--head);font-variant-numeric:tabular-nums;text-shadow:0 0 6px var(--glass)}
+.sim-vol-c{display:flex;flex-direction:column;justify-content:center;gap:16px;min-width:0}
+.sim-vol .in.big{min-height:68px;font-size:30px}
+.sim-regle{position:relative;padding:6px 0 22px}
 .sim-piste{position:absolute;left:0;right:0;top:15px;height:8px;border-radius:999px;overflow:hidden;pointer-events:none}
 .sim-piste span{position:absolute;top:0;bottom:0}
 .sim-piste .ok{background:color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:inset -2px 0 0 var(--glass)}
@@ -1086,18 +1097,17 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .sim-regle input[type=range]{position:relative;width:100%;height:26px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
 .sim-regle input[type=range]::-webkit-slider-runnable-track{height:8px;background:transparent}
 .sim-regle input[type=range]::-moz-range-track{height:8px;background:transparent}
-.sim-regle input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-8px;border-radius:50%;background:var(--sim-c,#1F704F);border:4px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25);transition:transform .2s var(--ease)}
-.sim-regle input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--sim-c,#1F704F);border:4px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.sim-regle input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:var(--sim-c);border:4px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25);transition:transform .2s var(--ease),background .4s var(--ease)}
+.sim-regle input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--sim-c);border:4px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .sim-regle input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
 .sim-regle input[type=range]:focus-visible{outline:none}
 .sim-regle input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 35%,transparent)}
 .sim-regle-l{position:absolute;left:0;right:0;bottom:0;height:16px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .sim-regle-l span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.sim-rapides{display:flex;flex-wrap:wrap;gap:6px}
-.sim-rapides .chip{cursor:pointer;min-height:34px;padding:0 12px;font-size:13px;transition:background .25s var(--ease),color .25s var(--ease),transform .25s var(--ease)}
+.sim-rapides{display:flex;flex-wrap:wrap;gap:8px}
+.sim-rapides .chip{cursor:pointer;min-height:38px;padding:0 16px;font-size:13.5px;transition:background .25s var(--ease),color .25s var(--ease),transform .25s var(--ease)}
 .sim-rapides .chip:hover{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--link);transform:translateY(-1px)}
-/* interrupteur Urgence */
-.modal label.sim-urg{flex-direction:row;align-items:center;gap:12px;font-weight:400;cursor:pointer;margin-top:2px}
+.modal label.sim-urg{flex-direction:row;align-items:center;gap:12px;font-weight:400;cursor:pointer;font-size:14px}
 .sim-urg input{position:absolute;opacity:0;pointer-events:none}
 .sim-urg .sw{position:relative;width:46px;height:26px;border-radius:999px;background:color-mix(in srgb,var(--text) 14%,transparent);flex:none;transition:background .3s var(--ease)}
 .sim-urg .sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.2);transition:transform .35s cubic-bezier(.34,1.4,.5,1)}
@@ -1106,38 +1116,32 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .sim-urg input:checked + .sw i{transform:translateX(20px)}
 .sim-urg input:checked + .sw svg.i{color:var(--warn);fill:color-mix(in srgb,var(--warn) 30%,transparent)}
 .sim-urg input:focus-visible + .sw{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 30%,transparent)}
-.sim-urg .t{display:flex;flex-direction:column;gap:1px;font-size:13.5px}
-.sim-urg .t b{font-weight:600;color:var(--head)}
-.sim-urg .t small{font-size:12px;color:var(--muted)}
+.sim-urg .t b{color:var(--head)}
+.sim-voir{align-self:flex-end}
+.sim-voir svg.i{width:18px;height:18px}
 
-/* 3. prix */
-.sim-res{min-height:120px}
-.sim-vide{display:flex;align-items:center;justify-content:center;gap:14px;padding:22px 20px;border-radius:var(--r-md);border:1px dashed var(--hair-2);color:var(--muted);font-size:14px}
-.sim-vide .sim-goutte{width:26px;height:31px;flex:none;animation:sim-flotte 2.6s ease-in-out infinite alternate}
-@keyframes sim-flotte{from{transform:translateY(-3px)}to{transform:translateY(3px)}}
-.sim-motif{display:flex;gap:10px;align-items:flex-start;margin-bottom:12px;padding:12px 14px;border-radius:var(--r-md);font-size:13.5px;color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
-.sim-motif svg.i{width:18px;height:18px;flex:none;margin-top:1px}
-.sim-vars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.sim-var{position:relative;padding:16px 18px;min-width:0;overflow:hidden}
-.sim-var::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--c,transparent)}
-.sim-var-h{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-height:28px}
+/* écran 3 : prix, totaux en vedette */
+.sim-res{display:flex;flex-direction:column;gap:12px;width:100%}
+.sim-motif{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:var(--r-md);font-size:13.5px;color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.sim-motif svg.i{width:18px;height:18px;flex:none}
+.sim-vars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.sim-var{position:relative;padding:20px 24px 18px;min-width:0;overflow:hidden}
+.sim-var::before{content:"";position:absolute;inset:0 0 auto 0;height:5px;background:var(--c,transparent)}
+.sim-var-h{display:flex;align-items:center;gap:10px;margin-bottom:12px;min-height:28px}
 .sim-var-h .pastille{width:8px;height:22px;border-radius:4px;flex:none}
-.sim-var-h b{font-size:14px;color:var(--head);min-width:0;flex:1}
-.sim-prix{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.sim-prix b{font-size:30px;line-height:1.1;font-weight:700;color:var(--head);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-.sim-prix span{font-size:13px;color:var(--muted)}
-.sim-ht{font-size:14px;color:var(--text);margin-top:2px;font-variant-numeric:tabular-nums}
-.sim-det{margin-top:12px;padding-top:10px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:6px}
+.sim-var-h b{font-size:15px;color:var(--head);min-width:0;flex:1}
+.sim-total{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.sim-total span{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.sim-total b{font-size:clamp(28px,3.1vw,40px);line-height:1.1;font-weight:700;color:var(--head);letter-spacing:-.015em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sim-total.ht{margin-top:4px}
+.sim-total.ht b{font-size:clamp(19px,1.9vw,24px);font-weight:600;color:var(--text)}
+.sim-det{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:6px}
 .sim-det > div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px}
 .sim-det dt{color:var(--muted);white-space:nowrap}
-.sim-det dd{text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
-.sim-det dd small{display:block;font-size:12px;color:var(--muted)}
-.sim-det .tot dd b{font-size:16px;color:var(--head)}
-.sim-ecart{margin-top:10px;font-size:12.5px;color:var(--muted)}
-.sim-var.dec .sim-dec{font-size:15px;font-weight:600;color:var(--muted);padding:14px 0 6px}
-/* incitation palier suivant */
-.sim-astuce{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:12px 16px;border-radius:var(--r-md);text-align:left;cursor:pointer;
-  background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);color:var(--text);font-size:13.5px;
+.sim-det dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
+.sim-var.dec .sim-dec{font-size:18px;font-weight:600;color:var(--muted);padding:26px 0 18px}
+.sim-astuce{display:flex;align-items:center;gap:12px;width:100%;padding:11px 16px;border-radius:var(--r-md);text-align:left;cursor:pointer;
+  background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);color:var(--text);font-size:14px;
   transition:background .3s var(--ease),border-color .3s var(--ease)}
 .sim-astuce:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
 .sim-astuce > svg.i{width:20px;height:20px;flex:none;color:var(--link)}
@@ -1146,22 +1150,44 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .sim-astuce .go{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--link);white-space:nowrap;flex:none}
 .sim-astuce .go svg.i{width:16px;height:16px;transition:transform .3s var(--ease)}
 .sim-astuce:hover .go svg.i{transform:translateX(3px)}
-.sim-pal{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-.sim-pal:empty{display:none}
-.sim-pied{margin-top:12px;font-size:12.5px;color:var(--muted)}
-#simCopier.ok{background:var(--ok)}
-@media (prefers-reduced-motion:reduce){.sim-liquide::before,.sim-vide .sim-goutte{animation:none}.sim-liquide{transition-duration:.15s}}
-@media (max-width:720px){
-  .sim-cta{flex-wrap:wrap;gap:14px;padding:18px}
+.sim-actions,.sim-envoi{display:flex;justify-content:flex-end;align-items:center;gap:10px}
+.sim-actions[hidden],.sim-envoi[hidden]{display:none}
+.sim-envoi .money{flex:1;max-width:420px}
+.sim-envoi .money .in{padding-right:46px}
+.sim-envoi .money em svg.i{width:18px;height:18px}
+#simCopier.ok{background:var(--ok);color:#fff}
+@media (prefers-reduced-motion:reduce){.sim-liquide::before{animation:none}.sim-liquide,.sim-rail{transition-duration:.01s}}
+@media (max-width:900px){
+  .overlay#simOverlay .modal.sim-modal{width:calc(100vw - 16px);height:calc(100dvh - 16px);padding:18px 16px}
+  .sim-pas{margin:12px 0 10px;gap:4px}
+  .sim-pas-b{padding:4px 8px 4px 4px;gap:6px}
+  .sim-pas-b .v{display:none}
+  .sim-prods{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .sim-prod{min-height:0;padding:16px 10px}
+  .sim-prod .sim-rond{width:64px;height:64px}
+  .sim-prod b{font-size:15px}
+  .sim-vol{grid-template-columns:1fr;max-height:none}
+  .sim-cuve,.sim-regle-l{display:none}
+  .sim-vol-c{gap:14px}
+  .sim-voir{align-self:stretch}
+  .sim-vars{gap:8px}
+  .sim-var{padding:14px 12px 12px}
+  .sim-var-h{margin-bottom:8px}
+  .sim-var-h b{font-size:13px}
+  .sim-var-h .chip{display:none}
+  .sim-total{flex-direction:column;gap:0}
+  .sim-total span{font-size:11px}
+  .sim-total b{font-size:22px}
+  .sim-total.ht b{font-size:16px}
+  .sim-det{margin-top:8px;padding-top:8px}
+  .sim-det > div{flex-direction:column;gap:0;font-size:12px}
+  .sim-det dd{text-align:left}
+  .sim-astuce{font-size:12.5px;padding:10px 12px}
+  .sim-astuce .go{display:none}
+  .sim-actions .btn,.sim-envoi .btn{flex:1;padding:0 12px}
+  .sim-envoi{flex-wrap:wrap}
+  .sim-envoi .money{flex-basis:100%;max-width:none}
+  .sim-cta{flex-wrap:wrap;gap:14px;padding:16px}
   .sim-cta-go{width:100%;justify-content:center}
   .sim-cta-go .kbd{display:none}
-  .sim-modal{padding:22px 18px}
-  .sim-prods{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .sim-vol{grid-template-columns:1fr}
-  .sim-cuve,.sim-regle-l,.sim-prod small,.sim-vol .hint{display:none}
-  .sim-regle{padding-bottom:4px}
-  .sim-prod{padding:10px 12px;gap:10px}
-  .sim-vars{grid-template-columns:1fr}
-  .sim-astuce{flex-wrap:wrap}
-  .sim-etape[data-etape="3"]{flex-wrap:wrap}
 }

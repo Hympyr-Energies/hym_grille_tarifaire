@@ -82,3 +82,17 @@ test('palier suivant : seuil, litres manquants et gain au litre', () => {
   assert.equal(C.palierSuivant(G, 'gasoil', 800), null);
   assert.deepEqual(C.palierSuivant(G, 'fioul', 300), { litres: 500, manque: 200, ttc_l: 1.2, gain_l: null, libelle: '0,5 à 1 m³' });
 });
+
+test('e-mail devis : copies de la fonction Edge identiques, contenu client sans indice interne', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['calcul.js', 'simu-mail.js'])
+    assert.equal(readFileSync(new URL('../supabase/functions/gt-simu-envoi/partage/' + f, import.meta.url), 'utf8'), readFileSync(new URL('../js/' + f, import.meta.url), 'utf8'), f);
+  const M = require('../js/simu-mail.js');
+  const m = M.composer(C.simuler(G, 'fioul', 1500), { produit: 'fioul', fin: '2026-12-17', tva: 20, signataire: 'Jean <Test>' });
+  assert.equal(m.sujet, 'Votre tarif Hympyr Energies : 1 500 litres de fioul domestique');
+  assert.match(m.html, /1 725,00 €/); assert.match(m.html, /1 437,50 € HT/); assert.match(m.html, /ESSO Fioul 4 saisons plus/);
+  assert.match(m.html, /jusqu'au 17\/12\/2026/); assert.match(m.html, /Jean &lt;Test&gt;/);
+  assert.doesNotMatch(m.html + m.texte, /PRFOD|PRGNR|FOD\d|GNR\d|palier/i);
+  const u = M.composer(C.simuler(G, 'gasoil', 1000), { produit: 'gasoil' });
+  assert.match(u.html, /Nous consulter/);
+});

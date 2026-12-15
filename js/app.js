@@ -1032,6 +1032,8 @@ function decrireJournal(e) {
     }
     case 'acces_retire':
       return { t: 'Accès retiré', i: 'key', c: 'acces', p: `${d.email || 'Compte supprimé'} · était ${roleL(d.role_avant)}`, l: [] };
+    case 'simu_envoi':
+      return { t: 'Devis du simulateur envoyé au client', i: 'send', c: '', p: `${d.litres ? C.format(d.litres, 0) + ' L' : ''}${d.urgence ? ' · urgence' : ''}`, l: [`À : ${d.a || ''}`, ...((d.prix || []).filter(x => x.total_ttc !== null).map(x => `${x.nom} : ${eur(x.total_ttc)} TTC`))] };
     case 'envoi_email':
       return d.statut === 'envoye'
         ? { t: d.motif === 'modification' ? 'Rectificatif envoyé par e-mail' : 'Grille envoyée par e-mail', i: 'mail', c: '', p: (d.nb ? `Grille n° ${d.grille_id} · de ${d.de} à ${d.nb} personnes : ${(d.destinataires || []).join(', ')}` : `De ${d.de} à ${d.a}, copie ${d.copie} · ${d.fichier}`) + (d.commentaire ? ` · Commentaire : « ${d.commentaire.length > 220 ? d.commentaire.slice(0, 220) + '…' : d.commentaire} »` : ''), l: [] }
@@ -1041,7 +1043,7 @@ function decrireJournal(e) {
 }
 function listeHistorique(anim) {
   const box = $('#histList');
-  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_') || e.action.startsWith('cli_') || e.action.startsWith('spec_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' || e.action.startsWith('rappel_') }[S.histFiltre];
+  const fl = { tout: () => true, grille: e => e.action.startsWith('grille') || e.action === 'ordre_modifie', tp: e => e.action.startsWith('tp_') || e.action.startsWith('cli_') || e.action.startsWith('spec_'), formules: e => e.action === 'formules_modifiees', acces: e => e.action.startsWith('acces'), envoi: e => e.action === 'envoi_email' || e.action === 'simu_envoi' || e.action.startsWith('rappel_') }[S.histFiltre];
   const l = S.journal.filter(fl);
   if (!l.length) { box.innerHTML = `<div class="empty"><span class="ic">${ic('clock')}</span><h3>Rien pour le moment</h3><p>Chaque action sur la grille sera consignée ici, avec sa date et son heure.</p></div>`; return; }
   box.innerHTML = l.map(e => { const x = decrireJournal(e), { j, h } = dateHeure(e.le);
