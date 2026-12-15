@@ -227,11 +227,11 @@ function renderGrille() {
       <div class="txt"><span class="label">Grille en vigueur${S.manuel && S.manuel[1] ? ' · choisie à la main' : ''}</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
         <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}.${modif} Prix en € par m³, TVA ${C.format(g.tva, 0)} %.</p>
         ${S.admin ? `<div class="btn-row" style="margin-top:14px">${actionsGrille(g)}</div>` : ''}</div>
-      <div class="btn-row"><button class="btn ${S.admin ? 'ghost ' : ''}mag" data-act="simuler">${ic('calc')}Simuler un prix</button>
-        <button class="btn ghost mag" data-act="mode-calcul">${ic('sliders')}Mode de calcul</button>
+      <div class="btn-row"><button class="btn ghost mag" data-act="mode-calcul">${ic('sliders')}Mode de calcul</button>
         <button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
         ${S.admin ? `<button class="btn mag" data-act="nouvelle">${ic('plus')}Nouvelle grille</button>` : ''}</div>
     </div>
+    ${typeof ctaSimulateur === 'function' ? ctaSimulateur() : ''}
     <div class="stats" data-st>
       <div class="tile stat periode"><span>Période d'effectivité</span><b>${C.dateFr(g.debut)} → ${C.dateFr(g.fin)}</b><small>${esc(etatPeriode(g))}</small></div>
       <div class="tile stat"><span>Prix de référence fioul · PRFOD TTC</span><b>${eur(g.prfod_ttc)}</b><small>${deltaTexte(g.prfod_ttc, p && p.prfod_ttc)}</small></div>

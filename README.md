@@ -83,7 +83,7 @@ Demande de Quentin du 14/12/2026. Écran **Rappels** (rail, adresse `#rappels`) 
 
 ## Simulateur de prix
 
-Bouton « Simuler un prix » de la grille interne (aussi dans la recherche Ctrl K et le menu mobile), ouvert à tous les rôles.
+Carte « Simulateur de prix » mise en avant sur la grille interne, touche S partout dans l'outil, recherche Ctrl K et menu mobile ; ouvert à tous les rôles. Côté visuel : gouttes de couleur des produits, cuve qui se remplit, réglette des paliers (vert = prix en grille, hachuré = décideur), étapes cochées, astuce « plus que X L pour le palier suivant ». Prix et montants jamais animés (charte).
 1. Produit : fioul domestique, GNR TP, GNR agricole ou gasoil routier.
 2. Volume : en litres (« 1500 », « 1 500 L ») ou en m³ avec l'unité (« 1,5 m3 »), plus des volumes courants en un clic. Case « Urgence » = forfait dépannage journée (tarif du palier 100-499 L, quel que soit le volume), si la grille a ce palier.
 3. Prix de l'ordinaire et de sa variante additivée : au litre (4 décimales), au m³ et total, en TTC et en HT (HT du total = TTC du total ÷ 1,2), plus l'écart additivé/ordinaire.
