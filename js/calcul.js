@@ -78,6 +78,75 @@
         : { produit: p.k, id: l ? l.id : null, mode: 'decideur', ttc: null, ht: null };
     });
   }
+  /* ---------- Simulateur de prix (15/12/2026) ----------
+     Un produit « de base » et sa variante additivée, un volume en litres : le simulateur retrouve le palier
+     de la grille qui couvre ce volume et donne le prix au litre, au m³ et le total, en HT et en TTC.
+     Il ne calcule rien de neuf : il lit les lignes de la grille enregistrée (prix calculés par la base). */
+  const SIMU_PRODUITS = [
+    { k: 'fioul', nom: 'Fioul domestique', sous: 'Particuliers', ordinaire: 'FOD_O', additive: 'FOD_A' },
+    { k: 'gnr_tp', nom: 'GNR TP', sous: 'Professionnels TP', ordinaire: 'GNR_O', additive: 'GNR_A' },
+    { k: 'gnr_agri', nom: 'GNR agricole', sous: 'Professionnels agricoles', ordinaire: 'GNR_AGRI_O', additive: 'GNR_AGRI_A' },
+    { k: 'gasoil', nom: 'Gasoil routier', sous: 'Toujours sur demande', ordinaire: 'GASOIL', additive: 'GASOIL_EFF' }
+  ];
+  const VOLUME_MAX_L = 100000;
+  /* Saisie d'un volume (loi de Postel) : « 1500 », « 1 500 L », « 1500 litres », « 1,5 m3 », « 1.5 m³ ».
+     Sans unité, c'est un nombre de litres. Renvoie un nombre entier de litres (> 0), ou null. */
+  function lireVolume(saisie) {
+    let s = String(saisie ?? '').toLowerCase().replace(/[\s\u00a0\u202f]/g, '');
+    if (!s) return null;
+    let m3 = false;
+    if (/(m3|m³)$/.test(s)) { m3 = true; s = s.replace(/(m3|m³)$/, ''); }
+    else s = s.replace(/(litres?|l)$/, '');
+    if (!/^\d+([.,]\d+)?$/.test(s)) return null;
+    const n = parseFloat(s.replace(',', '.'));
+    const litres = Math.round(m3 ? n * 1000 : n);
+    return litres > 0 && litres <= VOLUME_MAX_L ? litres : null;
+  }
+  /* Position du palier qui couvre un volume en m³ (bornes incluses), ou -1 */
+  function palierDuVolume(paliers, m3) {
+    const v = arrondi3(m3);
+    return (paliers || []).findIndex(p => p && v >= p.min - 1e-9 && (p.max === null || p.max === undefined || v <= p.max + 1e-9));
+  }
+  const arrondi3b = n => Math.round((n + Number.EPSILON) * 1000) / 1000;
+  /* Prix au litre à 4 décimales (comme le barème DIREM) : 1 416,50 €/m³ = 1,4165 €/l, sans perte visible */
+  const arrondi4 = n => Math.round((n + Number.EPSILON) * 10000) / 10000;
+  /* Simulation. grille = { lignes, paliers?, tva } ; produit = clé de SIMU_PRODUITS ; litres = entier ;
+     urgence = true pour le forfait dépannage journée (prix du palier 100-499 L, tout volume).
+     Renvoie { litres, m3, palier, libelle, urgence, motif, variantes: [{ produit, nom, additive, mode, ht_m3, ttc_m3, ht_l, ttc_l, total_ht, total_ttc }] }.
+     motif : null, 'sous_minimum' (volume sous le premier palier), 'urgence_indispo' (pas de palier 100-499 L). */
+  function simuler(grille, produit, litres, { urgence = false } = {}) {
+    const sp = SIMU_PRODUITS.find(x => x.k === produit);
+    if (!sp) throw new Error('Produit inconnu : ' + produit);
+    const paliers = paliersDe(grille), lignes = (grille && grille.lignes) || [];
+    const m3 = arrondi3b(litres / 1000), tva = grille && Number.isFinite(+grille.tva) && grille.tva !== null ? +grille.tva : null;
+    let palier = -1, motif = null;
+    if (urgence) { palier = palierDepannage(paliers); if (palier < 0) motif = 'urgence_indispo'; }
+    else { palier = palierDuVolume(paliers, m3); if (palier < 0 && paliers.length && m3 < paliers[0].min) motif = 'sous_minimum'; }
+    const nomDe = k => (PRODUITS.find(p => p.k === k) || AUTRES.find(a => a.k === k) || { nom: k }).nom;
+    const variantes = [sp.ordinaire, sp.additive].map((k, i) => {
+      const base = { produit: k, nom: nomDe(k), additive: i === 1 };
+      const l = palier < 0 ? null : lignes.find(x => x.produit === k && x.palier === palier);
+      if (!l || l.mode === 'decideur' || l.ttc === null || l.ttc === undefined) return { ...base, mode: 'decideur' };
+      return { ...base, mode: 'prix', ht_m3: l.ht, ttc_m3: l.ttc,
+        ht_l: arrondi4(l.ht / 1000), ttc_l: arrondi4(l.ttc / 1000),
+        total_ttc: arrondi(l.ttc * m3),
+        total_ht: tva !== null ? arrondi(arrondi(l.ttc * m3) / (1 + tva / 100)) : arrondi(l.ht * m3) };
+    });
+    const p = palier >= 0 ? paliers[palier] : null;
+    return { litres, m3, palier, libelle: urgence && p ? DEPANNAGE.nom : (p ? libCourt(p) : null), urgence: !!urgence, motif, variantes };
+  }
+  /* Texte prêt à coller (e-mail, SMS, note CRM). Aucun indice interne (PRFOD, PRGNR…) : seulement des prix. */
+  function texteSimulation(sim, { fin } = {}) {
+    const l = n => format(n, 4), lignes = [];
+    lignes.push(`Tarif Hympyr Energies pour ${format(sim.litres, 0)} litres${sim.urgence ? ' (livraison dans la journée)' : ''} :`);
+    for (const v of sim.variantes) {
+      if (v.mode !== 'prix') { lignes.push(`- ${v.nom} : prix sur demande`); continue; }
+      lignes.push(`- ${v.nom} : ${l(v.ttc_l)} € TTC le litre (${l(v.ht_l)} € HT), soit ${format(v.total_ttc)} € TTC (${format(v.total_ht)} € HT)`);
+    }
+    if (fin) lignes.push(`Prix valables jusqu'au ${dateFr(fin)}, sous réserve de disponibilité.`);
+    return lignes.join('\n');
+  }
+
   /* Produits hors calcul, toujours sur demande au décideur (affichés dans la grille et le PDF) */
   const AUTRES = [
     { k: 'GASOIL', nom: 'Gasoil', code: '2', couleur: '#E3B505' },
@@ -286,7 +355,8 @@
   const dateFichier = d => { const x = new Date(d); const p = n => String(n).padStart(2, '0'); return `${p(x.getDate())}${p(x.getMonth() + 1)}${x.getFullYear()}`; };
   const nomFichierPdf = enregistreLe => `grille_tarifaire_${dateFichier(enregistreLe)}.pdf`;
 
-  return { PALIERS_DEFAUT, MAX_PALIERS, DEPANNAGE, palierDepannage, depannage, libPalier, libCourt, libGroupe, paliersDe, verifierPaliers, ajouterPalier, supprimerPalier, blocageSuppression, trierPaliers, lireQuantite, nouvelId,
+  return { SIMU_PRODUITS, VOLUME_MAX_L, lireVolume, palierDuVolume, simuler, texteSimulation,
+    PALIERS_DEFAUT, MAX_PALIERS, DEPANNAGE, palierDepannage, depannage, libPalier, libCourt, libGroupe, paliersDe, verifierPaliers, ajouterPalier, supprimerPalier, blocageSuppression, trierPaliers, lireQuantite, nouvelId,
     PRODUITS, SEGMENTS, PALIERS, DEPOTS, AUTRES, FAMILLES, FORMULES_DEFAUT, TICPE_DEFAUT, TVA_DEFAUT, REFERENCES,
     arrondi, lireMontant, verifierFormules, calculer, decrire, format, dateFr, dateFichier, nomFichierPdf };
 });

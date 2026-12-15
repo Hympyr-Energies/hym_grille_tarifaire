@@ -39,6 +39,8 @@ const I = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
+  calc: '<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8.5 6.5h7"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/>',
+  copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4.5h6V7"/>'
 };
 const ic = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
@@ -225,7 +227,8 @@ function renderGrille() {
       <div class="txt"><span class="label">Grille en vigueur${S.manuel && S.manuel[1] ? ' · choisie à la main' : ''}</span><h1 style="margin-top:8px"><span data-nom-outil>${esc(window.HYM_NOM_OUTIL ? HYM_NOM_OUTIL() : 'Grille tarifaire')}</span></h1>
         <p>Enregistrée le ${j} à ${h} par ${esc(g.cree_par_email)}.${modif} Prix en € par m³, TVA ${C.format(g.tva, 0)} %.</p>
         ${S.admin ? `<div class="btn-row" style="margin-top:14px">${actionsGrille(g)}</div>` : ''}</div>
-      <div class="btn-row"><button class="btn ghost mag" data-act="mode-calcul">${ic('sliders')}Mode de calcul</button>
+      <div class="btn-row"><button class="btn ${S.admin ? 'ghost ' : ''}mag" data-act="simuler">${ic('calc')}Simuler un prix</button>
+        <button class="btn ghost mag" data-act="mode-calcul">${ic('sliders')}Mode de calcul</button>
         <button class="btn ghost mag" data-act="pdf" data-id="${g.id}">${ic('down')}Télécharger le PDF</button>
         ${S.admin ? `<button class="btn mag" data-act="nouvelle">${ic('plus')}Nouvelle grille</button>` : ''}</div>
     </div>
@@ -1056,6 +1059,7 @@ document.addEventListener('click', async e => {
   switch (b.dataset.act) {
     case 'nouvelle': ouvrirNouvelle(); break;
     case 'mode-calcul': ouvrirCalcul(); break;
+    case 'simuler': ouvrirSimulateur(); break;
     case 'annuler-nouvelle': fermerNouvelle(); break;
     case 'voir-courante': fermerNouvelle(); break;
     case 'voir': if (g) voirGrille(g); break;

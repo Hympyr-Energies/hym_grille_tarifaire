@@ -176,6 +176,7 @@ function ouvrirCalcul() {
 /* ---------- menu général (mobile) ---------- */
 const ACTIONS_MENU = {
   calcul: () => ouvrirCalcul(),
+  simuler: () => ouvrirSimulateur(),
   ticket: () => ouvrir($('#ticketOverlay')),
   theme: () => basculerTheme()
 };
@@ -187,6 +188,7 @@ function ouvrirMenu() {
       <button type="button" class="menu-item" data-route="${g.route}">${ic(g.ic)}<span>${esc(g.nom)}</span>${ic('go', 'i go')}</button>
       ${subs.length > 1 ? `<div class="menu-subs">${subs.map(r => `<button type="button" class="menu-sub ${r === S.route ? 'on' : ''}" data-route="${r}">${esc(ROUTES[r].nom)}</button>`).join('')}</div>` : ''}</div>`;
   }).join('') + `<div class="menu-sep"></div>
+    <button type="button" class="menu-item" data-menu-act="simuler">${ic('calc')}<span>Simuler un prix</span></button>
     <button type="button" class="menu-item" data-menu-act="calcul">${ic('sliders')}<span>Mode de calcul de la grille interne</span></button>
     <button type="button" class="menu-item" data-menu-act="theme">${ic('moon')}<span>${root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}</span></button>
     <button type="button" class="menu-item" data-menu-act="ticket">${ic('ticket')}<span>Envoyer un ticket</span></button>
@@ -228,6 +230,7 @@ function indexRecherche() {
     faire: async () => { S.archDate = g.debut; S.archAnnee = 'tout'; if (S.route === 'archives/produits') renderTab('archives'); else await naviguer('archives/produits'); }
   }));
   const act = (titre, sous, i, mots, faire, admin) => { if (!admin || S.admin) L.push({ t: 'action', titre, sous, ic: i, mots, faire }); };
+  act('Simuler un prix', 'Produit, volume, prix HT et TTC de la grille en vigueur', 'calc', 'simulateur simulation devis tarif client litres volume prix additive', () => ouvrirSimulateur());
   act('Mode de calcul de la grille interne', 'Grilles tarifaires · Grille interne', 'sliders', 'formules tva ticpe calcul', () => ouvrirCalcul());
   act('Télécharger le PDF de la grille en vigueur', 'Grilles tarifaires · Grille interne', 'down', 'pdf imprimer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="pdf"]'); if (b) b.click(); }));
   act('Créer une grille interne', 'Nouvelle grille fioul et GNR', 'plus', 'nouvelle ajouter enregistrer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="nouvelle"]'); if (b) b.click(); }), true);
