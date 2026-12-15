@@ -13,7 +13,7 @@
 // contact@ doit être dans le périmètre RBAC Exchange de l'application (voir README, « Envoi du simulateur »).
 
 import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/calcul.js";
-import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@COMMIT_DEVIS/js/devis.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@c143808a77d32e17bddf5be61811bd30589ae360/js/devis.js";
 
 // deno-lint-ignore no-explicit-any
 const G = globalThis as any;
