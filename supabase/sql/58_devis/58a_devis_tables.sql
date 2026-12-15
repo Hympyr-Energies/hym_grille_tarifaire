@@ -1,4 +1,4 @@
--- Grille tarifaire · Devis du simulateur (15/12/2026) · 1/2 : tables. Rejouable. Puis 58b et 58c.
+-- Grille tarifaire · Devis du simulateur (15/12/2026) · 1/3 : tables. Rejouable. Puis 58b et 58c.
 -- gt_simu_reglages : modes et types de paiement, majorations, mentions du devis (une seule ligne, id = 1).
 --   Vide = valeurs par défaut de js/devis.js (gabarit papier).
 -- gt_devis : un devis généré = un numéro (DV2026-00001…), le client, le contenu chiffré.
