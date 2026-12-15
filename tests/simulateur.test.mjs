@@ -83,10 +83,10 @@ test('palier suivant : seuil, litres manquants et gain au litre', () => {
   assert.deepEqual(C.palierSuivant(G, 'fioul', 300), { litres: 500, manque: 200, ttc_l: 1.2, gain_l: null, libelle: '0,5 à 1 m³' });
 });
 
-test('e-mail devis : copies de la fonction Edge identiques, contenu client sans indice interne', async () => {
+test('e-mail devis : code de la page importé par la fonction Edge, contenu client sans indice interne', async () => {
   const { readFileSync } = await import('node:fs');
-  for (const f of ['calcul.js', 'simu-mail.js'])
-    assert.equal(readFileSync(new URL('../supabase/functions/gt-simu-envoi/partage/' + f, import.meta.url), 'utf8'), readFileSync(new URL('../js/' + f, import.meta.url), 'utf8'), f);
+  const src = readFileSync(new URL('../supabase/functions/gt-simu-envoi/index.ts', import.meta.url), 'utf8');
+  for (const f of ['calcul.js', 'simu-mail.js']) assert.match(src, new RegExp('hym_grille_tarifaire@[0-9a-f]{40}/js/' + f.replace('.', '\.')), f);
   const M = require('../js/simu-mail.js');
   const m = M.composer(C.simuler(G, 'fioul', 1500), { produit: 'fioul', fin: '2026-12-17', tva: 20, signataire: 'Jean <Test>' });
   assert.equal(m.sujet, 'Votre tarif Hympyr Energies : 1 500 litres de fioul domestique');

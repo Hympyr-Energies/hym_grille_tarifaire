@@ -3,15 +3,15 @@
 //
 // Requête de la page : { grille_id, produit, litres, urgence, email }.
 // - Réservé aux utilisateurs de l'outil grille_tarifaire (lecteur ou admin), vérifié par la base avec leur jeton (gt_role).
-// - Les prix ne viennent JAMAIS de la page : la fonction relit la grille en base et refait la simulation avec la même
-//   logique que la page (partage/calcul.js = copie de js/calcul.js, vérifiée par tests/simulateur.test.mjs).
+// - Les prix ne viennent JAMAIS de la page : la fonction relit la grille en base et refait la simulation avec le code
+//   de la page (js/calcul.js et js/simu-mail.js), figé au commit indiqué et servi par jsDelivr. À remonter quand ils changent.
 // - Un seul destinataire externe. Le commercial (adresse @hympyr.fr) est en copie cachée et reçoit les réponses (replyTo).
 // - Garde-fou : 20 devis par heure et par personne (compté dans gt_journal).
 // - Journal : gt_journal, action simu_envoi (SQL 57). Si le SQL 57 n'est pas encore passé, l'envoi part quand même.
 // Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi) ; facultatif GT_EXPEDITEUR (appro@hympyr.fr).
 
-import "./partage/calcul.js";
-import "./partage/simu-mail.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/calcul.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@b771bde7e395684664eea6bc0126c8bf107c8a42/js/simu-mail.js";
 
 // deno-lint-ignore no-explicit-any
 const G = globalThis as any;
