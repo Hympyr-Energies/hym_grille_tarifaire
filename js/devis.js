@@ -2,7 +2,7 @@
    Grille tarifaire Hympyr Energies · devis client du simulateur (demande de Quentin du 15/12/2026)
    Fichier pur, partagé par la page (fenêtre « Générer un devis », PDF) et la fonction Edge gt-simu-envoi
    (e-mail qui accompagne le PDF, importé par jsDelivr au commit indiqué dans la fonction).
-   - Réglages (table gt_simu_reglages, SQL 58) : modes de paiement, types associés (comptant, 3 fois…),
+   - Réglages (table gt_simu_reglages, SQL 58) : génération de devis activée ou non (SQL 59), modes de paiement, types associés (comptant, 3 fois…),
      majoration en % des paiements en plusieurs fois, plafond TTC d'un mode (espèces), mentions de l'entreprise.
    - Montants : la majoration s'ajoute au total TTC de la simulation ; HT = TTC / (1 + TVA) ; TVA = TTC − HT.
    - Document client : aucun indice interne (PRFOD, PRGNR…).
@@ -59,6 +59,7 @@
     const e = { ...DEFAUTS.entreprise };
     Object.keys(e).forEach(k => { if (src.entreprise && typeof src.entreprise[k] === 'string') e[k] = txt(src.entreprise[k], 120); });
     return {
+      devis_actif: src.devis_actif !== false,
       paiements,
       entreprise: e,
       cgv: typeof src.cgv === 'string' ? src.cgv.trim().slice(0, 2000) : DEFAUTS.cgv,

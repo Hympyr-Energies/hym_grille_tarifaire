@@ -1271,3 +1271,10 @@ table.sp-sites .in.xs.wide{min-width:300px}
   .reg-ent{grid-template-columns:1fr 1fr}
   .reg-modes{grid-template-columns:1fr}
 }
+
+/* Interrupteur « Génération de devis » (paramètres du simulateur) */
+.modal label.reg-actif{padding:14px 16px;align-items:center}
+.reg-actif .t{display:flex;flex-direction:column;gap:2px}
+.reg-actif .t small{font-size:12.5px;color:var(--muted)}
+.reg-actif input:checked + .sw{background:var(--action)}
+.reg-actif input:checked + .sw svg.i{color:var(--action);fill:none}
