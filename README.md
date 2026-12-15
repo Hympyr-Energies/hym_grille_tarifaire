@@ -83,12 +83,14 @@ Demande de Quentin du 14/12/2026. Écran **Rappels** (rail, adresse `#rappels`) 
 
 ## Simulateur de prix
 
-Carte « Simulateur de prix » mise en avant sur la grille interne, touche S partout dans l'outil, recherche Ctrl K et menu mobile ; ouvert à tous les rôles. Côté visuel : gouttes de couleur des produits, cuve qui se remplit, réglette des paliers (vert = prix en grille, hachuré = décideur), étapes cochées, astuce « plus que X L pour le palier suivant ». Prix et montants jamais animés (charte).
-1. Produit : fioul domestique, GNR TP, GNR agricole ou gasoil routier.
-2. Volume : en litres (« 1500 », « 1 500 L ») ou en m³ avec l'unité (« 1,5 m3 »), plus des volumes courants en un clic. Case « Urgence » = forfait dépannage journée (tarif du palier 100-499 L, quel que soit le volume), si la grille a ce palier.
-3. Prix de l'ordinaire et de sa variante additivée : au litre (4 décimales), au m³ et total, en TTC et en HT (HT du total = TTC du total ÷ 1,2), plus l'écart additivé/ordinaire.
+Carte « Simulateur de prix » sur la grille interne, touche S partout dans l'outil, recherche Ctrl K et menu mobile ; ouvert à tous les rôles.
+Fenêtre à 80vw, sans défilement : un hub en 3 écrans qui s'enchaînent seuls (1. produit -> 2. volume -> 3. prix), les étapes en haut permettent de revenir en arrière.
+- Produit : fioul domestique, GNR TP, GNR agricole, gasoil routier (goutte bicolore dans un cercle blanc). Un clic passe au volume.
+- Volume : litres (ou « 1,5 m3 »), réglette des paliers (vert = prix en grille, hachuré = décideur), cuve, volumes courants (un clic affiche le prix), interrupteur Urgence (forfait dépannage). Entrée ou « Voir le prix ».
+- Prix : ordinaire et additivé, totaux TTC et HT en vedette, puis prix au litre (4 décimales) et au m³. HT du total = TTC du total ÷ (1 + TVA). Astuce « + X L -> prix au litre du palier suivant ».
+- « Copier le tarif » (texte sans indice interne) et « Envoyer par mail » : e-mail du client, devis HTML envoyé depuis appro@ par la fonction Edge `gt-simu-envoi` (verify_jwt false). La fonction relit la grille en base et refait le calcul (code de js/calcul.js et js/simu-mail.js importé par jsDelivr au commit indiqué) ; le collaborateur est en Cci et reçoit les réponses ; 20 devis par heure et par personne ; journal gt_journal `simu_envoi` (SQL 57).
 
-Il lit les prix de la grille en vigueur et ne calcule aucun nouveau prix (C.simuler dans js/calcul.js, écran dans js/simulateur.js). Hors palier chiffré : « Demande à décideur ». « Copier le tarif » met dans le presse-papiers un texte pour le client, sans indice interne. Aucun SQL.
+Prix et montants jamais animés (charte) : seuls les décors bougent.
 
 ## Droits
 
