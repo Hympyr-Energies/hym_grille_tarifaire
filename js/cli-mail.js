@@ -8,7 +8,9 @@
      {jour} « mardi 08/12/2026 » (grille journalière : jour des tarifs ; hebdomadaire : lundi)
      {releve} vendredi des prix moyens du ministère · {pieces} « en pièces jointes, en PDF et en fichier Excel » · {grille} barèmes + tableaux de prix + conditions (obligatoire)
    Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne simple conservé, **texte** en gras.
-   Le pied (contact appro@, mention de désinscription, source du barème) est fixe.
+   Le pied est fixe : signature Hympyr Energies « L'équipe approvisionnement » (js/mail-signature.js, 17/12/2026 :
+   coordonnées, réseaux sociaux, outils du site, bandeau de fin), puis mention de désinscription et source du barème.
+   d.images = 'cid' à l'envoi (images jointes en ligne), sinon dossier des PNG pour l'aperçu (assets/mail/).
 
    Grille journalière (lot 4) : d.jour est présent ; modèle par défaut MODELE_JOUR, « Prix de base » au lieu de
    « Barème DIREM », pas de source ministère (le prix de base est fixé chaque matin par Hympyr Energies).
@@ -26,6 +28,10 @@
   const MAIL = 'appro@hympyr.fr';
   const NOM_BASE = { PGNRD: 'GNR', PGOD: 'gazole routier', PFODD: 'fioul domestique' };
   const LIMITES = { objet: 200, corps: 4000 };
+  // signature commune (js/mail-signature.js) : variable globale dans la page et la fonction Edge, require() sous Node
+  const signature = () => (typeof self !== 'undefined' && self.GT_MAIL_SIGNATURE)
+    || (typeof globalThis !== 'undefined' && globalThis.GT_MAIL_SIGNATURE)
+    || (typeof require === 'function' ? require('./mail-signature.js') : null);
 
   const MODELE = {
     objet: 'Hympyr Energies · Vos tarifs semaine {semaine} · {client}',
@@ -167,14 +173,16 @@ ${mentions.length ? `<ul style="margin:18px 0;padding-left:18px;color:#1D2226;fo
     // texte libre -> paragraphes HTML (échappés), balises remplacées, **gras**
     const paragraphes = (t) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
       .map((p) => `<p>${echapper(remplir(p)).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</p>`).join('\n');
-    const morceaux = m.corps.split('{grille}');
+    const SIG = signature();
+    const corps = SIG ? SIG.sansNomFinal(m.corps) : m.corps;
+    const morceaux = corps.split('{grille}');
     const corpsHtml = morceaux.map(paragraphes).join(`\n${grilleHtml}\n`) + (morceaux.length === 1 ? `\n${grilleHtml}` : '');
 
     const html = `<div style="font-family:Poppins,Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
 ${bandeau}
 ${corpsHtml}
-<p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>
-<p style="color:#8A9096;font-size:11.5px;margin-top:22px">Vous recevez ce message chaque ${jour ? 'jour ouvré' : 'semaine'} en tant que contact de ${echapper(d.client.nom)} pour les tarifs Hympyr Energies. Pour ne plus le recevoir ou changer de destinataire, répondez à cet e-mail.
+${SIG ? SIG.html({ images: d.images }) : `<p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>`}
+<p style="color:#8A9096;font-size:11.5px;margin-top:18px">Vous recevez ce message chaque ${jour ? 'jour ouvré' : 'semaine'} en tant que contact de ${echapper(d.client.nom)} pour les tarifs Hympyr Energies. Pour ne plus le recevoir ou changer de destinataire, répondez à cet e-mail.
 ${jour ? (baremes.length ? 'Prix de base fixés chaque matin par Hympyr Energies.' : 'Prix révisés chaque jour ouvré.') : `Source du barème : ministère de la Transition écologique (DGEC), prix moyens${d.releve_le ? ` du vendredi ${C.dateFr(d.releve_le)}` : ''}.`}</p>
 </div>`;
 
@@ -184,7 +192,7 @@ ${jour ? (baremes.length ? 'Prix de base fixés chaque matin par Hympyr Energies
       ...d.calcul.sections.flatMap((s) => [s.titre, ...s.lignes.map((l) => `  ${l.palier} : ${s.colonnes.map((k) => `${k.libelle} ${l.prix[k.id] === null ? 'sur demande' : nb(l.prix[k.id]) + ' €'}`).join(' · ')}`)]),
       ...mentions,
     ].join('\n');
-    const texte = [remplir(m.corps.replace(/\*\*([^*\n]+)\*\*/g, '$1')).replace('{grille}', grilleTexte), `${MAIL} · ${TEL}`].join('\n\n');
+    const texte = [remplir(corps.replace(/\*\*([^*\n]+)\*\*/g, '$1')).replace('{grille}', grilleTexte), SIG ? SIG.texte() : `${MAIL} · ${TEL}`].join('\n\n');
     return { sujet, html, texte, semaine, annee };
   }
 
