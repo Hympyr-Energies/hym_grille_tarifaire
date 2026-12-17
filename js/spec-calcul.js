@@ -116,6 +116,18 @@
     });
     return { colonnes };
   }
+  // Remise conjoncturelle (R2) : une seule case de saisie par produit (Quentin, 17/12/2026). Les colonnes qui se suivent
+  // avec le même groupe sont réunies ; les sites fioul à une seule tranche (Jurvielle, Antichan) partagent une case.
+  // L'enregistrement, l'Excel et le PDF gardent une valeur par colonne.
+  const cleR2 = g => /jurvielle|antichan/i.test(g || '') ? 'fioul-sites' : String(g || '');
+  function groupesR2(colonnes) {
+    const out = [];
+    for (const c of colonnes || []) {
+      const k = cleR2(c.groupe), g = out[out.length - 1];
+      if (g && g.cle === k) g.ids.push(c.id); else out.push({ cle: k, ids: [c.id] });
+    }
+    return out;
+  }
   function verifierCcj(config, saisie) {
     const err = [];
     if (!/^\d{4}-\d{2}-\d{2}$/.test((saisie && saisie.jour) || '')) err.push('Date de la cotation manquante.');
@@ -198,7 +210,7 @@
   const ticpeGnrHt = (ticpeTtc, tva = 20) => num(ticpeTtc) ? arr(ticpeTtc / (1 + tva / 100), 2) : null;
 
   return {
-    MODELES, PLATTS_CCJ, MOIS, num, arr, lireNombre, format, ttc, norm, moisFr, dateFr,
+    MODELES, PLATTS_CCJ, MOIS, groupesR2, num, arr, lireNombre, format, ttc, norm, moisFr, dateFr,
     calculer, verifier, calculerTarn, calculerCcj, calculerColas, jourCotation, jourOuvreSuivant, nouvelleSaisie, pariteDu, ticpeGnrHt
   };
 });
