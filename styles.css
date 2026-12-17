@@ -936,6 +936,15 @@ body:has(#v-tp .calc-bar) .ticket-fab{opacity:0;pointer-events:none;transform:tr
 .sp-saisie.sp-3{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .sp-h3{font-size:14px;font-weight:600;color:var(--head);margin:28px 0 12px}
 .sp-note{margin:10px 0 14px}
+/* prix nets sous les cases de remise conjoncturelle (CCJ) */
+.sp-r2p{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px;font-size:12px;color:var(--muted)}
+.sp-r2p li{display:flex;justify-content:space-between;gap:10px}
+.sp-r2p b{font-weight:600;color:var(--head);font-variant-numeric:tabular-nums;padding:0 4px;border-radius:4px}
+.sp-r2p b:empty::before{content:'\2014';color:var(--muted);font-weight:400}
+.sp-r2p b:not(:empty)::after{content:' \20AC / L'}
+.sp-r2p b.flash{animation:sp-flash .9s ease-out}
+@keyframes sp-flash{from{background:color-mix(in srgb,#47BB90 35%,transparent)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.sp-r2p b.flash{animation:none}}
 .sp-jaune .in,.sp-j .in,table.sp-t tr.jaune td{background:color-mix(in srgb,#F5C518 14%,var(--field))}
 table.sp-t tr.jaune td.sp-fix{background:color-mix(in srgb,#F5C518 14%,var(--glass-2))}
 .sp-scroll{overflow-x:auto;border-radius:var(--r-md);box-shadow:inset 0 0 0 1px var(--hair);-webkit-overflow-scrolling:touch}

@@ -244,7 +244,7 @@ function cotationCcj(s) {
       ${c.colonnes.some(k => k.ticpe === 'gnr') ? champNum('ticpe_gnr', 'TICPE GNR TP (ligne E des colonnes GNR)', '€ HT / m³', { hint: ti !== null ? `TICPE GNR TP de la grille interne : ${nf(ti, 2)} € HT par m³` : '' }) : ''}
     </div>
     ${blocR2(c)}
-    <p class="hint sp-note">Cellules jaunes : saisies chaque jour. La remise conjoncturelle se saisit par produit ci-dessus (toutes les tranches du produit) ou tranche par tranche dans le tableau. Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
+    <p class="hint sp-note">Cellules jaunes : saisies chaque jour. La remise conjoncturelle se saisit par produit ci-dessus (toutes les tranches du produit, avec les prix nets en € ${htTtc()} par litre en direct) ou tranche par tranche dans le tableau. Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
     <div class="sp-scroll"><table class="g sp-t sp-ccj"><thead>${enTetesCcj(c)}</thead><tbody>
       ${LIGNES_AFF.map(([k, l, d, jaune]) => `<tr class="${jaune ? 'jaune' : ''} ${k === 'PN' || k === 'L' ? 'fort' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}</td>${c.colonnes.map(col => k === 'R2'
         ? `<td class="r">${celNum('r2.' + col.id, (sa.r2 || {})[col.id], { cible: 's' })}</td>`
@@ -262,8 +262,16 @@ function etatR2(g) {
 function blocR2(c) {
   return `<h3 class="sp-h3">Remise conjoncturelle (ligne R2)</h3><div class="fields sp-saisie">
     ${SPC.groupesR2(c.colonnes).map(g => { const e = etatR2(g);
-      return `<label class="field sp-j">${esc(libGroupeR2(c, g))}<div class="money"><input class="in" data-s="r2g.${g.ids.join(',')}" data-t="n" inputmode="decimal" autocomplete="off" value="${esc(e.memes ? inVal(e.v) : '')}" placeholder="${e.memes ? '' : 'valeurs différentes'}" ${S.admin ? '' : 'readonly'}><em>${g.ids.length > 1 ? g.ids.length + ' tranches' : '1 tranche'}</em></div></label>`; }).join('')}
+      return `<label class="field sp-j">${esc(libGroupeR2(c, g))}<div class="money"><input class="in" data-s="r2g.${g.ids.join(',')}" data-t="n" inputmode="decimal" autocomplete="off" value="${esc(e.memes ? inVal(e.v) : '')}" placeholder="${e.memes ? '' : 'valeurs différentes'}" ${S.admin ? '' : 'readonly'}><em>${g.ids.length > 1 ? g.ids.length + ' tranches' : '1 tranche'}</em></div>${prixR2(c, g)}</label>`; }).join('')}
   </div>`;
+}
+// prix nets qui résultent de la remise, tranche par tranche, sous la case (demande du directeur, 17/12/2026) :
+// remplis par majSorties comme le tableau (data-o), surlignés brièvement quand ils changent
+const trancheCourte = t => lib(t).replace(/\s*\(inclus\)/gi, '').replace(/^de\s+/i, '').replace(/^au[- ]del[àa] de\s*/i, '> ');
+function prixR2(c, g) {
+  const cols = g.ids.map(id => c.colonnes.find(k => k.id === id)).filter(Boolean);
+  const plusieurs = new Set(cols.map(k => k.groupe)).size > 1;
+  return `<ul class="sp-r2p">${cols.map(k => `<li><span>${esc(plusieurs ? lib(k.groupe).replace(/^fioul\s+/i, '') + ' · ' : '')}${esc(trancheCourte(k.tranche))}</span><b data-o="L:${k.id}" data-flash></b></li>`).join('')}</ul>`;
 }
 // garde le bloc et le tableau d'accord après une saisie dans l'un ou l'autre
 function synchroR2() {
@@ -377,7 +385,11 @@ function majSorties() {
   const s = specSel(); if (!s || SP.onglet !== 'cotation') return;
   const res = SPC.calculer(s.modele, SP.config, SP.saisie);
   const o = { tarn: sortiesTarn, ccj: sortiesCcj, colas: sortiesColas }[s.modele](res);
-  $$('#spOnglet [data-o]').forEach(el => { const k = el.dataset.o; el.textContent = k in o ? o[k] : ''; });
+  $$('#spOnglet [data-o]').forEach(el => {
+    const k = el.dataset.o, t = k in o ? o[k] : '';
+    if (el.hasAttribute('data-flash') && el.textContent && t && el.textContent !== t) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    el.textContent = t;
+  });
   const bo = $$('[data-o="bord"]'); bo.forEach(el => { el.textContent = o.bord || ''; });
   const err = SPC.verifier(s.modele, SP.config, SP.saisie);
   const e = $('#spErr'); if (e) e.innerHTML = listeErreurs(err);
