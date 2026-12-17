@@ -243,22 +243,37 @@ function cotationCcj(s) {
       ${groupes.map(g => champNum('platts.' + g.k, `Platt's ${esc(g.nom)} (ligne A)`, 'USD / t', { cls: 'sp-j' })).join('')}
       ${c.colonnes.some(k => k.ticpe === 'gnr') ? champNum('ticpe_gnr', 'TICPE GNR TP (ligne E des colonnes GNR)', '€ HT / m³', { hint: ti !== null ? `TICPE GNR TP de la grille interne : ${nf(ti, 2)} € HT par m³` : '' }) : ''}
     </div>
-    <p class="hint sp-note">Cellules jaunes : saisies chaque jour (la remise conjoncturelle R2 se saisit dans le tableau, une case par produit). Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
+    ${blocR2(c)}
+    <p class="hint sp-note">Cellules jaunes : saisies chaque jour. La remise conjoncturelle se saisit par produit ci-dessus (toutes les tranches du produit) ou tranche par tranche dans le tableau. Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
     <div class="sp-scroll"><table class="g sp-t sp-ccj"><thead>${enTetesCcj(c)}</thead><tbody>
-      ${LIGNES_AFF.map(([k, l, d, jaune]) => `<tr class="${jaune ? 'jaune' : ''} ${k === 'PN' || k === 'L' ? 'fort' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}</td>${k === 'R2'
-        ? celsR2(c, sa)
-        : c.colonnes.map(col => `<td class="r" data-o="${k}:${col.id}"></td>`).join('')}</tr>`).join('')}
+      ${LIGNES_AFF.map(([k, l, d, jaune]) => `<tr class="${jaune ? 'jaune' : ''} ${k === 'PN' || k === 'L' ? 'fort' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}</td>${c.colonnes.map(col => k === 'R2'
+        ? `<td class="r">${celNum('r2.' + col.id, (sa.r2 || {})[col.id], { cible: 's' })}</td>`
+        : `<td class="r" data-o="${k}:${col.id}"></td>`).join('')}</tr>`).join('')}
     </tbody></table></div>`;
 }
-// R2 : une case par produit (colspan) qui écrit la même remise dans chaque colonne du groupe ; si les colonnes
-// d'un groupe ont des remises différentes (fichier importé), la case reste vide et le détail est en info-bulle.
-function celsR2(c, sa) {
-  const r2 = sa.r2 || (sa.r2 = {});
-  return SPC.groupesR2(c.colonnes).map(g => {
-    const vals = g.ids.map(id => r2[id]), memes = vals.every(v => v === vals[0]);
-    const detail = memes ? '' : g.ids.map((id, i) => `${id} : ${inVal(vals[i]) || '—'}`).join(' · ');
-    return `<td class="r" colspan="${g.ids.length}"${detail ? ` title="Remises différentes : ${esc(detail)}"` : ''}>${celNum('r2g.' + g.ids.join(','), memes ? vals[0] : null, { cible: 's', place: memes ? '' : 'à saisir' })}</td>`;
-  }).join('');
+// Remise conjoncturelle (Quentin, 17/12/2026) : bloc « une case par produit » sous les Platt's, qui recopie la remise
+// dans chaque tranche du produit et met le tableau à jour en direct. Les cases du tableau restent modifiables une par une
+// (exception sur une tranche) ; un produit aux tranches différentes affiche « valeurs différentes ». Excel et PDF : une case par colonne.
+const libGroupeR2 = (c, g) => [...new Set(g.ids.map(id => lib((c.colonnes.find(k => k.id === id) || {}).groupe || id)))].join(' + ');
+function etatR2(g) {
+  const r2 = SP.saisie.r2 || {}, vals = g.ids.map(id => r2[id]), memes = vals.every(v => v === vals[0]);
+  return { memes, v: memes ? vals[0] : null };
+}
+function blocR2(c) {
+  return `<h3 class="sp-h3">Remise conjoncturelle (ligne R2)</h3><div class="fields sp-saisie">
+    ${SPC.groupesR2(c.colonnes).map(g => { const e = etatR2(g);
+      return `<label class="field sp-j">${esc(libGroupeR2(c, g))}<div class="money"><input class="in" data-s="r2g.${g.ids.join(',')}" data-t="n" inputmode="decimal" autocomplete="off" value="${esc(e.memes ? inVal(e.v) : '')}" placeholder="${e.memes ? '' : 'valeurs différentes'}" ${S.admin ? '' : 'readonly'}><em>${g.ids.length > 1 ? g.ids.length + ' tranches' : '1 tranche'}</em></div></label>`; }).join('')}
+  </div>`;
+}
+// garde le bloc et le tableau d'accord après une saisie dans l'un ou l'autre
+function synchroR2() {
+  const r2 = SP.saisie.r2 || {};
+  for (const el of document.querySelectorAll('input[data-s^="r2."]')) if (el !== document.activeElement) el.value = inVal(r2[el.dataset.s.slice(3)]);
+  for (const el of document.querySelectorAll('input[data-s^="r2g."]')) {
+    if (el === document.activeElement) continue;
+    const e = etatR2({ ids: el.dataset.s.slice(4).split(',') });
+    el.value = e.memes ? inVal(e.v) : ''; el.placeholder = e.memes ? '' : 'valeurs différentes';
+  }
 }
 function hintParite(par) {
   const sa = SP.saisie;
@@ -583,10 +598,10 @@ function surSaisie(e) {
   if (el.dataset.s && el.dataset.s.startsWith('r2g.')) {
     const r2 = SP.saisie.r2 || (SP.saisie.r2 = {});
     for (const id of el.dataset.s.slice(4).split(',')) r2[id] = v;
-    el.closest('td')?.removeAttribute('title');
-    majSorties();
+    synchroR2(); majSorties();
   } else if (el.dataset.s) {
     ecrirePath(SP.saisie, el.dataset.s, v);
+    if (el.dataset.s.startsWith('r2.')) synchroR2();
     if (el.dataset.s === 'parite') { SP.saisie.parite_auto = false; const h = $('#spPariteHint'); if (h) h.innerHTML = hintParite(pariteJour(dateParite())); }
     majSorties();
   } else {
