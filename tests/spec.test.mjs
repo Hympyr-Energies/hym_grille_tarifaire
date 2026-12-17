@@ -324,3 +324,9 @@ test('Colas : la cotation est datée par sa date de cotation ; livraison par dé
   assert.deepEqual(SPEC.verifier('colas', {}, ok).filter(e => /inversées/.test(e)), []);
   assert.equal(SPEC.verifier('colas', {}, { ...ok, jour: '2026-12-17', date_cotation: '2026-12-18' }).filter(e => /inversées/.test(e)).length, 1);
 });
+test('E-mail Colas : {cotation} = date de cotation, {date} = date de livraison', () => {
+  const M = require('../js/spec-mail.js');
+  const m = M.composer({ grille: { nom: 'Colas', modele: 'colas', config: { mail: { objet: 'Cotation {cotation} livrée le {date}', corps: 'x' } } },
+    cotation: { jour: '2026-12-17', saisie: { date_cotation: '2026-12-17', jour: '2026-12-18' } }, formats: ['xlsx'], cible: 'client' });
+  assert.equal(m.sujet, 'Cotation du jeudi 17/12/2026 livrée le 18/12/2026');
+});

@@ -6,7 +6,7 @@
    Le document qui fait foi est le fichier Excel du client, en pièce jointe : l'e-mail ne recopie aucun prix.
    Texte modifiable par grille (config.mail = { objet, corps }), balises remplacées à l'envoi :
      {grille} nom de la grille · {cotation} « du jeudi 10/12/2026 » ou « du mois de décembre 2026 »
-     {date} 10/12/2026 (Tarn : date de remise) · {pieces} « en pièce jointe, au format PDF » (selon les fichiers choisis)
+     {date} 10/12/2026 (Colas : date de livraison ; Tarn : date de remise) · {pieces} « en pièce jointe, au format PDF » (selon les fichiers choisis)
    Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne conservé, **texte** en gras.
    Pied fixe : signature Hympyr Energies « L'équipe approvisionnement » (js/mail-signature.js, 17/12/2026).
    d.images = 'cid' à l'envoi (images jointes en ligne), sinon dossier des PNG pour l'aperçu (assets/mail/).
@@ -41,8 +41,8 @@
   };
   const BALISES = [
     { k: 'grille', aide: 'Nom de la grille' },
-    { k: 'cotation', aide: '« du jeudi 10/12/2026 » ou « du mois de décembre 2026 »' },
-    { k: 'date', aide: 'Date de la cotation (Tarn : date de remise)' },
+    { k: 'cotation', aide: '« du jeudi 10/12/2026 » (date de cotation) ou « du mois de décembre 2026 »' },
+    { k: 'date', aide: 'Colas : date de livraison · Tarn : date de remise · CCJ : date de la cotation' },
     { k: 'pieces', aide: '« en pièce jointe, au format Excel » selon les fichiers choisis' },
   ];
   const CONNUES = new Set(BALISES.map((b) => b.k));
@@ -80,12 +80,13 @@
 
   function composer(d) {
     const g = d.grille, c = d.cotation || {}, s = c.saisie || {};
-    const tarn = g.modele === 'tarn';
+    const tarn = g.modele === 'tarn', colas = g.modele === 'colas';
     const mois = tarn ? (s.mois || String(c.jour || '').slice(0, 7)) : '';
     const valeurs = {
       grille: g.nom,
-      cotation: tarn ? `du mois de ${moisFr(mois)}` : `du ${jourFr(c.jour)}`,
-      date: dateFr(tarn ? (s.date_remise || c.jour) : c.jour),
+      // Colas (17/12/2026, Quentin) : {cotation} = date de cotation, {date} = date de livraison
+      cotation: tarn ? `du mois de ${moisFr(mois)}` : `du ${jourFr(colas ? (s.date_cotation || c.jour) : c.jour)}`,
+      date: dateFr(tarn ? (s.date_remise || c.jour) : colas ? (s.jour || c.jour) : c.jour),
       pieces: phrasePieces(d.formats),
     };
     const remplir = (t) => String(t).replace(/\{([a-z]+)\}/g, (x, k) => (k in valeurs ? valeurs[k] : x));
