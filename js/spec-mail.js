@@ -7,7 +7,9 @@
    Texte modifiable par grille (config.mail = { objet, corps }), balises remplacées à l'envoi :
      {grille} nom de la grille · {cotation} « du jeudi 10/12/2026 » ou « du mois de décembre 2026 »
      {date} 10/12/2026 (Tarn : date de remise) · {pieces} « en pièce jointe, au format PDF » (selon les fichiers choisis)
-   Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne conservé, **texte** en gras. Pied fixe.
+   Mise en forme : ligne vide = nouveau paragraphe, retour à la ligne conservé, **texte** en gras.
+   Pied fixe : signature Hympyr Energies « L'équipe approvisionnement » (js/mail-signature.js, 17/12/2026).
+   d.images = 'cid' à l'envoi (images jointes en ligne), sinon dossier des PNG pour l'aperçu (assets/mail/).
    composer(d) -> { sujet, html, texte }
      d = { grille: { nom, modele, config }, cotation: { jour, saisie }, formats: ['xlsx', 'csv'], cible: 'client' | 'essai' | 'equipe', essai_a, variation }
      cible 'equipe' = garde-fou de l'envoi automatique : objet « [À VÉRIFIER] », seulement aux copies internes.
@@ -20,6 +22,10 @@
   const TEL = '05 61 70 03 27';
   const MAIL = 'appro@hympyr.fr';
   const LIMITES = { objet: 200, corps: 4000 };
+  // signature commune (js/mail-signature.js) : variable globale dans la page et la fonction Edge, require() sous Node
+  const signature = () => (typeof self !== 'undefined' && self.GT_MAIL_SIGNATURE)
+    || (typeof globalThis !== 'undefined' && globalThis.GT_MAIL_SIGNATURE)
+    || (typeof require === 'function' ? require('./mail-signature.js') : null);
   const MODELE = {
     objet: 'Hympyr Energies · Cotation {cotation} · {grille}',
     corps: [
@@ -93,12 +99,14 @@
         : '';
     const paragraphes = (t) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
       .map((p) => `<p>${echapper(remplir(p)).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}</p>`).join('\n');
-    const html = `<div style="font-family:Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
+    const SIG = signature();
+    const corps = SIG ? SIG.sansNomFinal(m.corps) : m.corps;
+    const html = `<div style="font-family:Poppins,Arial,sans-serif;color:#1D2226;font-size:15px;line-height:1.6;max-width:680px">
 ${bandeau}
-${paragraphes(m.corps)}
-<p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>
+${paragraphes(corps)}
+${SIG ? SIG.html({ images: d.images }) : `<p style="margin-top:0">Hympyr Energies · <a href="mailto:${MAIL}" style="color:#1F704F">${MAIL}</a> · ${TEL}</p>`}
 </div>`;
-    const texte = [remplir(m.corps.replace(/\*\*([^*\n]+)\*\*/g, '$1')), `${MAIL} · ${TEL}`].join('\n\n');
+    const texte = [remplir(corps.replace(/\*\*([^*\n]+)\*\*/g, '$1')), SIG ? SIG.texte() : `${MAIL} · ${TEL}`].join('\n\n');
     return { sujet, html, texte };
   }
 
