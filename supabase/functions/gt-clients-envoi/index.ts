@@ -30,6 +30,8 @@ import { jsPDF } from "npm:jspdf@2.5.1";
 import "./partage/cli-calcul.js"; // copies de js/ (même contenu, vérifié par tests/clients.test.mjs)
 import "./partage/cli-pdf.js";
 import "./partage/cli-xlsx.js";
+import "./partage/mail-signature.js"; // signature Hympyr Energies des e-mails clients (17/12/2026)
+import { piecesSignature } from "./partage/mail-images.ts";
 import { zipSync, strToU8 } from "npm:fflate@0.8.2";
 import { composerMessageClient } from "./message.mjs";
 import { LOGO } from "./logo.ts";
@@ -109,7 +111,8 @@ async function envoyerMail(sujet: string, html: string, a: string[], cc: string[
         toRecipients: a.map((address) => ({ emailAddress: { address } })),
         // collaborateurs Hympyr toujours en copie cachée : le client ne voit jamais les adresses internes
         bccRecipients: cc.map((address) => ({ emailAddress: { address } })),
-        attachments: pieces.map((p) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type, contentBytes: p.base64 })),
+        // pièces jointes + images de la signature « en ligne » (cid:, affichées sans clic dans Outlook)
+        attachments: [...pieces.map((p) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type, contentBytes: p.base64 })), ...piecesSignature()],
       },
       saveToSentItems: true,
     }),
@@ -137,7 +140,7 @@ async function traiter(cl: Client, b: Bareme, e: Envoi): Promise<Record<string, 
   const ligne = (await res.json())[0];
   let erreur = "", sujet = "";
   try {
-    const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour, cible: e.cible,
+    const m = composerMessageClient(C, { client: cl, calcul, bases_prec: basesPrec, lundi: b.lundi, releve_le: b.releve_le, jour: b.jour, cible: e.cible, images: "cid",
       variation, variation_base, essai_a: e.cible === "test" ? e.a : undefined, destinataires: cl.destinataires });
     sujet = m.sujet;
     // deux pièces jointes : le PDF (au gabarit Hympyr Energies) et le même tableau en Excel

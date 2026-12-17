@@ -15,6 +15,8 @@
 // Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-envoi), MS_SITE (site SharePoint de conversion PDF) ;
 // facultatif GT_EXPEDITEUR (appro@hympyr.fr).
 
+import "./partage/mail-signature.js"; // signature Hympyr Energies des e-mails clients (17/12/2026)
+import { piecesSignature } from "./partage/mail-images.ts";
 import "./partage/spec-mail.js"; // copies de js/ (même contenu, vérifié par tests/spec.test.mjs)
 import "./partage/spec-envoi.js";
 import { convertirPdf, ErreurPdf } from "./partage/pdf-m365.ts";
@@ -78,7 +80,8 @@ async function envoyerMail(sujet: string, html: string, a: string[], cci: string
         toRecipients: a.map((address) => ({ emailAddress: { address } })),
         // collaborateurs Hympyr toujours en copie cachée : le client ne voit jamais les adresses internes
         bccRecipients: cci.map((address) => ({ emailAddress: { address } })),
-        attachments: pieces.map((p) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: TYPES[p.format].type, contentBytes: p.base64 })),
+        // pièces jointes + images de la signature « en ligne » (cid:, affichées sans clic dans Outlook)
+        attachments: [...pieces.map((p) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: TYPES[p.format].type, contentBytes: p.base64 })), ...piecesSignature()],
       },
       saveToSentItems: true,
     }),
@@ -174,7 +177,7 @@ type Grille = { id: number; nom: string; modele: string; config: Record<string, 
 type Cotation = { id: number; spec_id: number; jour: string; saisie: Record<string, unknown>; config?: Record<string, unknown>; resultat?: unknown };
 
 async function envoyer(e: Envoi): Promise<{ erreur?: string; statut?: number; sujet?: string; doublon?: boolean }> {
-  const m = MAILS.composer({ grille: e.g, cotation: e.cot, formats: e.formats, cible: e.cible, essai_a: e.a, variation: e.variation });
+  const m = MAILS.composer({ grille: e.g, cotation: e.cot, formats: e.formats, cible: e.cible, essai_a: e.a, variation: e.variation, images: "cid" });
   const ligne0 = { spec_id: e.g.id, cotation_id: e.cot.id, jour: e.cot.jour, cible: e.cible, destinataires: e.a, copies: e.cci, pieces: e.pieces.map((p) => p.nom), sujet: m.sujet, par_email: e.email };
   let ins = await rest("/gt_spec_envois", { method: "POST", headers: { Prefer: "return=representation" },
     body: JSON.stringify({ ...ligne0, declencheur: e.declencheur, periode: e.periode, motif: e.motif ?? null }) });
