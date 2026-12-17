@@ -20,9 +20,9 @@ import "./partage/spec-envoi.js";
 import { convertirPdf, ErreurPdf } from "./partage/pdf-m365.ts";
 // Envoi automatique : les fichiers sont fabriqués ici avec le code de la page (calcul, Excel du client, CSV),
 // figé au commit indiqué (servi par jsDelivr). À remonter quand js/spec-calcul.js, spec-xlsx.js ou spec-doc.js changent.
-import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@bb5bab1d435e09a8f6632ce8dc3692090594c00d/js/spec-calcul.js";
-import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@bb5bab1d435e09a8f6632ce8dc3692090594c00d/js/spec-xlsx.js";
-import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@bb5bab1d435e09a8f6632ce8dc3692090594c00d/js/spec-doc.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@75e352f97a2932dd09c6b6f9b0e5ad930a717de3/js/spec-calcul.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@75e352f97a2932dd09c6b6f9b0e5ad930a717de3/js/spec-xlsx.js";
+import "https://cdn.jsdelivr.net/gh/Hympyr-Energies/hym_grille_tarifaire@75e352f97a2932dd09c6b6f9b0e5ad930a717de3/js/spec-doc.js";
 import { unzipSync, zipSync } from "npm:fflate@0.8.2";
 
 // deno-lint-ignore no-explicit-any
