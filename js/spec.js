@@ -260,10 +260,10 @@ function etatR2(g) {
   return { memes, v: memes ? vals[0] : null };
 }
 function blocR2(c) {
-  return `<h3 class="sp-h3">Remise conjoncturelle (ligne R2)</h3><div class="fields sp-saisie">
+  return `<section class="sp-r2 glass"><h3 class="sp-h3">${ic('sliders')}Remise conjoncturelle (ligne R2)<span class="hint">une case par produit, prix nets en direct</span></h3><div class="fields sp-saisie">
     ${SPC.groupesR2(c.colonnes).map(g => { const e = etatR2(g);
       return `<label class="field sp-j">${esc(libGroupeR2(c, g))}<div class="money"><input class="in" data-s="r2g.${g.ids.join(',')}" data-t="n" inputmode="decimal" autocomplete="off" value="${esc(e.memes ? inVal(e.v) : '')}" placeholder="${e.memes ? '' : 'valeurs différentes'}" ${S.admin ? '' : 'readonly'}><em>${g.ids.length > 1 ? g.ids.length + ' tranches' : '1 tranche'}</em></div>${prixR2(c, g)}</label>`; }).join('')}
-  </div>`;
+  </div></section>`;
 }
 // prix nets qui résultent de la remise, tranche par tranche, sous la case (demande du directeur, 17/12/2026) :
 // remplis par majSorties comme le tableau (data-o), surlignés brièvement quand ils changent
