@@ -495,7 +495,7 @@
   }
   const nomFichier = (nom, modele, saisie) => {
     const base = String(nom || 'grille').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    const j = modele === 'tarn' ? (saisie.mois || '') : (saisie.jour || '');
+    const j = modele === 'tarn' ? (saisie.mois || '') : modele === 'colas' ? (saisie.date_cotation || saisie.jour || '') : (saisie.jour || '');
     return `${base}_${j.split('-').reverse().join('')}.xlsx`;
   };
 

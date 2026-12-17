@@ -156,6 +156,7 @@
     const err = [], s = saisie || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s.jour || '')) err.push('Date de livraison manquante.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date_cotation || '')) err.push('Date de cotation manquante.');
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(s.jour || '') && s.jour < s.date_cotation) err.push('La date de livraison précède la date de cotation : dates inversées ?');
     for (const [k, n] of [['platts_gazole', 'Platt\'s gazole'], ['platts_gnr', 'Platt\'s GNR']]) if (!num(s[k]) || s[k] < 100 || s[k] > 5000) err.push(`${n} manquant ou hors bornes (100 à 5 000 USD/t).`);
     if (!num(s.parite) || s.parite < 0.5 || s.parite > 2.5) err.push('Parité €/$ manquante ou hors bornes.');
     for (const [k, n] of [['ticpe_go', 'TICPE gazole'], ['ticpe_gnr', 'TICPE GNR']]) if (!num(s[k]) || s[k] < 0 || s[k] > 2000) err.push(`${n} manquante.`);
@@ -168,7 +169,12 @@
   const verifier = (modele, config, saisie) => VERIF[modele](config, saisie);
 
   /* jour de la cotation : mois pour le Tarn, date pour les journalières */
-  const jourCotation = (modele, saisie) => modele === 'tarn' ? ((saisie && saisie.mois) ? saisie.mois + '-01' : null) : (saisie && saisie.jour) || null;
+  // date qui identifie la cotation (archives, envoi, e-mail, nom de fichier) ; Colas : la DATE DE COTATION, pas la date de
+  // livraison (demande de Quentin du 17/12/2026 : on cote le jour J pour une livraison le jour ouvré suivant)
+  const jourCotation = (modele, saisie) => modele === 'tarn' ? ((saisie && saisie.mois) ? saisie.mois + '-01' : null)
+    : modele === 'colas' ? (saisie && (saisie.date_cotation || saisie.jour)) || null : (saisie && saisie.jour) || null;
+  // jour ouvré suivant (lundi après un vendredi) : date de livraison par défaut d'une cotation Colas
+  const jourOuvreSuivant = j => { const d = new Date(j + 'T12:00:00Z'); do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() === 0 || d.getUTCDay() === 6); return d.toISOString().slice(0, 10); };
 
   /* nouvelle saisie : reprend la précédente (les valeurs bougent peu), date du jour, parité et TICPE GNR fraîches */
   function nouvelleSaisie(modele, precedente, { jour, parite, ticpe_gnr } = {}) {
@@ -179,7 +185,7 @@
       return { mois: m || '', date_remise: jour || p.date_remise || '', date_livraison: jour ? '' : p.date_livraison || '', bases: p.bases || {} };
     }
     if (modele === 'ccj') return { jour: jour || p.jour || '', platts: p.platts || {}, parite: num(parite) ? parite : p.parite ?? null, parite_jour: null, ticpe_gnr: num(ticpe_gnr) ? ticpe_gnr : p.ticpe_gnr ?? null, r2: p.r2 || {} };
-    return { jour: jour || p.jour || '', date_cotation: jour || p.date_cotation || '', platts_gazole: p.platts_gazole ?? null, platts_gnr: p.platts_gnr ?? null,
+    return { jour: jour ? jourOuvreSuivant(jour) : p.jour || '', date_cotation: jour || p.date_cotation || '', platts_gazole: p.platts_gazole ?? null, platts_gnr: p.platts_gnr ?? null,
       parite: num(parite) ? parite : p.parite ?? null, parite_jour: null, ticpe_go: p.ticpe_go ?? 607.5, ticpe_gnr: num(ticpe_gnr) ? ticpe_gnr : p.ticpe_gnr ?? null };
   }
 
@@ -193,6 +199,6 @@
 
   return {
     MODELES, PLATTS_CCJ, MOIS, num, arr, lireNombre, format, ttc, norm, moisFr, dateFr,
-    calculer, verifier, calculerTarn, calculerCcj, calculerColas, jourCotation, nouvelleSaisie, pariteDu, ticpeGnrHt
+    calculer, verifier, calculerTarn, calculerCcj, calculerColas, jourCotation, jourOuvreSuivant, nouvelleSaisie, pariteDu, ticpeGnrHt
   };
 });
