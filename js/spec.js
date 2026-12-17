@@ -243,12 +243,22 @@ function cotationCcj(s) {
       ${groupes.map(g => champNum('platts.' + g.k, `Platt's ${esc(g.nom)} (ligne A)`, 'USD / t', { cls: 'sp-j' })).join('')}
       ${c.colonnes.some(k => k.ticpe === 'gnr') ? champNum('ticpe_gnr', 'TICPE GNR TP (ligne E des colonnes GNR)', '€ HT / m³', { hint: ti !== null ? `TICPE GNR TP de la grille interne : ${nf(ti, 2)} € HT par m³` : '' }) : ''}
     </div>
-    <p class="hint sp-note">Cellules jaunes : saisies chaque jour (la remise conjoncturelle R2 se saisit dans le tableau). Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
+    <p class="hint sp-note">Cellules jaunes : saisies chaque jour (la remise conjoncturelle R2 se saisit dans le tableau, une case par produit). Les autres lignes se règlent dans Paramètres. Prix nets en € ${htTtc()}.</p>
     <div class="sp-scroll"><table class="g sp-t sp-ccj"><thead>${enTetesCcj(c)}</thead><tbody>
-      ${LIGNES_AFF.map(([k, l, d, jaune]) => `<tr class="${jaune ? 'jaune' : ''} ${k === 'PN' || k === 'L' ? 'fort' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}</td>${c.colonnes.map(col => k === 'R2'
-        ? `<td class="r">${celNum('r2.' + col.id, sa.r2[col.id], { cible: 's' })}</td>`
-        : `<td class="r" data-o="${k}:${col.id}"></td>`).join('')}</tr>`).join('')}
+      ${LIGNES_AFF.map(([k, l, d, jaune]) => `<tr class="${jaune ? 'jaune' : ''} ${k === 'PN' || k === 'L' ? 'fort' : ''}"><td class="sp-fix"><b>${k}</b> ${esc(l)}</td>${k === 'R2'
+        ? celsR2(c, sa)
+        : c.colonnes.map(col => `<td class="r" data-o="${k}:${col.id}"></td>`).join('')}</tr>`).join('')}
     </tbody></table></div>`;
+}
+// R2 : une case par produit (colspan) qui écrit la même remise dans chaque colonne du groupe ; si les colonnes
+// d'un groupe ont des remises différentes (fichier importé), la case reste vide et le détail est en info-bulle.
+function celsR2(c, sa) {
+  const r2 = sa.r2 || (sa.r2 = {});
+  return SPC.groupesR2(c.colonnes).map(g => {
+    const vals = g.ids.map(id => r2[id]), memes = vals.every(v => v === vals[0]);
+    const detail = memes ? '' : g.ids.map((id, i) => `${id} : ${inVal(vals[i]) || '—'}`).join(' · ');
+    return `<td class="r" colspan="${g.ids.length}"${detail ? ` title="Remises différentes : ${esc(detail)}"` : ''}>${celNum('r2g.' + g.ids.join(','), memes ? vals[0] : null, { cible: 's', place: memes ? '' : 'à saisir' })}</td>`;
+  }).join('');
 }
 function hintParite(par) {
   const sa = SP.saisie;
@@ -570,7 +580,12 @@ function surSaisie(e) {
   const v = t === 'n' ? (el.value.trim() === '' ? null : SPC.lireNombre(el.value)) : el.value;
   el.classList.toggle('bad', t === 'n' && el.value.trim() !== '' && v === null);
   if (t === 'n' && el.value.trim() !== '' && v === null) return;
-  if (el.dataset.s) {
+  if (el.dataset.s && el.dataset.s.startsWith('r2g.')) {
+    const r2 = SP.saisie.r2 || (SP.saisie.r2 = {});
+    for (const id of el.dataset.s.slice(4).split(',')) r2[id] = v;
+    el.closest('td')?.removeAttribute('title');
+    majSorties();
+  } else if (el.dataset.s) {
     ecrirePath(SP.saisie, el.dataset.s, v);
     if (el.dataset.s === 'parite') { SP.saisie.parite_auto = false; const h = $('#spPariteHint'); if (h) h.innerHTML = hintParite(pariteJour(dateParite())); }
     majSorties();

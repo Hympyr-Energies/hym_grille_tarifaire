@@ -330,3 +330,11 @@ test('E-mail Colas : {cotation} = date de cotation, {date} = date de livraison',
     cotation: { jour: '2026-12-17', saisie: { date_cotation: '2026-12-17', jour: '2026-12-18' } }, formats: ['xlsx'], cible: 'client' });
   assert.equal(m.sujet, 'Cotation du jeudi 17/12/2026 livrée le 18/12/2026');
 });
+
+test('CCJ : remise conjoncturelle saisie une fois par produit (Jurvielle + Antichan ensemble)', () => {
+  const g = (id, groupe) => ({ id, groupe });
+  const cols = [g('C', 'GAZOLE'), g('D', 'GAZOLE'), g('E', 'GAZOLE'), g('F', 'GAZOLE'), g('G', 'GNR'), g('H', 'GNR'), g('I', 'GNR'), g('J', 'GNR'),
+    g('K', 'FIOUL'), g('L', 'FIOUL'), g('M', 'FIOUL'), g('N', 'FIOUL'), g('O', 'FIOUL Aulus les bains'), g('P', 'FIOUL Aulus les bains'),
+    g('Q', 'FIOUL Jurvielle'), g('R', 'FIOUL Antichan'), g('S', 'SP95'), g('T', 'SP95'), g('U', 'SP95')];
+  assert.deepEqual(SPEC.groupesR2(cols).map(x => x.ids.join('')), ['CDEF', 'GHIJ', 'KLMN', 'OP', 'QR', 'STU']);
+});
