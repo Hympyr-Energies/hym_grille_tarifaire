@@ -321,8 +321,8 @@ function cotationColas(s) {
   const c = SP.config, sa = SP.saisie, par = pariteJour(sa.date_cotation), ti = ticpeInterne();
   const plus = c.sites.length && SPC.num(c.differentiels.gazole_plus);
   return `${blocPlatts(s)}<div class="fields sp-saisie sp-3">
-      ${champDate('jour', 'Date de livraison')}
       ${champDate('date_cotation', 'Date de cotation')}
+      ${champDate('jour', 'Date de livraison')}
       ${champNum('parite', 'Parité €/$', 'USD / €', { hint: `<span id="spPariteHint">${hintParite(par)}</span>`, cls: 'sp-j' })}
       ${champNum('platts_gazole', 'Platt\'s gazole', 'USD / t', { cls: 'sp-j' })}
       ${champNum('platts_gnr', 'Platt\'s gazole non routier', 'USD / t', { cls: 'sp-j' })}
@@ -432,7 +432,7 @@ function majApercuMailSpec() {
   $('#spMailPb').textContent = pbs[0] || '';
   box.classList.toggle('pale', !!pbs.length);
   if (pbs.length) return;
-  const c = SP.cot[0], cot = c ? { jour: c.jour, saisie: c.saisie } : { jour: (SP.saisie && SP.saisie.jour) || jourParis(), saisie: SP.saisie || {} };
+  const c = SP.cot[0], cot = c ? { jour: c.jour, saisie: c.saisie } : { jour: SPC.jourCotation(s.modele, SP.saisie) || jourParis(), saisie: SP.saisie || {} };
   $('#spMailLib').textContent = c ? `Aperçu · dernière cotation (${libCotation(s.modele, c)})` : 'Aperçu · cotation en cours';
   const fm = SP._fmt || formatsSpec(s);
   let m;

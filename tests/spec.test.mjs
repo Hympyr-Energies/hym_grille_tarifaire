@@ -314,3 +314,13 @@ test('Platt\'s : correspondance CCJ / Colas et remplissage de la cotation', () =
   assert.deepEqual(P.nonUtilises('colas', {}, p), ['FOD', 'MOGAS']);
   assert.deepEqual(P.correspondance('tarn', {}, p), []);
 });
+test('Colas : la cotation est datée par sa date de cotation ; livraison par défaut = jour ouvré suivant', () => {
+  assert.equal(SPEC.jourCotation('colas', { jour: '2026-12-18', date_cotation: '2026-12-17' }), '2026-12-17');
+  assert.equal(SPEC.jourCotation('ccj', { jour: '2026-12-17' }), '2026-12-17');
+  const s = SPEC.nouvelleSaisie('colas', { parite: 1.07 }, { jour: '2026-12-18' });   // vendredi
+  assert.deepEqual([s.date_cotation, s.jour], ['2026-12-18', '2026-12-21']);
+  assert.equal(X.nomFichier('Grille Colas', 'colas', { jour: '2026-12-18', date_cotation: '2026-12-17' }), 'Grille_Colas_17122026.xlsx');
+  const ok = { jour: '2026-12-18', date_cotation: '2026-12-17', platts_gazole: 981, platts_gnr: 981, parite: 1.07, ticpe_go: 607.5, ticpe_gnr: 330 };
+  assert.deepEqual(SPEC.verifier('colas', {}, ok).filter(e => /inversées/.test(e)), []);
+  assert.equal(SPEC.verifier('colas', {}, { ...ok, jour: '2026-12-17', date_cotation: '2026-12-18' }).filter(e => /inversées/.test(e)).length, 1);
+});
