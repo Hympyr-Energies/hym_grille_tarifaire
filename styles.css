@@ -1278,3 +1278,13 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .reg-actif .t small{font-size:12.5px;color:var(--muted)}
 .reg-actif input:checked + .sw{background:var(--action)}
 .reg-actif input:checked + .sw svg.i{color:var(--action);fill:none}
+/* grilles spécifiques : import du fichier Platt's */
+.sp-platts{border-radius:var(--r-md);padding:14px 16px;margin-bottom:18px;display:flex;flex-direction:column;gap:10px;transition:background-color .2s ease}
+.sp-platts-h{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.sp-platts-h>span{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp-platts-h svg{width:16px;height:16px}
+.sp-platts.ok .sp-platts-h>span>svg{color:var(--accent,#1F704F)}
+.sp-platts-t td,.sp-platts-t th{white-space:nowrap}
+.sp-platts-fort{color:var(--err);font-weight:600}
+.sp-platts-al{margin:0;padding-left:18px;color:var(--err);font-size:13px}
+.sp-platts .btn-row{justify-content:flex-end}

@@ -18,6 +18,7 @@ const SPX = window.GT_SPEC_XLSX;
 const SPD = window.GT_SPEC_DOC;
 const SPM = window.GT_SPEC_MAIL;
 const SPE = window.GT_SPEC_ENVOI;
+const SPP = window.GT_SPEC_PLATTS;
 // PDF (11/12, Quentin) : document contractuel, rendu STRICTEMENT identique au fichier du client. Aucune mise en page
 // refaite : l'Excel du client rempli par l'outil est imprimé par Excel en ligne (site SharePoint dédié, Sites.Selected).
 const FORMATS_SPEC = [{ k: 'pdf', nom: 'PDF', ic: 'files' }, { k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
@@ -116,7 +117,8 @@ function renderSpec() {
       ${!SP.liste.length && !S.admin ? '<p class="muted">Aucune grille spécifique pour le moment.</p>' : ''}
     </div>
     <div id="spCorps">${corpsSpec()}</div>
-    <input type="file" id="spFichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>`;
+    <input type="file" id="spFichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <input type="file" id="spPlattsFichier" accept=".csv,.txt,text/csv,text/plain" hidden>`;
   brancherSpec();
 }
 function enteteSpec() {
@@ -235,7 +237,7 @@ function enTetesCcj(c) {
 function cotationCcj(s) {
   const c = SP.config, sa = SP.saisie, par = pariteJour(sa.jour), ti = ticpeInterne();
   const groupes = SPC.PLATTS_CCJ.filter(g => c.colonnes.some(k => k.platts === g.k));
-  return `<div class="fields sp-saisie">
+  return `${blocPlatts(s)}<div class="fields sp-saisie">
       ${champDate('jour', 'Date de la cotation')}
       ${champNum('parite', 'Parité USD / EURO (ligne C)', 'USD / €', { hint: `<span id="spPariteHint">${hintParite(par)}</span>`, cls: 'sp-j' })}
       ${groupes.map(g => champNum('platts.' + g.k, `Platt's ${esc(g.nom)} (ligne A)`, 'USD / t', { cls: 'sp-j' })).join('')}
@@ -263,11 +265,62 @@ function sortiesCcj(res) {
   return o;
 }
 
+/* ---------- fichier Platt's (demande de Quentin du 17/12/2026) ----------
+   Un seul import par jour sert aux deux grilles Platt's (CCJ et Colas) : le dernier fichier lu est gardé dans le navigateur
+   (gt-spec-platts) et proposé sur l'autre grille. Rien n'est rempli sans l'aperçu validé ; la cotation reste à enregistrer. */
+const plattsDuJour = () => { const p = store.get('gt-spec-platts', null); return p && p.lu_jour === jourParis() && p.valeurs ? p : null; };
+function blocPlatts(s) {
+  if (!S.admin || !SPP) return '';
+  let p = SP.plattsApercu || plattsDuJour();
+  // « Ignorer » : le fichier du jour n'est plus proposé sur cette grille (il le reste sur l'autre)
+  if (p && !SP.plattsApercu && SP.plattsIgnore && SP.plattsIgnore[s.id] === p.lu_le) p = null;
+  const corr = p ? SPP.correspondance(s.modele, SP.config, p) : [];
+  const deja = p && corr.length && corr.every(c => lirePath(SP.saisie, c.chemin) === c.valeur);
+  const bouton = `<button type="button" class="btn ghost sm mag" data-sp="platts">${ic('upload')}Importer le fichier Platt's</button>`;
+  if (!p) return `<div class="sp-platts glass"><div class="sp-platts-h"><span>${ic('files')}<b>Fichier Platt's</b><span class="hint">CSV du jour (GO, FOD, MOGAS, €/$) : remplit les Platt's et la parité de la cotation.</span></span>${bouton}</div></div>`;
+  const heure = p.lu_le ? new Date(p.lu_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const titre = `${esc(p.nom || 'Fichier Platt\'s')}${heure ? ` · lu à ${heure}` : ''}${p.date ? ` · cotation du ${SPC.dateFr(p.date)}` : ''}`;
+  if (deja && !SP.plattsApercu) return `<div class="sp-platts glass ok"><div class="sp-platts-h"><span>${ic('check')}<b>Valeurs du fichier Platt's reprises</b><span class="hint">${titre}</span></span>${bouton}</div></div>`;
+  const nu = SPP.nonUtilises(s.modele, SP.config, p);
+  const ecart = (a, b) => SPC.num(a) && SPC.num(b) && b ? (a - b) / Math.abs(b) : null;
+  const lignes = corr.map(c => {
+    const avant = lirePath(SP.saisie, c.chemin), e = c.source === 'date' ? null : ecart(c.valeur, avant), fort = e !== null && Math.abs(e) > SPE.VARIATION_MAX;
+    const aff = v => c.source === 'date' ? (v ? SPC.dateFr(v) : '—') : SPC.num(v) ? nf(v, c.source === 'parite' ? 4 : 2) : '—';
+    return `<tr><td>${esc(c.libelle)}</td><td class="hint">${esc((SPP.PRODUITS.find(x => x.k === c.source) || { nom: 'DATE' }).nom)}</td><td class="r"><b>${aff(c.valeur)}</b></td><td class="r hint">${aff(avant)}</td>
+      <td class="r ${fort ? 'sp-platts-fort' : 'hint'}">${e === null ? '' : `${e > 0 ? '+' : ''}${nf(e * 100, 1)} %`}</td></tr>`;
+  }).join('');
+  const alertes = (p.alertes || []).map(a => `<li>${esc(a)}</li>`).join('');
+  return `<div class="sp-platts glass">
+    <div class="sp-platts-h"><span>${ic('files')}<b>${SP.plattsApercu ? 'Aperçu du fichier Platt\'s' : 'Fichier Platt\'s lu aujourd\'hui'}</b><span class="hint">${titre}</span></span>${bouton}</div>
+    ${corr.length ? `<div class="sp-scroll"><table class="g sp-t sp-platts-t"><thead><tr><th>Champ de la cotation</th><th>Fichier</th><th class="r">Nouvelle valeur</th><th class="r">Actuelle</th><th class="r">Écart</th></tr></thead><tbody>${lignes}</tbody></table></div>` : '<p class="hint">Aucune valeur du fichier ne sert à cette grille.</p>'}
+    ${nu.length ? `<p class="hint">Non utilisé par cette grille : ${esc(nu.join(', '))}.</p>` : ''}
+    ${!p.date && s.modele === 'colas' ? '<p class="hint">Le fichier ne donne pas la date : vérifiez la date de cotation ci-dessous.</p>' : ''}
+    ${alertes ? `<ul class="sp-platts-al">${alertes}</ul>` : ''}
+    ${corr.length ? `<div class="btn-row"><button type="button" class="btn ghost sm mag" data-sp="platts-annuler">Ignorer</button><button type="button" class="btn sm mag" data-sp="platts-appliquer">${ic('check')}Remplir la cotation</button></div>` : ''}
+  </div>`;
+}
+async function lirePlatts(f) {
+  if (!f) return;
+  if (f.size > 64 * 1024) return toast('Fichier trop lourd pour un fichier Platt\'s (64 Ko au plus)', 'alert');
+  let p;
+  try { p = SPP.lire(new Uint8Array(await f.arrayBuffer())); } catch (e) { console.error(e); return toast('Fichier illisible', 'alert'); }
+  if (!Object.keys(p.valeurs).length) return toast(p.alertes[0] || 'Aucune valeur reconnue', 'alert');
+  const x = { nom: f.name, lu_le: new Date().toISOString(), lu_jour: jourParis(), valeurs: p.valeurs, date: p.date, alertes: p.alertes };
+  store.set('gt-spec-platts', x);
+  SP.plattsApercu = x; redessinerOnglet(false);
+}
+function appliquerPlatts() {
+  const s = specSel(), p = SP.plattsApercu || plattsDuJour(); if (!s || !p) return;
+  SP.saisie = SPP.appliquer(s.modele, SP.config, SP.saisie, p);
+  SP.plattsApercu = null; redessinerOnglet(false);
+  toast('Cotation remplie avec le fichier Platt\'s : vérifiez puis enregistrez');
+}
+
 /* ---------- Colas ---------- */
 function cotationColas(s) {
   const c = SP.config, sa = SP.saisie, par = pariteJour(sa.date_cotation), ti = ticpeInterne();
   const plus = c.sites.length && SPC.num(c.differentiels.gazole_plus);
-  return `<div class="fields sp-saisie sp-3">
+  return `${blocPlatts(s)}<div class="fields sp-saisie sp-3">
       ${champDate('jour', 'Date de livraison')}
       ${champDate('date_cotation', 'Date de cotation')}
       ${champNum('parite', 'Parité €/$', 'USD / €', { hint: `<span id="spPariteHint">${hintParite(par)}</span>`, cls: 'sp-j' })}
@@ -503,7 +556,7 @@ async function redessinerOnglet(anime) {
 }
 async function choisirSpec(id) {
   if (SP.dirty && !confirm('Les paramètres modifiés ne sont pas enregistrés. Les abandonner ?')) return;
-  SP.sel = id; store.set('gt-spec-sel', id); SP.onglet = 'cotation';
+  SP.sel = id; store.set('gt-spec-sel', id); SP.onglet = 'cotation'; SP.plattsApercu = null;
   const box = $('#spCorps'); await animOut(box, -6, 160);
   await chargerCotations(); preparer();
   $$('.sp-cartes [data-sp="choisir"]').forEach(b => { const on = +b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -563,6 +616,9 @@ async function surClic(e) {
   if (a === 'importer') { SP.remplacer = false; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
   if (a === 'remplacer') { SP.remplacer = true; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
   if (a === 'parite') return actualiserParite(b);
+  if (a === 'platts') { const i = $('#spPlattsFichier'); i.value = ''; i.onchange = () => lirePlatts(i.files[0]); return i.click(); }
+  if (a === 'platts-appliquer') return appliquerPlatts();
+  if (a === 'platts-annuler') { const p = SP.plattsApercu || plattsDuJour(); SP.plattsApercu = null; if (p) (SP.plattsIgnore = SP.plattsIgnore || {})[SP.sel] = p.lu_le; return redessinerOnglet(false); }
   if (a === 'bce') { const par = pariteJour(dateParite()); if (!par) return; SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; SP.saisie.parite_auto = true; const i = $('input[data-s="parite"]'); if (i) { i.value = inVal(par.valeur); i.classList.remove('bad'); } $('#spPariteHint').innerHTML = hintParite(par); return majSorties(); }
   if (a === 'essai' || a === 'envoyer' || a === 'envoyer-cot') { const c = SP.cot.find(x => x.id === id); return c && envoyerCotation(b, c, a === 'essai' ? 'essai' : 'client'); }
   if (a === 'fichier') { const c = id ? SP.cot.find(x => x.id === id) : null; if (id && !c) return; return exporterFichier(b, b.dataset.f, specSel(), c ? c.config : SP.config, c ? c.saisie : SP.saisie); }

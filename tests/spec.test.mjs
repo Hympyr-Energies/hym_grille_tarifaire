@@ -285,3 +285,32 @@ test('Dates : format 14 (langue de la machine) remplacé par jj/mm/aaaa explicit
   assert.match(X.datesFr('<styleSheet><cellXfs><xf numFmtId="14"/></cellXfs></styleSheet>'), /^<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\/mm\/yyyy"\/><\/numFmts>/);
   assert.equal(X.datesFr(st.replace(/numFmtId="14"/g, 'numFmtId="0"')), st.replace(/numFmtId="14"/g, 'numFmtId="0"'));
 });
+const P = require('../js/spec-platts.js');
+const cp1252 = t => Uint8Array.from([...t].map(c => c === '€' ? 0x80 : c.charCodeAt(0)));
+test('Platt\'s : fichier du jour (Windows-1252, virgule, sans en-tête)', () => {
+  const p = P.lire(cp1252('GO,981\r\nFOD,974\r\nMOGAS,859\r\n,\r\n €/$,1.0764\r\n'));
+  assert.equal(p.encodage, 'Windows-1252');
+  assert.deepEqual(p.valeurs, { go: 981, fod: 974, mogas: 859, parite: 1.0764 });
+  assert.deepEqual(p.alertes, []);
+  assert.equal(p.date, null);
+});
+test('Platt\'s : point-virgule, décimale virgule, UTF-8, date, bornes, libellé inconnu', () => {
+  const p = P.lire(TE.encode('\uFEFFDate;16/12/2026\nGazole ; 1 044,75\nfioul;1038,5\nSP95;9\nEUR/USD;1,0765\nKERO;700\n'));
+  assert.equal(p.date, '2026-12-16');
+  assert.deepEqual(p.valeurs, { go: 1044.75, fod: 1038.5, parite: 1.0765 });
+  assert.equal(p.alertes.length, 2);           // SP95 hors bornes, KERO inconnu
+  assert.equal(P.lire(TE.encode('GO,981,5')).valeurs.go, 981.5);
+  assert.match(P.lire(TE.encode('rien,du,tout')).alertes[0], /Aucune valeur/);
+});
+test('Platt\'s : correspondance CCJ / Colas et remplissage de la cotation', () => {
+  const p = { valeurs: { go: 981, fod: 974, mogas: 859, parite: 1.0764 }, date: '2026-12-16' };
+  const ccj = { colonnes: [{ platts: 'ulsd' }, { platts: 'fioul' }, { platts: 'sp95' }] };
+  const s1 = P.appliquer('ccj', ccj, { jour: '2026-12-17', platts: { ulsd: 1 }, parite: 1.08, parite_auto: true, r2: { C: 0.9 } }, p);
+  assert.deepEqual(s1.platts, { ulsd: 981, fioul: 974, sp95: 859 });
+  assert.equal(s1.parite, 1.0764); assert.equal(s1.parite_auto, false); assert.equal(s1.r2.C, 0.9); assert.equal(s1.jour, '2026-12-17');
+  assert.deepEqual(P.nonUtilises('ccj', { colonnes: [{ platts: 'ulsd' }] }, p), ['FOD', 'MOGAS']);
+  const s2 = P.appliquer('colas', {}, { jour: '2026-12-17', date_cotation: '2026-12-17', platts_gazole: 1, platts_gnr: 1, ticpe_go: 607.5 }, p);
+  assert.deepEqual([s2.platts_gazole, s2.platts_gnr, s2.parite, s2.date_cotation, s2.ticpe_go], [981, 981, 1.0764, '2026-12-16', 607.5]);
+  assert.deepEqual(P.nonUtilises('colas', {}, p), ['FOD', 'MOGAS']);
+  assert.deepEqual(P.correspondance('tarn', {}, p), []);
+});
