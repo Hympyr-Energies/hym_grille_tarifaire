@@ -936,6 +936,12 @@ body:has(#v-tp .calc-bar) .ticket-fab{opacity:0;pointer-events:none;transform:tr
 .sp-saisie.sp-3{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .sp-h3{font-size:14px;font-weight:600;color:var(--head);margin:28px 0 12px}
 .sp-note{margin:10px 0 14px}
+/* encadré de saisie des remises conjoncturelles (CCJ), distinct de la saisie des Platt's */
+.sp-r2{border-radius:var(--r-md);padding:4px 16px 14px;margin:22px 0 8px;border:1px solid color-mix(in srgb,#F5C518 55%,transparent);border-left-width:4px}
+.sp-r2 .sp-h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 12px}
+.sp-r2 .sp-h3 svg{width:16px;height:16px;color:#B8900A}
+.sp-r2 .sp-h3 .hint{font-weight:400}
+.sp-r2 .sp-saisie{margin-bottom:0}
 /* prix nets sous les cases de remise conjoncturelle (CCJ) */
 .sp-r2p{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px;font-size:12px;color:var(--muted)}
 .sp-r2p li{display:flex;justify-content:space-between;gap:10px}
