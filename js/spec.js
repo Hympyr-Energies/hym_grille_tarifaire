@@ -300,7 +300,7 @@ function sortiesCcj(res) {
   return o;
 }
 
-/* ---------- fichier Platt's reçu par e-mail sur appro@ (demande de Quentin du 18/12/2026) ----------
+/* ---------- fichier Platt's reçu par e-mail sur cotation@ (demande de Quentin du 18/12/2026) ----------
    La fonction Edge gt-platts-mail relève la boîte toutes les 10 minutes en semaine et enregistre chaque e-mail du
    fournisseur (gt_platts_mails, SQL 61a). Le fichier du jour est proposé ici exactement comme un import à la main. */
 async function chargerPlattsMails() {
@@ -356,9 +356,9 @@ function blocPlatts(s) {
   if (p && !SP.plattsApercu && SP.plattsIgnore && SP.plattsIgnore[s.id] === p.lu_le) p = null;
   const corr = p ? SPP.correspondance(s.modele, SP.config, p) : [];
   const deja = p && corr.length && corr.every(c => lirePath(SP.saisie, c.chemin) === c.valeur);
-  const bouton = `<span class="btn-row"><button type="button" class="btn ghost sm mag" data-sp="platts-mail" title="Relever maintenant la boîte appro@ (sinon toutes les 10 minutes en semaine)">${ic('refresh')}Vérifier les e-mails</button><button type="button" class="btn ghost sm mag" data-sp="platts">${ic('upload')}Importer le fichier Platt's</button></span>`;
+  const bouton = `<span class="btn-row"><button type="button" class="btn ghost sm mag" data-sp="platts-mail" title="Relever maintenant la boîte cotation@ (sinon toutes les 10 minutes en semaine)">${ic('refresh')}Vérifier les e-mails</button><button type="button" class="btn ghost sm mag" data-sp="platts">${ic('upload')}Importer le fichier Platt's</button></span>`;
   const anomalie = SP.plattsApercu ? '' : anomaliePlatts(p);
-  if (!p) return `<div class="sp-platts glass"><div class="sp-platts-h"><span>${ic('files')}<b>Fichier Platt's</b><span class="hint">CSV du jour (GO, FOD, MOGAS, €/$) : repris automatiquement de l'e-mail du fournisseur sur appro@, ou importé à la main.</span></span>${bouton}</div>${anomalie}</div>`;
+  if (!p) return `<div class="sp-platts glass"><div class="sp-platts-h"><span>${ic('files')}<b>Fichier Platt's</b><span class="hint">CSV du jour (GO, FOD, MOGAS, €/$) : repris automatiquement de l'e-mail du fournisseur (boîte cotation@), ou importé à la main.</span></span>${bouton}</div>${anomalie}</div>`;
   const heure = p.lu_le ? heureFr(p.lu_le) : '';
   const mail = p.source === 'mail';
   const titre = `${esc(p.nom || 'Fichier Platt\'s')}${heure ? ` · ${mail ? 'reçu par e-mail' : 'lu'} à ${heure}` : ''}${mail && p.expediteur ? ` (${esc(p.expediteur)})` : ''}${mail && p.nb > 1 ? ` · ${p.nb} e-mails aujourd'hui, le dernier est proposé` : ''}${p.date ? ` · cotation du ${SPC.dateFr(p.date)}` : ''}`;

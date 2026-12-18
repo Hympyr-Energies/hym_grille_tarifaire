@@ -1,4 +1,4 @@
-// Fonction Edge « gt-platts-mail » : relève la boîte appro@hympyr.fr et enregistre le fichier Platt's du jour
+// Fonction Edge « gt-platts-mail » : relève la boîte dédiée cotation@hympyr.fr et enregistre le fichier Platt's du jour
 // (CSV GO, FOD, MOGAS, €/$) envoyé par le fournisseur. Demande de Quentin du 18/12/2026.
 //
 // Appels :
@@ -11,10 +11,12 @@
 // Format inconnu ou pas de CSV : ligne enregistrée avec ce statut, jamais proposée, et e-mail d'alerte aux destinataires
 // du Test (Réglages, gt_cli_reglages.essai_a), une fois par e-mail.
 //
-// Droits Microsoft 365 : Mail.Read LIMITÉ À LA BOÎTE appro@ (RBAC for Applications d'Exchange Online, réglé par
-// l'administrateur M365), en plus du Mail.Send déjà utilisé. Aucune écriture dans la boîte (rien n'est déplacé ni marqué lu).
-// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-spec-envoi) ; facultatifs GT_EXPEDITEUR (appro@hympyr.fr),
-// GT_PLATTS_EXPEDITEURS (adresses du fournisseur séparées par des virgules, si elles changent).
+// Boîte lue (18/12, demande de la direction) : cotation@hympyr.fr, boîte partagée dédiée qui ne reçoit que les e-mails du
+// fournisseur (règle de flux Exchange : copie depuis appro@), pour qu'un secret volé ne donne jamais accès à appro@.
+// Droits Microsoft 365 : Mail.Read LIMITÉ À cotation@ (RBAC for Applications d'Exchange Online, réglé par l'administrateur
+// M365), en plus du Mail.Send déjà utilisé pour appro@ (alertes). Aucune écriture dans la boîte (rien n'est déplacé ni marqué lu).
+// Secrets : MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET (ceux de gt-spec-envoi) ; facultatifs GT_PLATTS_BOITE (cotation@hympyr.fr),
+// GT_EXPEDITEUR (appro@hympyr.fr, envoi des alertes), GT_PLATTS_EXPEDITEURS (adresses du fournisseur, séparées par des virgules).
 // Déploiement : supabase functions deploy gt-platts-mail --no-verify-jwt --project-ref cmvkijtlkzfwnzipgstc
 
 import "./partage/spec-platts.js"; // copies de js/ (même contenu, vérifié par tests/spec.test.mjs)
@@ -33,7 +35,8 @@ const ENV = {
   msTenant: Deno.env.get("MS_TENANT_ID") ?? "",
   msClient: Deno.env.get("MS_CLIENT_ID") ?? "",
   msSecret: Deno.env.get("MS_CLIENT_SECRET") ?? "",
-  boite: (Deno.env.get("GT_EXPEDITEUR") ?? "appro@hympyr.fr").toLowerCase(),
+  boite: (Deno.env.get("GT_PLATTS_BOITE") ?? "cotation@hympyr.fr").toLowerCase(),
+  envoi: (Deno.env.get("GT_EXPEDITEUR") ?? "appro@hympyr.fr").toLowerCase(),
   fournisseurs: (Deno.env.get("GT_PLATTS_EXPEDITEURS") ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
 };
 const INTERNE = /^[^@\s,;]+@hympyr\.fr$/i;
@@ -78,7 +81,7 @@ async function alerter(jeton: string, ligne: Record<string, unknown>) {
 <ul>${((ligne.alertes as string[]) ?? []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
 <p>Aucune valeur n'a été proposée dans l'outil. Importez le fichier à la main dans Grilles spécifiques › Cotation (bouton « Importer le fichier Platt's ») après l'avoir vérifié.</p>
 <p>Message automatique de l'outil Grille tarifaire.</p>`;
-  await fetch(`${GRAPH}/users/${encodeURIComponent(ENV.boite)}/sendMail`, {
+  await fetch(`${GRAPH}/users/${encodeURIComponent(ENV.envoi)}/sendMail`, {
     method: "POST",
     headers: { Authorization: "Bearer " + jeton, "Content-Type": "application/json" },
     body: JSON.stringify({ message: { subject: "[Platt's] Fichier du jour non reconnu", body: { contentType: "HTML", content: html }, toRecipients: a.map((address) => ({ emailAddress: { address } })) }, saveToSentItems: false }),
