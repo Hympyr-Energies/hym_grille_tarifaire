@@ -338,3 +338,51 @@ test('CCJ : remise conjoncturelle saisie une fois par produit (Jurvielle + Antic
     g('Q', 'FIOUL Jurvielle'), g('R', 'FIOUL Antichan'), g('S', 'SP95'), g('T', 'SP95'), g('U', 'SP95')];
   assert.deepEqual(SPEC.groupesR2(cols).map(x => x.ids.join('')), ['CDEF', 'GHIJ', 'KLMN', 'OP', 'QR', 'STU']);
 });
+
+/* ---------- fichier Platt's reçu par e-mail sur appro@ (18/12/2026) ---------- */
+const PM = require('../js/spec-platts-mail.js');
+
+test('platts-mail : copies de la fonction Edge identiques à js/', () => {
+  for (const f of ['spec-platts.js', 'spec-platts-mail.js'])
+    assert.equal(readFileSync(new URL(`../supabase/functions/gt-platts-mail/partage/${f}`, import.meta.url), 'utf8'), readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8'));
+});
+
+test('platts-mail : seuls les e-mails du fournisseur avec un objet « Information… » sont retenus', () => {
+  assert.ok(PM.estPlatts({ expediteur: 'Evelyne.Bornes@northatlantic.fr', objet: 'Information' }));
+  assert.ok(PM.estPlatts({ expediteur: 'eloise.caille@northatlantic.fr', objet: 'Information Deldossi' }));
+  assert.ok(PM.estPlatts({ expediteur: 'evelyne.bornes@northatlantic.fr', objet: 'TR: INFORMATION' }));
+  assert.ok(!PM.estPlatts({ expediteur: 'evelyne.bornes@northatlantic.fr', objet: 'Facture décembre' }));
+  assert.ok(!PM.estPlatts({ expediteur: 'pirate@northatlantic.fr.evil.com', objet: 'Information' }));
+  assert.ok(!PM.estPlatts({ expediteur: 'x@hympyr.fr', objet: 'Information' }));
+  assert.ok(!PM.estPlatts({ expediteur: 'evelyne.bornes@northatlantic.fr', objet: 'Informations' }), 'mot entier');
+  assert.ok(PM.estPlatts({ expediteur: 'nouveau@northatlantic.fr', objet: 'Information' }, ['nouveau@northatlantic.fr']));
+});
+
+test('platts-mail : pièce jointe, statut et format inconnu', () => {
+  assert.equal(PM.choisirPiece([{ nom: 'logo.png' }, { nom: 'PLATTS.CSV', taille: 60 }]).nom, 'PLATTS.CSV');
+  assert.equal(PM.choisirPiece([{ nom: 'gros.csv', taille: 10 ** 6 }]), null);
+  assert.equal(PM.statut(null).statut, 'sans_fichier');
+  const ok = P.lire(new Uint8Array([...Buffer.from('GO,981\r\nFOD,974\r\nMOGAS,859\r\n'), 0x80, ...Buffer.from('/$,1.0764\r\n')]));
+  assert.deepEqual(PM.statut(ok), { statut: 'recu', alertes: [] });
+  const ko = P.lire(Buffer.from('GASOIL;981\nFIOUL;974\nPARITE;1,07\n'));
+  const st = PM.statut(ko);
+  assert.equal(st.statut, 'format_inconnu');
+  assert.match(st.alertes[0], /MOGAS introuvable/);
+  assert.equal(PM.jourParis('2026-12-17T23:30:00Z'), '2026-12-18', 'jour de Paris, pas UTC');
+});
+
+test('platts-mail : fichier proposé = le plus récent, jamais un format inconnu', () => {
+  const v = { go: 981, fod: 974, mogas: 859, parite: 1.0764 };
+  const mails = [
+    { id: 1, jour: '2026-12-18', recu_le: '2026-12-18T08:40:00Z', statut: 'recu', valeurs: v, expediteur: 'a', piece_nom: 'a.csv' },
+    { id: 2, jour: '2026-12-18', recu_le: '2026-12-18T09:10:00Z', statut: 'format_inconnu', valeurs: {}, expediteur: 'a' },
+    { id: 3, jour: '2026-12-17', recu_le: '2026-12-17T09:10:00Z', statut: 'recu', valeurs: v, expediteur: 'a' },
+  ];
+  const p = PM.aProposer(mails, null, '2026-12-18');
+  assert.equal(p.source, 'mail'); assert.equal(p.lu_le, '2026-12-18T08:40:00Z'); assert.equal(p.nb, 1);
+  assert.equal(PM.anomalie(mails, '2026-12-18').id, 2);
+  const manuel = { lu_le: '2026-12-18T09:30:00.000Z', valeurs: v };
+  assert.equal(PM.aProposer(mails, manuel, '2026-12-18'), manuel, 'import à la main plus récent');
+  assert.equal(PM.aProposer(mails, null, '2026-12-19'), null, 'rien du jour');
+  assert.equal(PM.anomalie(mails.slice(0, 1), '2026-12-18'), null);
+});
