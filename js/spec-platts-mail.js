@@ -3,10 +3,11 @@
    Module pur (UMD), partagé entre la page et la fonction Edge gt-platts-mail (copie dans partage/,
    contenu identique vérifié par tests/spec.test.mjs).
 
-   Le fournisseur envoie le CSV du jour (GO, FOD, MOGAS, €/$) du lundi au vendredi, entre 8 h 30 et 10 h :
+   Le fournisseur envoie le CSV du jour (GO, FOD, MOGAS, €/$) du lundi au vendredi, entre 8 h 30 et 10 h, sur appro@ ;
+   une règle Exchange en met une copie dans la boîte dédiée cotation@hympyr.fr, seule boîte que l'outil lit :
      expéditeur evelyne.bornes@northatlantic.fr (le plus souvent) ou eloise.caille@northatlantic.fr,
      objet « Information » ou « Information Deldossi ».
-   La fonction relève la boîte, lit le CSV avec js/spec-platts.js et l'enregistre (gt_platts_mails, SQL 61a).
+   La fonction relève cotation@, lit le CSV avec js/spec-platts.js et l'enregistre (gt_platts_mails, SQL 61a).
    Rien n'est écrit dans une cotation : la page propose le fichier, l'administrateur clique « Remplir la cotation »
    puis enregistre, comme pour un import à la main.
    ===================================================================== */
@@ -16,6 +17,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const EXPEDITEURS = ['evelyne.bornes@northatlantic.fr', 'eloise.caille@northatlantic.fr'];
+  // 18/12 : la boîte lue est cotation@hympyr.fr. Si l'administrateur M365 fait un transfert (et non une copie ou une
+  // redirection, qui gardent l'expéditeur d'origine), l'e-mail arrive « de » appro@ : accepté aussi, avec le même objet.
+  const RELAIS = ['appro@hympyr.fr'];
   // objet : « Information », « Information Deldossi », « RE: Information »… ; sans casse ni accents
   const OBJET = /\binformation\b/;
   // les 4 valeurs que les grilles CCJ et Colas utilisent : sans l'une d'elles, le format a changé
@@ -27,7 +31,7 @@
 
   /** Le message est-il un envoi Platt's ? m = { expediteur, objet } ; expediteurs = liste autorisée (défaut EXPEDITEURS). */
   function estPlatts(m, expediteurs) {
-    const liste = (expediteurs && expediteurs.length ? expediteurs : EXPEDITEURS).map((x) => String(x).trim().toLowerCase());
+    const liste = [...(expediteurs && expediteurs.length ? expediteurs : EXPEDITEURS), ...RELAIS].map((x) => String(x).trim().toLowerCase());
     return liste.includes(String((m && m.expediteur) || '').trim().toLowerCase()) && OBJET.test(sans(m && m.objet));
   }
 
@@ -83,5 +87,5 @@
     return l.length && l[0].statut !== 'recu' ? l[0] : null;
   }
 
-  return { EXPEDITEURS, REQUIS, TAILLE_MAX, estPlatts, choisirPiece, jourParis, statut, aProposer, anomalie };
+  return { EXPEDITEURS, RELAIS, REQUIS, TAILLE_MAX, estPlatts, choisirPiece, jourParis, statut, aProposer, anomalie };
 });

@@ -354,6 +354,8 @@ test('platts-mail : seuls les e-mails du fournisseur avec un objet « Informatio
   assert.ok(!PM.estPlatts({ expediteur: 'evelyne.bornes@northatlantic.fr', objet: 'Facture décembre' }));
   assert.ok(!PM.estPlatts({ expediteur: 'pirate@northatlantic.fr.evil.com', objet: 'Information' }));
   assert.ok(!PM.estPlatts({ expediteur: 'x@hympyr.fr', objet: 'Information' }));
+  assert.ok(PM.estPlatts({ expediteur: 'appro@hympyr.fr', objet: 'TR: Information Deldossi' }), 'transfert depuis appro@ vers cotation@');
+  assert.ok(!PM.estPlatts({ expediteur: 'appro@hympyr.fr', objet: 'Commande' }));
   assert.ok(!PM.estPlatts({ expediteur: 'evelyne.bornes@northatlantic.fr', objet: 'Informations' }), 'mot entier');
   assert.ok(PM.estPlatts({ expediteur: 'nouveau@northatlantic.fr', objet: 'Information' }, ['nouveau@northatlantic.fr']));
 });
