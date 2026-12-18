@@ -19,6 +19,7 @@ const SPD = window.GT_SPEC_DOC;
 const SPM = window.GT_SPEC_MAIL;
 const SPE = window.GT_SPEC_ENVOI;
 const SPP = window.GT_SPEC_PLATTS;
+const SPPM = window.GT_SPEC_PLATTS_MAIL;
 // PDF (11/12, Quentin) : document contractuel, rendu STRICTEMENT identique au fichier du client. Aucune mise en page
 // refaite : l'Excel du client rempli par l'outil est imprimé par Excel en ligne (site SharePoint dédié, Sites.Selected).
 const FORMATS_SPEC = [{ k: 'pdf', nom: 'PDF', ic: 'files' }, { k: 'xlsx', nom: 'Excel', ic: 'xls' }, { k: 'csv', nom: 'CSV', ic: 'csv' }];
@@ -44,6 +45,7 @@ async function chargerSpec() {
   // heure d'envoi et destinataires du Test : Réglages communs avec les grilles personnalisées (gt_cli_reglages)
   const rg = await sb.from('gt_cli_reglages').select('heure_jour,essai_a').eq('id', 1).maybeSingle();
   SP.reglages = rg.error ? null : rg.data;
+  await chargerPlattsMails();
   if (!SP.liste.some(s => s.id === SP.sel)) SP.sel = SP.liste.length ? SP.liste[0].id : null;
   SP.charge = true;
   await chargerCotations();
@@ -298,10 +300,55 @@ function sortiesCcj(res) {
   return o;
 }
 
+/* ---------- fichier Platt's reçu par e-mail sur appro@ (demande de Quentin du 18/12/2026) ----------
+   La fonction Edge gt-platts-mail relève la boîte toutes les 10 minutes en semaine et enregistre chaque e-mail du
+   fournisseur (gt_platts_mails, SQL 61a). Le fichier du jour est proposé ici exactement comme un import à la main. */
+async function chargerPlattsMails() {
+  SP.plattsMails = [];
+  if (!SPPM) return;
+  const r = await sb.from('gt_platts_mails').select('id,recu_le,jour,expediteur,objet,piece_nom,valeurs,date_fichier,alertes,statut')
+    .gte('jour', jourParis()).order('recu_le', { ascending: false }).limit(20);
+  SP.plattsMails = r.error ? [] : r.data || []; // SQL 61a pas encore passé : l'import à la main reste disponible
+}
+// page restée ouverte : l'e-mail du matin apparaît seul (toutes les 5 minutes, sans gêner une saisie en cours)
+setInterval(async () => {
+  if (document.hidden || !SPPM || !SP.charge || SP.onglet !== 'cotation' || !S.admin) return;
+  const avant = (SP.plattsMails || []).map(x => x.id).join();
+  await chargerPlattsMails();
+  if ((SP.plattsMails || []).map(x => x.id).join() === avant) return;
+  const f = document.activeElement;
+  if (f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)) return; // redessiné au prochain changement d'écran
+  redessinerOnglet(false);
+}, 5 * 60 * 1000);
+async function releverPlattsMail(btn) {
+  const html = btn.innerHTML; btn.disabled = true; btn.textContent = 'Vérification…';
+  let res = { ok: false, message: '' };
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/gt-platts-mail', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) },
+      body: JSON.stringify({ action: 'relever' })
+    });
+    res = await r.json().catch(() => ({ ok: false, message: r.status === 404 ? 'Relève pas encore installée (fonction gt-platts-mail absente).' : `Erreur ${r.status}.` }));
+  } catch (e) { res = { ok: false, message: msgErreur(e, res.message) }; }
+  btn.disabled = false; btn.innerHTML = html;
+  toast(res.message || (res.ok ? 'Boîte vérifiée' : 'Vérification impossible'), res.ok ? undefined : 'alert');
+  await chargerPlattsMails(); redessinerOnglet(false);
+}
+
 /* ---------- fichier Platt's (demande de Quentin du 17/12/2026) ----------
    Un seul import par jour sert aux deux grilles Platt's (CCJ et Colas) : le dernier fichier lu est gardé dans le navigateur
    (gt-spec-platts) et proposé sur l'autre grille. Rien n'est rempli sans l'aperçu validé ; la cotation reste à enregistrer. */
-const plattsDuJour = () => { const p = store.get('gt-spec-platts', null); return p && p.lu_jour === jourParis() && p.valeurs ? p : null; };
+const plattsManuel = () => { const p = store.get('gt-spec-platts', null); return p && p.lu_jour === jourParis() && p.valeurs ? p : null; };
+// le plus récent du fichier importé à la main et du fichier reçu par e-mail (18/12)
+const plattsDuJour = () => SPPM ? SPPM.aProposer(SP.plattsMails, plattsManuel(), jourParis()) : plattsManuel();
+const heureFr = iso => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function anomaliePlatts(p) {
+  const a = SPPM && SPPM.anomalie(SP.plattsMails, jourParis());
+  if (!a || (p && p.source !== 'mail' && String(p.lu_le) > String(a.recu_le))) return '';
+  const al = (a.alertes || []).map(t => `<li>${esc(t)}</li>`).join('');
+  return `<p class="sp-platts-al"><b>E-mail Platt's de ${heureFr(a.recu_le)} non repris</b> (${esc(a.expediteur)}, « ${esc(a.objet || '')} »)${p ? ' : le fichier proposé ci-dessous est plus ancien.' : '.'}</p>${al ? `<ul class="sp-platts-al">${al}</ul>` : ''}`;
+}
 function blocPlatts(s) {
   if (!S.admin || !SPP) return '';
   let p = SP.plattsApercu || plattsDuJour();
@@ -309,11 +356,13 @@ function blocPlatts(s) {
   if (p && !SP.plattsApercu && SP.plattsIgnore && SP.plattsIgnore[s.id] === p.lu_le) p = null;
   const corr = p ? SPP.correspondance(s.modele, SP.config, p) : [];
   const deja = p && corr.length && corr.every(c => lirePath(SP.saisie, c.chemin) === c.valeur);
-  const bouton = `<button type="button" class="btn ghost sm mag" data-sp="platts">${ic('upload')}Importer le fichier Platt's</button>`;
-  if (!p) return `<div class="sp-platts glass"><div class="sp-platts-h"><span>${ic('files')}<b>Fichier Platt's</b><span class="hint">CSV du jour (GO, FOD, MOGAS, €/$) : remplit les Platt's et la parité de la cotation.</span></span>${bouton}</div></div>`;
-  const heure = p.lu_le ? new Date(p.lu_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
-  const titre = `${esc(p.nom || 'Fichier Platt\'s')}${heure ? ` · lu à ${heure}` : ''}${p.date ? ` · cotation du ${SPC.dateFr(p.date)}` : ''}`;
-  if (deja && !SP.plattsApercu) return `<div class="sp-platts glass ok"><div class="sp-platts-h"><span>${ic('check')}<b>Valeurs du fichier Platt's reprises</b><span class="hint">${titre}</span></span>${bouton}</div></div>`;
+  const bouton = `<span class="btn-row"><button type="button" class="btn ghost sm mag" data-sp="platts-mail" title="Relever maintenant la boîte appro@ (sinon toutes les 10 minutes en semaine)">${ic('refresh')}Vérifier les e-mails</button><button type="button" class="btn ghost sm mag" data-sp="platts">${ic('upload')}Importer le fichier Platt's</button></span>`;
+  const anomalie = SP.plattsApercu ? '' : anomaliePlatts(p);
+  if (!p) return `<div class="sp-platts glass"><div class="sp-platts-h"><span>${ic('files')}<b>Fichier Platt's</b><span class="hint">CSV du jour (GO, FOD, MOGAS, €/$) : repris automatiquement de l'e-mail du fournisseur sur appro@, ou importé à la main.</span></span>${bouton}</div>${anomalie}</div>`;
+  const heure = p.lu_le ? heureFr(p.lu_le) : '';
+  const mail = p.source === 'mail';
+  const titre = `${esc(p.nom || 'Fichier Platt\'s')}${heure ? ` · ${mail ? 'reçu par e-mail' : 'lu'} à ${heure}` : ''}${mail && p.expediteur ? ` (${esc(p.expediteur)})` : ''}${mail && p.nb > 1 ? ` · ${p.nb} e-mails aujourd'hui, le dernier est proposé` : ''}${p.date ? ` · cotation du ${SPC.dateFr(p.date)}` : ''}`;
+  if (deja && !SP.plattsApercu) return `<div class="sp-platts glass ok"><div class="sp-platts-h"><span>${ic('check')}<b>Valeurs du fichier Platt's reprises</b><span class="hint">${titre}</span></span>${bouton}</div>${anomalie}</div>`;
   const nu = SPP.nonUtilises(s.modele, SP.config, p);
   const ecart = (a, b) => SPC.num(a) && SPC.num(b) && b ? (a - b) / Math.abs(b) : null;
   const lignes = corr.map(c => {
@@ -324,11 +373,12 @@ function blocPlatts(s) {
   }).join('');
   const alertes = (p.alertes || []).map(a => `<li>${esc(a)}</li>`).join('');
   return `<div class="sp-platts glass">
-    <div class="sp-platts-h"><span>${ic('files')}<b>${SP.plattsApercu ? 'Aperçu du fichier Platt\'s' : 'Fichier Platt\'s lu aujourd\'hui'}</b><span class="hint">${titre}</span></span>${bouton}</div>
+    <div class="sp-platts-h"><span>${ic('files')}<b>${SP.plattsApercu ? 'Aperçu du fichier Platt\'s' : mail ? 'Cotations Platt\'s du jour reçues' : 'Fichier Platt\'s lu aujourd\'hui'}</b><span class="hint">${titre}</span></span>${bouton}</div>
     ${corr.length ? `<div class="sp-scroll"><table class="g sp-t sp-platts-t"><thead><tr><th>Champ de la cotation</th><th>Fichier</th><th class="r">Nouvelle valeur</th><th class="r">Actuelle</th><th class="r">Écart</th></tr></thead><tbody>${lignes}</tbody></table></div>` : '<p class="hint">Aucune valeur du fichier ne sert à cette grille.</p>'}
     ${nu.length ? `<p class="hint">Non utilisé par cette grille : ${esc(nu.join(', '))}.</p>` : ''}
     ${!p.date && s.modele === 'colas' ? '<p class="hint">Le fichier ne donne pas la date : vérifiez la date de cotation ci-dessous.</p>' : ''}
     ${alertes ? `<ul class="sp-platts-al">${alertes}</ul>` : ''}
+    ${anomalie}
     ${corr.length ? `<div class="btn-row"><button type="button" class="btn ghost sm mag" data-sp="platts-annuler">Ignorer</button><button type="button" class="btn sm mag" data-sp="platts-appliquer">${ic('check')}Remplir la cotation</button></div>` : ''}
   </div>`;
 }
@@ -660,6 +710,7 @@ async function surClic(e) {
   if (a === 'parite') return actualiserParite(b);
   if (a === 'platts') { const i = $('#spPlattsFichier'); i.value = ''; i.onchange = () => lirePlatts(i.files[0]); return i.click(); }
   if (a === 'platts-appliquer') return appliquerPlatts();
+  if (a === 'platts-mail') return releverPlattsMail(b);
   if (a === 'platts-annuler') { const p = SP.plattsApercu || plattsDuJour(); SP.plattsApercu = null; if (p) (SP.plattsIgnore = SP.plattsIgnore || {})[SP.sel] = p.lu_le; return redessinerOnglet(false); }
   if (a === 'bce') { const par = pariteJour(dateParite()); if (!par) return; SP.saisie.parite = par.valeur; SP.saisie.parite_jour = par.jour; SP.saisie.parite_auto = true; const i = $('input[data-s="parite"]'); if (i) { i.value = inVal(par.valeur); i.classList.remove('bad'); } $('#spPariteHint').innerHTML = hintParite(par); return majSorties(); }
   if (a === 'essai' || a === 'envoyer' || a === 'envoyer-cot') { const c = SP.cot.find(x => x.id === id); return c && envoyerCotation(b, c, a === 'essai' ? 'essai' : 'client'); }
