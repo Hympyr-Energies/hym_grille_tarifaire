@@ -82,6 +82,16 @@
       return { ...l, bareme_ht: base, bareme_ttc: ttc(base), remise, geste, net_ht: net, net_ttc: ttc(net) };
     });
   }
+  /* Colonnes de remise d'un tableau de prix -> [{ t (« \n » = retour à la ligne), v(ligne) }].
+     Tisséo : les trois remises du BPU, affichées séparément (demande de la direction du 24/12/2026) ;
+     la remise ajoutée au cas par cas n'a sa colonne que si elle est utilisée. Castres : une seule remise. */
+  function colonnesRemise(lignes) {
+    const c = lignes.some(l => l.site)
+      ? [{ t: 'Remise\nfixe HT', v: l => l.remise_fixe || 0 }, { t: 'Remise\nsupplémentaire HT', v: l => l.remise_sup || 0 }, { t: 'Remise suppl.\nexceptionnelle HT', v: l => l.remise_exc || 0 }]
+      : [{ t: 'Remise HT', v: l => l.remise }];
+    if (lignes.some(l => l.geste)) c.push({ t: 'Remise\nen plus HT', v: l => l.geste });
+    return c;
+  }
   function verifierLignes(lignes) {
     const e = [];
     (lignes || []).forEach(l => ['remise_fixe', 'remise_sup', 'remise_exc'].forEach(k => {
@@ -146,6 +156,6 @@
   const nomFichier = (marche, b) => marche ? `tarifs_${marche.slug}_${b.date_application}.pdf` : `bareme_public_hympyr_${b.date_application}.pdf`;
 
   return { TVA, PRODUITS, PRODUIT, GROUPES, GROUPE, PRIX, REMISE_MAX, VARIATION_MAX, HEURE_DEFAUT, num, arr, ttc, remiseTotale, trier, baremeAu, baremeAvant, remplace,
-    produitsRequis, verifierBareme, ecarts, calculer, verifierLignes, releveAu, comparer, dateValide, lundiDe, estLundi, estOuvre, estJourFixe, minutes, heureValide,
+    produitsRequis, verifierBareme, ecarts, calculer, verifierLignes, colonnesRemise, releveAu, comparer, dateValide, lundiDe, estLundi, estOuvre, estJourFixe, minutes, heureValide,
     heureFr, aEnvoyer, maintenantParis, format, dateFr, jourFr, nomLigne, nomFichier };
 });

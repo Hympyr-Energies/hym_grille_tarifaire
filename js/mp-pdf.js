@@ -45,9 +45,10 @@
       y += 3.5;
       const wt = W - 2 * MG, tot = cols.reduce((a, c) => a + c.w, 0), xs = [MG];
       cols.forEach((c, i) => xs.push(xs[i] + wt * c.w / tot));
-      boite(MG, y, wt, 9, 2.5, K.deep);
-      cols.forEach((c, i) => ecrire(c.t, i ? xs[i + 1] - 5 : xs[i] + 8, y + 5.9, xs[i + 1] - xs[i] - 8, 'semibold', 7.6, K.blanc, i ? 'right' : 'left'));
-      y += 10;
+      const he = cols.some(c => c.t.includes('\n')) ? 11 : 9; // en-tête sur deux lignes si besoin
+      boite(MG, y, wt, he, 2.5, K.deep);
+      cols.forEach((c, i) => { const l = c.t.split('\n'); l.forEach((t, k) => ecrire(t, i ? xs[i + 1] - 5 : xs[i] + 8, y + he / 2 + 1.4 + (k - (l.length - 1) / 2) * 3.4, xs[i + 1] - xs[i] - 6, 'semibold', he > 9 ? 6.6 : 7.6, K.blanc, i ? 'right' : 'left')); });
+      y += he + 1;
       lignes.forEach(l => {
         boite(MG, y, wt, rh, 2.5, K.blanc);
         boite(MG + 3, y + 2, 1.4, rh - 4, .7, l.coul);
@@ -62,12 +63,13 @@
     }
     const e = v => M.format(v) + ' €';
     const publics = M.PRODUITS.filter(x => M.num(b.prix[x.k])).map(x => ({ coul: x.fond, c: [x.nom, e(b.prix[x.k]), e(M.ttc(b.prix[x.k]))] }));
-    const n = publics.length + (m ? d.lignes.length : 0), dispo = H - MG - 16 - 52 - (m ? 2 : 1) * 21;
+    const n = publics.length + (m ? d.lignes.length : 0), dispo = H - MG - 16 - 52 - (m ? 2 : 1) * 22;
     const rh = Math.min(m ? 11.5 : 15, dispo / n - 1);
     let y = MG + 40;
     if (m) {
-      const nets = d.lignes.map(l => ({ coul: M.PRODUIT[l.produit].fond, sous: l.adresse, c: [M.nomLigne(l), e(l.bareme_ht), '- ' + e(M.arr(l.remise + l.geste)), e(l.net_ht), e(l.net_ttc)] }));
-      y = tableau(y, 'Vos prix nets', [{ t: nets.some(x => x.sous) ? 'Site' : 'Produit', w: 34 }, { t: 'Barème HT', w: 16 }, { t: 'Remise HT', w: 16 }, { t: 'Prix net HT', w: 17 }, { t: 'Prix net TTC', w: 17 }], nets, rh);
+      const remises = M.colonnesRemise(d.lignes), wr = remises.length > 1 ? 15 : 16;
+      const nets = d.lignes.map(l => ({ coul: M.PRODUIT[l.produit].fond, sous: l.adresse, c: [M.nomLigne(l), e(l.bareme_ht), ...remises.map(c => c.v(l) ? '- ' + e(c.v(l)) : '0,00 €'), e(l.net_ht), e(l.net_ttc)] }));
+      y = tableau(y, 'Vos prix nets', [{ t: nets.some(x => x.sous) ? 'Site' : 'Produit', w: remises.length > 3 ? 38 : 34 }, { t: 'Barème HT', w: 16 }, ...remises.map(c => ({ t: c.t, w: wr })), { t: 'Prix net HT', w: 17 }, { t: 'Prix net TTC', w: 17 }], nets, rh);
     }
     y = tableau(y, 'Barème public Hympyr Energies', [{ t: 'Produit', w: 50 }, { t: 'Prix HT', w: 25 }, { t: 'Prix TTC', w: 25 }], publics, rh);
 
