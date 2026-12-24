@@ -9,6 +9,7 @@
    Chargé en dernier : utilise app.js (S, afficherVue, seg, ouvrir…), tp.js (ST, transitionTP) et clients.js (CL).
    ===================================================================== */
 'use strict';
+I.back = '<path d="M19 12H5M11 6l-6 6 6 6"/>';
 I.search = '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>';
 I.menu = '<path d="M4 7h16M4 12h16M4 17h10"/>';
 I.layers = '<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/>';
@@ -56,6 +57,7 @@ const enEdition = () => !!(ST.edit || ST.saisie || (typeof CL !== 'undefined' &&
 function routeDepuisAdresse() {
   const h = decodeURIComponent(location.hash.slice(1)).replace(/^\//, '');
   if (h === 'tp') return { route: routeDeVue('tp') };
+  if (h.startsWith('grilles/marches-publics/')) return { route: 'grilles/marches-publics' }; // écran d'un client : js/mp.js
   return { route: routeValide(h) || routeValide(ANCIENNES[h]) || 'grilles/produits', calcul: h === 'calcul' };
 }
 
@@ -70,7 +72,8 @@ async function naviguer(route, { remplacer = false, instant = false } = {}) {
     if (S.tab === 'tp') { syncNav(); return; }
     route = routeDeVue('tp'); d = ROUTES[route];
   }
-  if (route === S.route && !instant) { if (d.vue === 'grille' && S.nouvelle) fermerNouvelle(); return; }
+  if (route === S.route && !instant) { if (d.vue === 'grille' && S.nouvelle) fermerNouvelle(); if (d.vue === 'mp' && !remplacer) mpVers(null); return; }
+  if (d.vue === 'mp' && !remplacer) MP.ecran = null; // on arrive sur les cartes des clients
   S.route = route;
   const h = '#' + route;
   if (location.hash !== h) history[remplacer ? 'replaceState' : 'pushState'](null, '', h);
@@ -214,6 +217,10 @@ function indexRecherche() {
     mots: `client ${c.slug || ''} ${(c.destinataires || []).join(' ')}`,
     faire: async () => { if (S.route === 'grilles/pro-specifiques' && !enEdition()) ouvrirFiche(c); else apres('grilles/pro-specifiques', () => { if (!enEdition()) ouvrirFiche(c); }); }
   }));
+  (typeof MP !== 'undefined' ? MPC.GROUPES : []).forEach(g => L.push({
+    t: 'client', titre: g.nom, sous: 'Marché public', ic: 'building', mots: `client marche public ${g.k} ${mpMarches(g.k).map(m => `${m.nom} ${m.reference} ${m.lignes.map(l => l.site || '').join(' ')}`).join(' ')}`,
+    faire: async () => { if (S.route !== 'grilles/marches-publics') await naviguer('grilles/marches-publics'); mpVers(g.k); }
+  }));
   ((ST.params && ST.params.chantiers) || []).forEach(c => L.push({
     t: 'chantier', titre: c.nom, sous: 'Grille TP', ic: 'pin', mots: 'chantier ' + (c.lignes || []).map(l => l.palier || '').join(' '),
     faire: () => apres('grilles/pro-generale', () => {
@@ -238,6 +245,7 @@ function indexRecherche() {
   act('Enregistrer une nouvelle semaine PRO', 'Barème DIREM de la semaine', 'plus', 'nouvelle semaine direm bareme', () => apres('grilles/pro-generale', () => { const b = $('#v-tp [data-tp="nouvelle"]'); if (b) b.click(); }), true);
   act('Créer une grille personnalisée', 'Grilles personnalisées', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
   act('Réglages des grilles personnalisées', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
+  act('Saisir le barème des marchés publics', 'Marchés publics', 'plus', 'nouveau bareme public castres tisseo', async () => { if (S.route !== 'grilles/marches-publics') await naviguer('grilles/marches-publics'); mpVers('nouveau-bareme'); }, true);
   act('Créer un rappel par e-mail', 'Rappels', 'bell', 'nouveau rappel notification alerte relance', () => apres('rappels', () => ouvrirRappel(null)), true);
   act('Saisir le prix du jour', 'Grilles journalières', 'plus', 'prix du jour journaliere saisie matin base', () => apres('grilles/pro-specifiques', () => { const i = $('#clJour [data-jour]'); if (i) i.focus(); else toast('Aucun client en journalière : passez-en un en Journalière dans sa fiche › Modifier', 'alert'); }), true);
   act(root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre', 'Affichage', 'moon', 'theme sombre clair nuit jour', () => basculerTheme());

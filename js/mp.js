@@ -3,6 +3,7 @@
    Demande de Justine Deldossi (direction) des 23 et 24/12/2026.
    - Barème public : saisi avec sa date d'application, HT et TTC ; tout l'historique est gardé, on retrouve le barème
      d'un jour donné et son PDF (à joindre aux factures).
+   - Lecture en deux temps : les clients en cartes, puis les grilles du client choisi (adresse propre à chaque écran).
    - Un marché par contrat ou par membre du groupement : remises, prix nets, destinataires, envoi.
    - Castres : comparaison interne avec le prix DGEC, on facture le moins cher des deux.
    - Aucun envoi à un client sans accord de la direction enregistré (verrou en base, SQL 62a).
@@ -10,9 +11,15 @@
    ===================================================================== */
 'use strict';
 const MPC = window.GT_MP;
-const MP = { charge: false, absent: false, baremes: [], marches: [], envois: [], dgec: [], sel: store.get('gt-mp-sel', null), onglet: 'prix', jour: null, histo: null, gestes: {}, nouveau: null, confirme: null };
+const MP = { charge: false, absent: false, baremes: [], marches: [], envois: [], dgec: [], ecran: null, retour: null, sel: store.get('gt-mp-sel', null), onglet: 'prix', jour: null, histo: null, gestes: {}, nouveau: null, confirme: null };
 const mpJour = () => MPC.maintenantParis().jour;
-const mpSel = () => MP.marches.find(m => m.id === MP.sel) || MP.marches[0] || null;
+const MP_ROUTE = 'grilles/marches-publics';
+// écran : null = cartes des clients, 'castres' ou 'tisseo' = grilles du client, 'nouveau-bareme' = saisie (administrateurs)
+const mpEcranAdresse = () => { const x = (new RegExp('^#/?' + MP_ROUTE + '/([a-z-]+)$').exec(location.hash) || [])[1]; return x && (MPC.GROUPE[x] || x === 'nouveau-bareme') ? x : null; };
+MP.ecran = mpEcranAdresse();
+const mpClient = () => MPC.GROUPE[MP.ecran] || null;
+const mpMarches = g => MP.marches.filter(m => m.groupe === g);
+const mpSel = () => { const l = mpMarches(MP.ecran); return l.find(m => m.id === MP.sel) || l[0] || null; };
 const mpE = v => MPC.num(v) ? MPC.format(v) + ' €' : '—';
 const mpNum = t => { const s = String(t ?? '').replace(/[\s\u00A0\u202F€]/g, '').replace(',', '.'); return s === '' ? null : /^-?\d+(\.\d+)?$/.test(s) ? +s : NaN; };
 const mpVal = v => MPC.num(v) ? String(v).replace('.', ',') : '';
@@ -45,24 +52,62 @@ function renderMP() {
   v.oninput = mpSaisie; v.onchange = mpChange; v.onclick = mpClic;
   if (!MP.charge) { v.innerHTML = '<div class="panel glass" data-st><div class="spin" style="width:24px;height:24px;margin:24px auto"></div></div>'; chargerMP().then(() => { if (S.tab === 'mp') { renderMP(); stagger(v); } }); return; }
   const tete = `<div class="head glass" data-st><div class="txt"><span class="label">Grilles tarifaires</span><h1 style="margin-top:8px">Marchés publics</h1>
-    <p>Saisissez le barème public : l'outil calcule les prix nets de chaque marché. Rien ne part chez un client sans l'accord de la direction.</p></div></div>`;
+    <p>Choisissez un client pour voir ses grilles. Rien ne part chez un client sans l'accord de la direction.</p></div></div>`;
   if (MP.absent) { v.innerHTML = `${tete}<div class="panel glass empty" data-st><span class="ic">${ic('building')}</span><h3>Marchés publics à installer</h3><p>Un administrateur exécute dans Supabase › SQL Editor les scripts <b>62a</b> à <b>62g</b> (un onglet par fichier), puis recharge la page.</p></div>`; return; }
   MP.jour = MP.jour || mpJour(); MP.histo = MP.histo || mpJour();
-  const groupes = MPC.GROUPES.map(g => ({ ...g, l: MP.marches.filter(m => m.groupe === g.k) })).filter(g => g.l.length);
-  v.innerHTML = `${tete}
-    <div class="panel glass" data-st id="mpBareme">${mpBlocBareme()}</div>
-    ${groupes.map(g => `<h2 class="mp-g" data-st>${esc(g.nom)}</h2><div class="cl-cartes sp-cartes mp-cartes" data-st>${g.l.map(mpCarte).join('')}</div>`).join('')}
-    <div class="panel glass" data-st id="mpMarche">${mpBlocMarche()}</div>
-    <div class="panel glass" data-st id="mpHisto">${mpBlocHisto()}</div>`;
-  mpOnglets();
+  if (MP.ecran === 'nouveau-bareme' && !S.admin) MP.ecran = null;
+  const h = '#' + MP_ROUTE + (MP.ecran ? '/' + MP.ecran : '');
+  if (location.hash !== h) history.replaceState(null, '', h);
+  const c = mpClient();
+  if (MP.ecran === 'nouveau-bareme') {
+    v.innerHTML = `${mpTete('Nouveau barème', 'Prix publics en euros HT par m³. Le barème s\'applique jusqu\'au suivant.')}
+      <div class="panel glass" data-st id="mpBareme">${mpFormBareme()}</div>`;
+  } else if (c) {
+    v.innerHTML = `${mpTete(c.nom, mpSousTitre(c.k), S.admin ? `<button class="btn mag" data-mp="nouveau">${ic('plus')}Nouveau barème</button>` : '')}
+      ${mpMarches(c.k).length > 1 ? '<div class="mp-choix" data-st><div class="seg glass glide" id="mpMarches" role="tablist" aria-label="Marché"></div></div>' : ''}
+      <div class="panel glass" data-st id="mpMarche">${mpBlocMarche()}</div>
+      <div class="panel glass" data-st id="mpHisto">${mpBlocHisto()}</div>`;
+    if ($('#mpMarches')) seg($('#mpMarches'), mpMarches(c.k).map(m => [m.id, mpNomCourt(m)]), mpSel().id, mpChoisir);
+    mpOnglets();
+  } else {
+    v.innerHTML = `${tete}<div class="cl-cartes" data-st>
+      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-mp="nouveau"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouveau barème</b><small>Prix publics de la semaine, pour un ou plusieurs clients</small></button>` : ''}
+      ${MPC.GROUPES.filter(g => mpMarches(g.k).length).map(mpCarteClient).join('')}</div>`;
+  }
 }
+const mpTete = (titre, texte, actions = '') => `<div class="mp-retour" data-st><button class="btn ghost sm mag" data-mp="retour">${ic('back')}${MP.ecran === 'nouveau-bareme' && MP.retour ? esc(MPC.GROUPE[MP.retour].nom) : 'Tous les clients'}</button></div>
+  <div class="head glass" data-st><div class="txt"><span class="label">Marchés publics</span><h1 style="margin-top:8px">${esc(titre)}</h1><p>${esc(texte)}</p></div>${actions ? `<div class="btn-row">${actions}</div>` : ''}</div>`;
+const mpPluriel = (n, un, des) => `${n} ${n > 1 ? des : un}`;
+const mpSousTitre = g => { const l = mpMarches(g), sites = l.flatMap(m => m.lignes).filter(x => x.site).length; return mpPluriel(l.length, 'marché', 'marchés') + (sites ? ` · ${sites} prix par site` : ''); };
+const mpNomCourt = m => { const n = m.nom.replace(/^Castres · /, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
+function mpCarteClient(g) {
+  const l = mpMarches(g.k), b = MPC.baremeAu(MP.baremes, g.k, mpJour()), sans = l.filter(m => !m.valide_le).length, auto = l.filter(m => m.mode === 'auto').length;
+  const ini = g.nom.split(/\s+/).filter(x => x.length > 2).map(x => x[0]).join('').slice(0, 2).toUpperCase();
+  return `<button type="button" class="cl-carte mag" data-mp="client-ouvrir" data-g="${g.k}" aria-label="Ouvrir les grilles : ${esc(g.nom)}"><span class="cl-carte-logo"><span class="cl-carte-ini">${esc(ini)}</span></span>
+    <b>${esc(g.nom)}</b><small>${esc(mpSousTitre(g.k))}<br>${b ? `Barème du ${MPC.dateFr(b.date_application)}` : 'Aucun barème en vigueur'}</small>
+    <span class="cl-carte-chips">${sans ? `<span class="chip wait">${mpPluriel(sans, 'accord', 'accords')} à obtenir</span>` : '<span class="chip">Accords enregistrés</span>'}${auto ? `<span class="chip">${mpPluriel(auto, 'envoi automatique', 'envois automatiques')}</span>` : ''}</span></button>`;
+}
+/* passer d'un écran à l'autre : fondu, adresse et retour arrière du navigateur */
+async function mpVers(ecran, { historique = true, remplacer = false } = {}) {
+  if (ecran === MP.ecran) return;
+  if (ecran === 'nouveau-bareme') MP.retour = mpClient() ? MP.ecran : null;
+  if (MPC.GROUPE[ecran]) { MP.onglet = 'prix'; MP.gestes = {}; }
+  MP.ecran = ecran;
+  if (historique) history[remplacer ? 'replaceState' : 'pushState'](null, '', '#' + MP_ROUTE + (ecran ? '/' + ecran : ''));
+  if (S.tab !== 'mp') return;
+  const v = $('#v-mp'); await animOut(v);
+  if (S.tab !== 'mp') return;
+  renderMP(); scrollTo({ top: 0, behavior: 'instant' }); v.getAnimations().forEach(a => a.cancel()); stagger(v);
+}
+// retour arrière : l'écran suit l'adresse (js/nav.js ne connaît que « Marchés publics »)
+addEventListener('popstate', () => { if (!location.hash.startsWith('#' + MP_ROUTE)) return; const x = mpEcranAdresse(); if (S.tab === 'mp') mpVers(x, { historique: false }); else MP.ecran = x; });
+async function mpChoisir(id) { MP.sel = +id; MP.gestes = {}; MP.onglet = 'prix'; store.set('gt-mp-sel', MP.sel); await mpMajMarche(); }
 async function mpRedessiner(id, html) {
   const z = $(id); if (!z) return;
   await animOut(z, -4, 120); z.getAnimations().forEach(a => a.cancel()); z.innerHTML = html;
   z.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 6}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 320, easing: EASE });
 }
 const mpMajMarche = async () => { await mpRedessiner('#mpMarche', mpBlocMarche()); mpOnglets(); };
-const mpMajCartes = () => $$('#v-mp [data-mp="choisir"]').forEach(b => { const m = MP.marches.find(x => x.id === +b.dataset.id); if (m) b.outerHTML = mpCarte(m); });
 async function mpRecharger() { await chargerMP(); if (S.tab === 'mp') { const y = scrollY; renderMP(); scrollTo({ top: y, behavior: 'instant' }); } chargerJournal(); }
 
 /* ---------- barème public ---------- */
@@ -72,19 +117,8 @@ function mpNouveau() {
   return { date: MPC.estJourFixe(j) ? j : d.toISOString().slice(0, 10), prix: {}, groupes: null };
 }
 // lundi, 30 juin et 31 décembre : barème commun ; autre jour : Tisséo seul, pour ne pas changer le prix hebdomadaire de Castres
-const mpGroupesDefaut = d => MPC.dateValide(d) && !MPC.estLundi(d) && !MPC.estJourFixe(d) ? ['tisseo'] : ['castres', 'tisseo'];
-function mpBlocBareme() {
-  const j = mpJour(), actuels = MPC.GROUPES.map(g => ({ g, b: MPC.baremeAu(MP.baremes, g.k, j) }));
-  const memes = actuels.every(x => x.b && x.b.id === actuels[0].b.id);
-  const bloc = (titre, b, g) => `<div class="mp-act"><div class="mp-act-h"><div><span class="label">${esc(titre)}</span><b>${b ? `Depuis le ${MPC.jourFr(b.date_application)}` : 'Aucun barème en vigueur'}</b></div>
-      ${b ? `<button class="btn ghost sm mag" data-mp="pdf-bareme" data-id="${b.id}">${ic('down')}PDF</button>` : ''}</div>
-    ${b ? mpTableBareme(b, MPC.baremeAvant(MP.baremes, g, b)) : '<p class="muted">Il apparaîtra ici dès la première saisie.</p>'}</div>`;
-  const avenir = MPC.trier(MP.baremes).filter(b => !b.annule_le && b.date_application > j && !MPC.remplace(MP.baremes, b));
-  return `<div class="panel-h"><div><h2>Barème public</h2><p>Prix en euros par m³. Un barème s'applique jusqu'au suivant.</p></div></div>
-    <div class="mp-acts">${memes ? bloc('Castres et Tisséo', actuels[0].b, 'castres') : actuels.map(x => bloc(x.g.nom, x.b, x.g.k)).join('')}</div>
-    ${avenir.length ? `<p class="mp-avenir">${ic('clock')}<span>Déjà saisi : ${avenir.map(b => `${MPC.jourFr(b.date_application)} (${mpGroupes(b.groupes)})`).join(', ')}.</span></p>` : ''}
-    ${S.admin ? mpFormBareme() : ''}`;
-}
+// (ou le client depuis lequel on a ouvert la saisie)
+const mpGroupesDefaut = d => MPC.dateValide(d) && !MPC.estLundi(d) && !MPC.estJourFixe(d) ? [MP.retour || 'tisseo'] : ['castres', 'tisseo'];
 function mpTableBareme(b, prec) {
   return `<div class="sp-scroll"><table class="g sp-t"><thead><tr><th>Produit</th><th class="r">HT</th><th class="r">TTC</th></tr></thead><tbody>${MPC.PRODUITS.filter(p => MPC.num(b.prix[p.k])).map(p => {
     const a = prec && prec.prix[p.k], d = MPC.num(a) ? MPC.arr(b.prix[p.k] - a) : null;
@@ -92,7 +126,7 @@ function mpTableBareme(b, prec) {
 }
 function mpFormBareme() {
   const n = MP.nouveau = MP.nouveau || mpNouveau(), g = n.groupes || mpGroupesDefaut(n.date);
-  return `<div class="mp-form"><h3 class="sp-h3">Nouveau barème</h3>
+  return `<div class="mp-form">
     <div class="mp-qui"><label class="field">Date d'application<input class="in" type="date" id="mpDate" value="${esc(n.date)}"></label>
       <fieldset class="field"><legend>S'applique à</legend><div class="mp-coches">${MPC.GROUPES.map(x => `<label><input type="checkbox" data-mpg="${x.k}" ${g.includes(x.k) ? 'checked' : ''}><span>${esc(x.nom)}</span></label>`).join('')}</div></fieldset></div>
     <div class="fields sp-saisie mp-prix">${MPC.PRODUITS.map(p => `<label class="field">${esc(p.nom)}<div class="money"><input class="in" data-mpp="${p.k}" inputmode="decimal" autocomplete="off" value="${esc(mpVal(n.prix[p.k]))}"><em>€ HT / m³</em></div><span class="hint" id="mpT-${p.k}">${mpHint(p.k)}</span></label>`).join('')}</div>
@@ -117,19 +151,16 @@ async function mpEnregistrerBareme(btn) {
   btn.disabled = true;
   const { error } = await sb.rpc('gt_mp_bareme_enregistrer', { p_date: n.date, p_groupes: groupes, p_prix: prix });
   if (error) { btn.disabled = false; toast(msgErreur(error, 'Barème non enregistré'), 'alert'); return; }
-  MP.nouveau = null; MP.confirme = null; await mpRecharger(); toast(`Barème du ${MPC.dateFr(n.date)} enregistré`);
+  MP.nouveau = null; MP.confirme = null; await chargerMP(); chargerJournal(); toast(`Barème du ${MPC.dateFr(n.date)} enregistré`);
+  if (MP.ecran === 'nouveau-bareme') mpVers(MP.retour || (groupes.length === 1 ? groupes[0] : null), { remplacer: true });
 }
 
 /* ---------- marchés ---------- */
 const mpEtat = m => m.mode === 'auto' ? ['', 'Envoi automatique'] : m.valide_le ? ['', 'Accord enregistré'] : ['wait', 'Accord à obtenir'];
-function mpCarte(m) {
-  const [c, l] = mpEtat(m), on = mpSel() && mpSel().id === m.id, sites = m.lignes.filter(x => x.site).length;
-  return `<button type="button" class="cl-carte mag ${on ? 'on' : ''}" data-mp="choisir" data-id="${m.id}" aria-pressed="${on}"><b>${esc(m.nom)}</b><small>${esc(m.reference)}${sites ? ` · ${sites} prix` : ''}</small>
-    <span class="cl-carte-chips"><span class="chip ${c}">${l}</span>${m.destinataires.length ? '' : '<span class="chip wait">Contacts à saisir</span>'}</span></button>`;
-}
 function mpBlocMarche() {
   const m = mpSel(); if (!m) return '<p class="muted">Aucun marché.</p>';
-  return `<div class="panel-h"><div><span class="label">${esc(m.reference)}</span><h2 style="margin-top:4px">${esc(m.nom)}</h2>
+  return `<div class="panel-h"><div><span class="label">${esc(m.reference)}</span><h2 style="margin-top:4px">${esc(mpNomCourt(m))}</h2>
+      <div class="mp-etat"><span class="chip ${mpEtat(m)[0]}">${mpEtat(m)[1]}</span>${m.destinataires.length ? '' : '<span class="chip wait">Contacts à saisir</span>'}</div>
       <p>${m.groupe === 'tisseo' ? 'Chaque commande est remise en concurrence : la remise du contrat est un minimum, vous pouvez en ajouter une.' : 'Le marché prévoit de facturer le moins cher entre notre prix net et le prix publié par le ministère.'}</p></div>
       ${S.admin ? '<div class="btn-row sp-tools"><div class="seg glass glide" id="mpOnglets" aria-label="Vue"></div></div>' : ''}</div>
     ${MP.onglet === 'reglages' && S.admin ? mpReglages(m) : MP.onglet === 'envois' && S.admin ? mpEnvois(m) : mpPrix(m)}`;
@@ -265,18 +296,22 @@ async function mpCopier() {
   try { await navigator.clipboard.writeText(t); toast('Offre copiée', 'copy'); } catch (e) { toast('Copie refusée par le navigateur', 'alert'); }
 }
 
-/* ---------- historique des barèmes ---------- */
+/* ---------- barèmes d'un client : celui d'un jour donné, puis tout l'historique ---------- */
 function mpBlocHisto() {
-  const l = MPC.trier(MP.baremes);
-  const trouves = MPC.dateValide(MP.histo) ? [...new Map(MPC.GROUPES.map(g => MPC.baremeAu(MP.baremes, g.k, MP.histo)).filter(Boolean).map(b => [b.id, b])).values()] : [];
-  const ligne = (b, fort) => { const remp = MPC.remplace(MP.baremes, b);
-    return `<div class="tile row cl-env ${fort ? 'mp-fort' : ''}"><div><b>${MPC.jourFr(b.date_application)}</b><small>${esc(mpGroupes(b.groupes))} · ${MPC.PRODUITS.filter(p => MPC.num(b.prix[p.k])).map(p => `${p.nom} ${mpE(b.prix[p.k])}`).join(' · ')}<br>Saisi le ${dateHeure(b.cree_le).j} à ${dateHeure(b.cree_le).h} par ${esc(b.cree_par_email || '')}</small></div>
-      <div class="btn-row mp-ha">${b.annule_le ? '<span class="chip err">Annulé</span>' : remp ? '<span class="chip wait">Remplacé</span>' : ''}<button class="btn ghost sm mag" data-mp="pdf-bareme" data-id="${b.id}" ${b.annule_le || remp ? 'disabled' : ''}>${ic('down')}PDF</button>
-      ${S.admin && !b.annule_le && !fort ? `<button class="icon-btn sm mag" data-mp="annuler" data-id="${b.id}" aria-label="Annuler ce barème" title="Annuler ce barème">${ic('trash')}</button>` : ''}</div></div>`; };
-  return `<div class="panel-h"><div><h2>Retrouver un barème</h2><p>Choisissez le jour de la livraison pour joindre le bon barème à la facture.</p></div>
-      <div class="arch-date"><label for="mpHJour">Barème applicable le</label><input class="in" type="date" id="mpHJour" value="${esc(MP.histo)}"></div></div>
-    <div class="list">${trouves.length ? trouves.map(b => ligne(b, true)).join('') : '<p class="muted">Aucun barème applicable à cette date.</p>'}</div>
-    ${l.length ? `<details class="mp-dgec"><summary>Tous les barèmes (${l.length})</summary><div class="list" style="margin-top:14px">${l.map(b => ligne(b)).join('')}</div></details>` : ''}`;
+  const g = MP.ecran, j = mpJour(), l = MPC.trier(MP.baremes).filter(b => b.groupes.includes(g));
+  const b = MPC.dateValide(MP.histo) ? MPC.baremeAu(MP.baremes, g, MP.histo) : null;
+  const avenir = l.filter(x => !x.annule_le && x.date_application > j && !MPC.remplace(MP.baremes, x));
+  const saisi = x => `Saisi le ${dateHeure(x.cree_le).j} à ${dateHeure(x.cree_le).h} par ${esc(x.cree_par_email || '')}`;
+  const ligne = x => { const remp = MPC.remplace(MP.baremes, x);
+    return `<div class="tile row cl-env"><div><b>${MPC.jourFr(x.date_application)}</b><small>${esc(mpGroupes(x.groupes))} · ${MPC.PRODUITS.filter(p => MPC.num(x.prix[p.k])).map(p => `${p.nom} ${mpE(x.prix[p.k])}`).join(' · ')}<br>${saisi(x)}</small></div>
+      <div class="btn-row mp-ha">${x.annule_le ? '<span class="chip err">Annulé</span>' : remp ? '<span class="chip wait">Remplacé</span>' : ''}<button class="btn ghost sm mag" data-mp="pdf-bareme" data-id="${x.id}" ${x.annule_le || remp ? 'disabled' : ''}>${ic('down')}PDF</button>
+      ${S.admin && !x.annule_le ? `<button class="icon-btn sm mag" data-mp="annuler" data-id="${x.id}" aria-label="Annuler ce barème" title="Annuler ce barème">${ic('trash')}</button>` : ''}</div></div>`; };
+  return `<div class="panel-h"><div><h2>Barème public</h2><p>Choisissez le jour de la livraison pour joindre le bon barème à la facture.</p></div>
+      <div class="arch-date"><label for="mpHJour">Applicable le</label><input class="in" type="date" id="mpHJour" value="${esc(MP.histo)}"></div></div>
+    ${b ? `<div class="mp-act-h"><div><b>Barème du ${MPC.jourFr(b.date_application)}</b><small class="muted">${saisi(b)}</small></div><button class="btn ghost sm mag" data-mp="pdf-bareme" data-id="${b.id}">${ic('down')}PDF</button></div>${mpTableBareme(b, MPC.baremeAvant(MP.baremes, g, b))}`
+      : '<p class="muted">Aucun barème applicable à cette date.</p>'}
+    ${avenir.length ? `<p class="mp-avenir">${ic('clock')}<span>Déjà saisi pour la suite : ${avenir.map(x => MPC.jourFr(x.date_application)).join(', ')}.</span></p>` : ''}
+    ${l.length ? `<details class="mp-dgec"><summary>Tous les barèmes (${l.length})</summary><div class="list" style="margin-top:14px">${l.map(ligne).join('')}</div></details>` : ''}`;
 }
 async function mpAnnuler(btn, b) {
   const parti = MP.envois.some(e => e.bareme_id === b.id && e.cible === 'client' && e.statut === 'envoye');
@@ -310,10 +345,12 @@ function mpChange(e) {
 }
 async function mpClic(e) {
   const b = e.target.closest('[data-mp]'); if (!b || b.disabled) return;
-  const m = mpSel(), bar = b.dataset.id ? MP.baremes.find(x => x.id === +b.dataset.id) : null;
+  const m = mpClient() ? mpSel() : null, bar = b.dataset.id ? MP.baremes.find(x => x.id === +b.dataset.id) : null;
   switch (b.dataset.mp) {
     case 'bareme': return mpEnregistrerBareme(b);
-    case 'choisir': MP.sel = +b.dataset.id; MP.gestes = {}; MP.onglet = 'prix'; store.set('gt-mp-sel', MP.sel); mpMajCartes(); await mpMajMarche(); $('#mpMarche').scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'nearest' }); return;
+    case 'nouveau': return mpVers('nouveau-bareme');
+    case 'client-ouvrir': return mpVers(b.dataset.g);
+    case 'retour': return mpVers(MP.ecran === 'nouveau-bareme' ? MP.retour : null);
     case 'pdf-bareme': return mpPdf(b, null, bar, []);
     case 'pdf': { const x = mpCalc(m); return mpPdf(b, m, x.b, x.lignes); }
     case 'copier': return mpCopier();

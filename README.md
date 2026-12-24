@@ -74,7 +74,7 @@ Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposé
 
 ## Marchés publics (Ville de Castres, groupement Tisséo)
 
-Demande de la direction des 23 et 24/12/2026. Onglet Grilles › Marchés publics, `#grilles/marches-publics`.
+Demande de la direction des 23 et 24/12/2026. Onglet Grilles › Marchés publics, `#grilles/marches-publics`. Les clients s'affichent en cartes ; chaque client a son écran (`…/castres`, `…/tisseo`) avec ses marchés et ses barèmes, et la saisie a le sien (`…/nouveau-bareme`).
 
 - **Règle** : rien ne part chez un client sans l'accord de la direction, enregistré marché par marché (Réglages). Bloqué dans l'écran, dans la fonction `gt-mp-envoi` et dans la base (déclencheur `gt_mp_verrou`). Changer une remise ou un destinataire retire l'accord et suspend l'envoi.
 - **Barème public** : € HT par m³ avec une date d'application (TTC = HT × 1,2), pour Castres, Tisséo ou les deux. Il s'applique jusqu'au suivant. Une correction remplace l'ancien sans l'effacer ; « Retrouver un barème » donne celui d'un jour, avec son PDF à joindre aux factures.
