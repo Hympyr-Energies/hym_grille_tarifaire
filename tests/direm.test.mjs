@@ -13,7 +13,8 @@ test('libellés', () => {
   assert.equal(produitDe('GNR'), 'gnr');
   assert.equal(produitDe('Fioul domestique'), 'fod');
   assert.equal(produitDe('Fioul lourd'), null);
-  assert.equal(produitDe('SP95-E10'), null);
+  for (const l of ['SP95-E10', 'Super SP95 - E10', 'Eurosuper sp95-e10', 'Sans plomb 95-E10']) assert.equal(produitDe(l), 'sp95', l);
+  for (const l of ['SP95', 'SP95-E5', 'Super SP98', 'E85']) assert.equal(produitDe(l), null, l);
   assert.equal(taxeDe('Prix hors toutes taxes (HTT)'), 'htt');
   assert.equal(taxeDe('Prix toutes taxes comprises'), 'ttc');
   assert.equal(taxeDe('TTC en c€/l'), 'ttc');
@@ -43,6 +44,7 @@ test('une feuille, groupes HTT et TTC fusionnés, une colonne par produit, c€/
   assert.equal(r.releve_le, '2026-11-27');
   assert.equal(r.lundi, '2026-11-30');
   assert.equal(r.precedent.ttc.gazole, 2.0021);
+  assert.equal(r.sp95_e10_ttc, 1.81);
 });
 
 test('une feuille par taxe, dates en numéros de série, €/m³', () => {
@@ -110,5 +112,6 @@ test('disposition réelle : moyennes mensuelles ignorées, tranche FOD 2 000 à 
   assert.deepEqual(r.htt, { gazole: 1.0752, gnr: 0.9963, fod: 1.1352 });
   assert.equal(r.precedent.releve_le, '2026-11-20');
   assert.match(r.colonnes.fod, /2 000 à 4 999/);
+  assert.equal(r.sp95_e10_ttc, null); // colonne absente : la lecture aboutit quand même
   assert.equal(taxeDe('PRIX DE VENTE H.T.V.A.'), null);
 });

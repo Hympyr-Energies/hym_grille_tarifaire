@@ -38,7 +38,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=38">
+<link rel="stylesheet" href="styles.css?v=39">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -131,6 +131,9 @@
 
   <!-- ===== GRILLES SPÉCIFIQUES (Tarn, cadre de cotation journalière, Colas), rendu par js/spec.js ===== -->
   <section class="view" id="v-spec" data-view="spec" hidden></section>
+
+  <!-- ===== MARCHÉS PUBLICS (Castres, Tisséo), rendu par js/mp.js ===== -->
+  <section class="view" id="v-mp" data-view="mp" hidden></section>
 
   <!-- ===== DONNÉES ===== -->
   <section class="view" id="v-donnees" data-view="donnees" hidden>
@@ -439,8 +442,10 @@
 <script src="js/spec-envoi.js?v=2"></script>
 <script src="js/spec-platts.js?v=1"></script>
 <script src="js/spec-platts-mail.js?v=2"></script>
+<script src="js/mp-calcul.js?v=1"></script>
+<script src="js/mp-pdf.js?v=1"></script>
 <script src="js/rappels-regles.js?v=1"></script>
-<script src="js/app.js?v=18"></script>
+<script src="js/app.js?v=19"></script>
 <script src="js/devis.js?v=2"></script>
 <script src="js/devis-pdf.js?v=1"></script>
 <script src="js/simulateur.js?v=6"></script>
@@ -449,7 +454,8 @@
 <script src="js/liste.js?v=1"></script>
 <script src="js/clients.js?v=18"></script>
 <script src="js/spec.js?v=17"></script>
+<script src="js/mp.js?v=1"></script>
 <script src="js/rappels.js?v=2"></script>
-<script src="js/nav.js?v=10"></script>
+<script src="js/nav.js?v=11"></script>
 </body>
 </html>

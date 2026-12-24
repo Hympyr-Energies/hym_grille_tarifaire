@@ -72,6 +72,17 @@ Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposé
 - **Archives** : chaque cotation enregistrée garde sa saisie, ses paramètres et son résultat ; « Reprendre » recharge ses valeurs, « Excel » régénère son fichier.
 - **Mise en service** : Supabase › SQL Editor, `supabase/sql/49a` à `49e`, un fichier par onglet, dans l'ordre. Le 49e programme la lecture de la parité (pg_cron toutes les 5 minutes, pg_net) et fait une première lecture.
 
+## Marchés publics (Ville de Castres, groupement Tisséo)
+
+Demande de la direction des 23 et 24/12/2026. Onglet Grilles › Marchés publics, `#grilles/marches-publics`.
+
+- **Règle** : rien ne part chez un client sans l'accord de la direction, enregistré marché par marché (Réglages). Bloqué dans l'écran, dans la fonction `gt-mp-envoi` et dans la base (déclencheur `gt_mp_verrou`). Changer une remise ou un destinataire retire l'accord et suspend l'envoi.
+- **Barème public** : € HT par m³ avec une date d'application (TTC = HT × 1,2), pour Castres, Tisséo ou les deux. Il s'applique jusqu'au suivant. Une correction remplace l'ancien sans l'effacer ; « Retrouver un barème » donne celui d'un jour, avec son PDF à joindre aux factures.
+- **Prix nets** : barème − remises du marché. Tisséo : la remise du BPU est un minimum, une remise en plus se saisit au cas par cas (non enregistrée).
+- **Castres, prix du ministère (DGEC)** : on facture le moins cher entre notre net TTC et le dernier relevé publié à la date de livraison. Règle contrôlée sur les 149 livraisons des détails estimatifs. Interne : jamais dans un PDF ou un e-mail client. SP95 = prix du SP95-E10 ; s'il n'est pas trouvé dans le fichier du ministère, il se saisit à la main.
+- **Envoi** (appro@, PDF joint) : le barème daté de la semaine part le lundi à l'heure du marché, ou dès sa saisie ; le 30 juin et le 31 décembre, seulement un barème daté de ce jour. Variation de plus de 8 % : e-mail « [À VÉRIFIER] » à l'équipe, rien au client.
+- **Mise en service** : SQL `62a` à `62g` dans l'ordre (`62c` et `62d`, qui contiennent les remises et les contacts, ne sont pas dans ce dépôt public : ils sont dans les fichiers du projet Hympyr), déployer `gt-direm` et `gt-mp-envoi` (`--no-verify-jwt`), puis `62h` (planification).
+
 ## Rappels par e-mail (administrateurs)
 
 Demande de Quentin du 14/12/2026. Écran **Rappels** (rail, adresse `#rappels`) : un administrateur programme des rappels envoyés depuis appro@hympyr.fr (Microsoft 365, mêmes secrets que `gt-envoi`) vers des adresses @hympyr.fr.
@@ -134,6 +145,7 @@ Masquer un bouton n'est pas une protection : la base refuse toute écriture hors
 | `supabase/sql/51_specifiques_envois.sql`, `supabase/functions/gt-spec-envoi/` | Grilles spécifiques : envoi par e-mail et son journal |
 | `js/spec-mail.js` | Grilles spécifiques : texte de l'e-mail (copie dans `gt-spec-envoi/partage/`) |
 | `js/rappels-regles.js`, `js/rappels.js`, `supabase/functions/gt-rappels/`, `supabase/sql/55_rappels/` | Rappels par e-mail : règles, écran, envoi planifié, tables |
+| `js/mp-calcul.js`, `js/mp-mail.js`, `js/mp-pdf.js`, `js/mp.js`, `supabase/functions/gt-mp-envoi/`, `supabase/sql/62_marches_publics/` | Marchés publics : calcul, e-mail, PDF, écran, envoi, tables (copies des trois premiers dans `gt-mp-envoi/partage/`) |
 | `tests/` | `node --test tests/*.mjs` |
 
 Aucun build. Bibliothèques chargées depuis un CDN : supabase-js 2.45.4, Chart.js 4.4.1, jsPDF 2.5.1 (à la demande), police Poppins.

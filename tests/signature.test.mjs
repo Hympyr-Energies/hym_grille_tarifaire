@@ -33,7 +33,7 @@ test('le nom final du message n\'est pas répété (la signature le porte)', () 
 });
 
 test('copies Edge et images en ligne à jour (sinon : node scripts/mail-images.mjs)', () => {
-  for (const f of ['gt-clients-envoi', 'gt-spec-envoi']) {
+  for (const f of ['gt-clients-envoi', 'gt-spec-envoi', 'gt-mp-envoi']) {
     assert.equal(lire(`supabase/functions/${f}/partage/mail-signature.js`).toString(), lire('js/mail-signature.js').toString());
     const ts = lire(`supabase/functions/${f}/partage/mail-images.ts`).toString();
     for (const i of Object.values(SIG.IMAGES)) assert.ok(ts.includes(lire('assets/mail/' + i.fichier).toString('base64')), `${f} : ${i.fichier}`);
