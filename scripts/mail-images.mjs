@@ -18,7 +18,7 @@ export const piecesSignature = () => Object.values(IMAGES_SIGNATURE).map((i) => 
   "@odata.type": "#microsoft.graph.fileAttachment", name: i.nom, contentType: "image/png", contentBytes: i.base64, isInline: true, contentId: i.cid,
 }));
 `;
-for (const f of ['gt-clients-envoi', 'gt-spec-envoi']) {
+for (const f of ['gt-clients-envoi', 'gt-spec-envoi', 'gt-mp-envoi']) {
   fs.writeFileSync(new URL(`supabase/functions/${f}/partage/mail-images.ts`, racine), ts);
   fs.copyFileSync(new URL('js/mail-signature.js', racine), new URL(`supabase/functions/${f}/partage/mail-signature.js`, racine));
 }

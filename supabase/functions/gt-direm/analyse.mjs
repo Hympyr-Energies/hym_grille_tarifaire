@@ -17,6 +17,8 @@ export function produitDe(libelle) {
   const s = sansAccent(libelle);
   if (!s) return null;
   if (/fioul lourd|fuel lourd|\bfol\b|bitume|gpl|propane|butane|kerosene|carbureacteur/.test(s)) return null;
+  // SP95-E10 : référence des marchés de la Ville de Castres (24/12/2026). Le SP95-E5 et le SP98 ne sont pas lus.
+  if (/(sp ?95|sans plomb 95).{0,4}e ?10\b/.test(s)) return "sp95";
   if (/non[ -]?routier|\bgnr\b|gazole nr|gasoil nr/.test(s)) return "gnr";
   if (/fioul domestique|fuel domestique|\bfod\b/.test(s)) return "fod";
   if (/\b(gazole|gasoil|gas-oil|diesel)\b/.test(s) && !/\b(b100|b30|xtl|hvo|premium|e85|sp9|super|essence)\b/.test(s)) return "gazole";
@@ -205,11 +207,14 @@ export function analyser(feuilles) {
     if (!(ttc[p] > 0.5 && ttc[p] < 4)) return { ok: false, raison: `Prix TTC ${p} invraisemblable (${ttc[p]} € par litre).`, diagnostic };
     if (htt && !(htt[p] < ttc[p])) return { ok: false, raison: `Prix HTT ${p} supérieur ou égal au TTC : colonnes probablement inversées.`, diagnostic };
   }
+  // SP95-E10 : facultatif, son absence ne bloque jamais la lecture du barème
+  const v95 = parCle.get("sp95|ttc")?.points.get(releve);
+  const sp95_e10_ttc = v95 > 0.5 && v95 < 4 ? r4(v95) : null;
   // précédent relevé, pour l'affichage de la variation et le contrôle d'un écart anormal
   const prec = dates.length > 1 ? dates[dates.length - 2] : null;
   const precedent = prec ? { releve_le: prec, ttc: Object.fromEntries(PRODUITS.map((p) => [p, r4(parCle.get(`${p}|ttc`).points.get(prec))])) } : null;
   return {
-    ok: true, releve_le: releve, lundi: lundiApres(releve), ttc, htt, precedent,
+    ok: true, releve_le: releve, lundi: lundiApres(releve), ttc, htt, sp95_e10_ttc, precedent,
     colonnes: Object.fromEntries(PRODUITS.map((p) => [p, parCle.get(`${p}|ttc`).source])),
   };
 }
