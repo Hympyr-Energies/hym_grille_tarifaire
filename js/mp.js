@@ -161,7 +161,7 @@ function mpBlocMarche() {
   const m = mpSel(); if (!m) return '<p class="muted">Aucun marché.</p>';
   return `<div class="panel-h"><div><span class="label">${esc(m.reference)}</span><h2 style="margin-top:4px">${esc(mpNomCourt(m))}</h2>
       <div class="mp-etat"><span class="chip ${mpEtat(m)[0]}">${mpEtat(m)[1]}</span>${m.destinataires.length ? '' : '<span class="chip wait">Contacts à saisir</span>'}</div>
-      <p>${m.groupe === 'tisseo' ? 'Chaque commande est remise en concurrence : la remise du contrat est un minimum, vous pouvez en ajouter une.' : 'Le marché prévoit de facturer le moins cher entre notre prix net et le prix publié par le ministère.'}</p></div>
+      <p>${m.groupe === 'tisseo' ? 'Chaque commande est remise en concurrence : les remises du contrat (€ HT par m³) sont un minimum.' : 'Le marché prévoit de facturer le moins cher entre notre prix net et le prix publié par le ministère.'}</p></div>
       ${S.admin ? '<div class="btn-row sp-tools"><div class="seg glass glide" id="mpOnglets" aria-label="Vue"></div></div>' : ''}</div>
     ${MP.onglet === 'reglages' && S.admin ? mpReglages(m) : MP.onglet === 'envois' && S.admin ? mpEnvois(m) : mpPrix(m)}`;
 }
@@ -171,11 +171,12 @@ function mpPrix(m) {
   const { b, lignes } = mpCalc(m), castres = m.groupe === 'castres', r = castres ? MPC.releveAu(MP.dgec, MP.jour) : null;
   const actuel = MPC.baremeAu(MP.baremes, m.groupe, mpJour()), bloque = !m.valide_le ? 'Accord de la direction à enregistrer dans Réglages' : !m.destinataires.length ? 'Aucun destinataire' : !actuel ? 'Aucun barème en vigueur' : '';
   const vieux = r && (new Date(MP.jour) - new Date(r.releve_le)) / 864e5 > 10;
+  const remises = MPC.colonnesRemise(lignes.map(l => ({ ...l, geste: 0 }))); // la remise en plus a déjà sa colonne de saisie
   return `<div class="mp-date"><label class="field">Livraison du<input class="in" type="date" id="mpJour" value="${esc(MP.jour)}"></label>
       <p>${b ? `Barème du <b>${MPC.dateFr(b.date_application)}</b>` : '<b>Aucun barème applicable à cette date.</b>'}${castres ? ` · ${r ? `prix du ministère du <b>${MPC.dateFr(r.releve_le)}</b>${vieux ? ' (ancien, à actualiser)' : ''}` : 'aucun prix du ministère à cette date'}` : ''}</p></div>
-    <div class="sp-scroll"><table class="g sp-t mp-t"><thead><tr><th>${lignes.some(l => l.site) ? 'Site' : 'Produit'}</th><th class="r">Barème HT</th><th class="r">Remise HT</th>${castres ? '' : '<th class="r">Remise en plus</th>'}<th class="r">Net HT</th><th class="r">Net TTC</th>${castres ? '<th class="r">Ministère TTC</th><th class="r">À facturer TTC</th>' : ''}</tr></thead><tbody>
+    <div class="sp-scroll"><table class="g sp-t mp-t ${castres ? '' : 'mp-large'}"><thead><tr><th>${lignes.some(l => l.site) ? 'Site' : 'Produit'}</th><th class="r">Barème HT</th>${remises.map(c => `<th class="r">${c.t.replace('\n', '<br>').replace(/ HT$/, remises.length > 1 ? '' : ' HT')}</th>`).join('')}${castres ? '' : '<th class="r">Remise<br>en plus</th>'}<th class="r">Net HT</th><th class="r">Net TTC</th>${castres ? '<th class="r">Ministère TTC</th><th class="r">À facturer TTC</th>' : ''}</tr></thead><tbody>
       ${lignes.map(l => { const c = castres ? MPC.comparer(l, r) : null;
-        return `<tr><td class="pal">${mpPastille(l.produit)}<span class="mp-site">${esc(MPC.nomLigne(l))}${l.adresse ? `<small>${esc(l.adresse)}</small>` : ''}</span></td><td class="r">${mpE(l.bareme_ht)}</td><td class="r">− ${mpE(l.remise)}</td>
+        return `<tr><td class="pal">${mpPastille(l.produit)}<span class="mp-site">${esc(MPC.nomLigne(l))}${l.adresse ? `<small>${esc(l.adresse)}</small>` : ''}</span></td><td class="r">${mpE(l.bareme_ht)}</td>${remises.map(c => `<td class="r">− ${mpE(c.v(l))}</td>`).join('')}
         ${castres ? '' : `<td class="r"><input class="in xs r" data-mpgeste="${esc(l.id)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(mpVal(MP.gestes[l.id]))}" aria-label="Remise en plus, ${esc(MPC.nomLigne(l))}"></td>`}
         <td class="r ttc" data-mpn="${esc(l.id)}">${mpE(l.net_ht)}</td><td class="r" data-mpt="${esc(l.id)}">${mpE(l.net_ttc)}</td>
         ${castres ? `<td class="r">${mpE(c.dgec)}</td><td class="r ttc">${c.retenu === null ? '<span class="muted">Prix manquant</span>' : `${mpE(c.retenu)} <span class="chip ${c.source === 'dgec' ? 'warn' : ''}">${c.source === 'dgec' ? 'Ministère' : 'Notre prix'}</span>`}</td>` : ''}</tr>`; }).join('')}</tbody></table></div>
@@ -292,7 +293,7 @@ async function mpPdf(btn, marche, b, lignes) {
 }
 async function mpCopier() {
   const m = mpSel(), { b, lignes } = mpCalc(m);
-  const t = [`${m.nom} · ${m.reference}`, `Barème public Hympyr Energies du ${MPC.dateFr(b.date_application)}, prix par m³`, '', ...lignes.map(l => `${MPC.nomLigne(l)} : barème ${mpE(l.bareme_ht)} HT, remise ${mpE(MPC.arr(l.remise + l.geste))}, net ${mpE(l.net_ht)} HT (${mpE(l.net_ttc)} TTC)`)].join('\n');
+  const t = [`${m.nom} · ${m.reference}`, `Barème public Hympyr Energies du ${MPC.dateFr(b.date_application)}, prix par m³`, '', ...lignes.map(l => `${MPC.nomLigne(l)} : barème ${mpE(l.bareme_ht)} HT, ${MPC.colonnesRemise(lignes).map(c => `${c.t.replace('\n', ' ').replace(' HT', '').replace('suppl.', 'supplémentaire').toLowerCase()} ${mpE(c.v(l))}`).join(', ')}, net ${mpE(l.net_ht)} HT (${mpE(l.net_ttc)} TTC)`)].join('\n');
   try { await navigator.clipboard.writeText(t); toast('Offre copiée', 'copy'); } catch (e) { toast('Copie refusée par le navigateur', 'alert'); }
 }
 

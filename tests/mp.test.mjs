@@ -74,6 +74,14 @@ test('e-mail client : barème, remise, net et grille publique ; ni ministère, n
   assert.match(m.sujet, /lundi 04\/01\/2027/);
   assert.match(MAIL.composer(M, { marche: LOT2, bareme: b, lignes: [], cible: 'essai' }).sujet, /^\[ESSAI\]/);
 });
+test('Tisséo : trois remises affichées séparément, remise en plus seulement si elle est donnée ; Castres : une seule', () => {
+  const m = { ...LOT2, lignes: [{ id: 'a', produit: 'gazole', site: 'Atlanta', remise_fixe: 7, remise_sup: 2, remise_exc: 1 }] }, b = B(1, '2027-01-04');
+  const h = g => MAIL.composer(M, { marche: m, bareme: b, lignes: M.calculer(m, b, g), cible: 'client' }).html;
+  assert.equal(M.colonnesRemise(M.calculer(m, b)).length, 3);
+  for (const x of ['Remise<br>fixe HT', 'supplémentaire HT', 'exceptionnelle HT', '− 7,00 €', '− 2,00 €', '− 1,00 €', '1 635,00 €']) assert.ok(h({}).includes(x), x);
+  assert.doesNotMatch(h({}), /en plus HT/); assert.match(h({ a: 5 }), /en plus HT/); assert.ok(h({ a: 5 }).includes('1 630,00 €'));
+  assert.equal(M.colonnesRemise(M.calculer(LOT2, b)).length, 1);
+});
 test('dépôt public : ni adresse de client, ni remise des marchés', () => {
   const d = new URL('../supabase/sql/62_marches_publics/', import.meta.url);
   for (const f of fs.readdirSync(d)) assert.doesNotMatch(fs.readFileSync(new URL(f, d), 'utf8'), /@(?!hympyr\.fr)[\w-]+\.fr|"remise_fixe":\d/, f);
