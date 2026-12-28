@@ -64,17 +64,23 @@ function renderMP() {
       <div class="panel glass" data-st id="mpBareme">${mpFormBareme()}</div>`;
   } else if (c) {
     v.innerHTML = `${mpTete(c.nom, mpSousTitre(c.k), S.admin ? `<button class="btn mag" data-mp="nouveau">${ic('plus')}Nouveau barème</button>` : '')}
-      ${mpMarches(c.k).length > 1 ? '<div class="mp-choix" data-st><div class="seg glass glide" id="mpMarches" role="tablist" aria-label="Marché"></div></div>' : ''}
+      ${mpMarches(c.k).length > 1 ? `<div class="cl-cartes mp-lots" id="mpMarches" data-st>${mpMarches(c.k).map(mpCarteLot).join('')}</div>` : ''}
       <div class="panel glass" data-st id="mpMarche">${mpBlocMarche()}</div>
       <div class="panel glass" data-st id="mpHisto">${mpBlocHisto()}</div>`;
-    if ($('#mpMarches')) seg($('#mpMarches'), mpMarches(c.k).map(m => [m.id, mpNomCourt(m)]), mpSel().id, mpChoisir);
     mpOnglets();
   }
 }
 const mpTete = (titre, texte, actions = '') => `<div class="mp-retour" data-st><button class="btn ghost sm mag" data-mp="retour">${ic('back')}${MP.ecran === 'nouveau-bareme' && MP.retour ? esc(MPC.GROUPE[MP.retour].nom) : 'Cotations'}</button></div>
   <div class="head glass" data-st><div class="txt"><span class="label">Marchés publics</span><h1 style="margin-top:8px">${esc(titre)}</h1><p>${esc(texte)}</p></div>${actions ? `<div class="btn-row">${actions}</div>` : ''}</div>`;
 const mpPluriel = (n, un, des) => `${n} ${n > 1 ? des : un}`;
-const mpSousTitre = g => { const l = mpMarches(g), sites = l.flatMap(m => m.lignes).filter(x => x.site).length; return mpPluriel(l.length, 'marché', 'marchés') + (sites ? ` · ${sites} prix par site` : ''); };
+// une carte par lot : sites, volumes et état visibles sans l'ouvrir (Andréa Deldossi, 28/12/2026)
+const mpContenuLot = m => m.lignes.map(l => esc((l.site ? `${l.site}${l.produit === 'gazole' ? '' : ' (' + MPC.PRODUIT[l.produit].nom + ')'}` : MPC.PRODUIT[l.produit].nom) + (l.volume ? ` · ${l.volume.replace(/ /g, '\u00A0')}` : ''))).join('<br>');
+function mpCarteLot(m) {
+  const on = m.id === mpSel().id, [c, t] = mpEtat(m);
+  return `<button type="button" class="cl-carte mag ${on ? 'on' : ''}" data-mp="lot" data-lot="${m.id}" aria-pressed="${on}"><b>${esc(mpNomCourt(m))}</b>
+    <small>${mpContenuLot(m)}</small><span class="cl-carte-chips"><span class="chip ${c}">${t}</span>${m.destinataires.length ? '' : '<span class="chip wait">Contacts à saisir</span>'}</span></button>`;
+}
+const mpSousTitre = g => { const l = mpMarches(g), sites = l.flatMap(m => m.lignes).filter(x => x.site).length; return mpPluriel(l.length, 'lot', 'lots') + (sites ? ` · ${sites} prix par site` : ''); };
 const mpNomCourt = m => { const n = m.nom.replace(/^Castres · /, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
 /* passer d'un écran à l'autre : fondu, adresse et retour arrière du navigateur */
 function mpPreparer(ecran) {
@@ -99,7 +105,10 @@ async function mpVers(ecran, { historique = true, remplacer = false } = {}) {
 }
 // retour arrière : l'écran suit l'adresse (js/nav.js ne connaît que « Marchés publics »)
 addEventListener('popstate', () => { if (!location.hash.startsWith('#' + MP_ROUTE)) return; const x = mpEcranAdresse(); if (S.tab === 'mp') mpVers(x, { historique: false }); else MP.ecran = x; });
-async function mpChoisir(id) { MP.sel = +id; MP.gestes = {}; MP.brouillon = null; MP.onglet = 'prix'; store.set('gt-mp-sel', MP.sel); await mpMajMarche(); }
+async function mpChoisir(id) { MP.sel = +id; MP.gestes = {}; MP.brouillon = null; MP.onglet = 'prix'; store.set('gt-mp-sel', MP.sel);
+  $$('#mpMarches [data-lot]').forEach(b => { const on = +b.dataset.lot === MP.sel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  await mpMajMarche(); const z = $('#mpMarche'); if (z && z.getBoundingClientRect().top > innerHeight * .6) z.scrollIntoView({ block: 'start', behavior: RM ? 'auto' : 'smooth' });
+}
 async function mpRedessiner(id, html) {
   const z = $(id); if (!z) return;
   await animOut(z, -4, 120); z.getAnimations().forEach(a => a.cancel()); z.innerHTML = html;
@@ -419,6 +428,7 @@ async function mpClic(e) {
   switch (b.dataset.mp) {
     case 'bareme': return mpEnregistrerBareme(b);
     case 'nouveau': return mpVers('nouveau-bareme');
+    case 'lot': return +b.dataset.lot === m.id ? undefined : mpChoisir(b.dataset.lot);
     case 'retour': return mpVers(MP.ecran === 'nouveau-bareme' ? MP.retour : null);
     case 'pdf-bareme': return mpPdf(b, null, mpBaremeClient(bar), []);
     case 'ligne-ajouter': return mpLigneAjouter();

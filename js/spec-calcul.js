@@ -4,7 +4,7 @@
 
    Trois modèles, chacun avec le mode de calcul du tableau du client, sans rien changer à ses formules :
 
-   tarn  · Département du Tarn, accord-cadre en lots, grille mensuelle en € HT par litre.
+   tarn  · Département du Tarn, accord-cadre en lots, grille classée par mois, cotée au jour, en € HT par litre.
            L'onglet maître « LOT » conditionne tous les lots (décision de Quentin du 10/12) :
              prix d'une tranche = prix de base du produit (saisi) + écart de la tranche (€/L) ;
              prix remisé d'un lot = prix de la tranche − remise du lot (€/L).
@@ -32,7 +32,7 @@
   'use strict';
 
   const MODELES = {
-    tarn: { nom: 'Lots mensuels', long: 'Grille mensuelle par lots, prix en € HT par litre', frequence: 'Mensuelle', unite: '€ HT / L' },
+    tarn: { nom: 'Grille par lots', long: 'Une cotation par jour, archives classées par mois, prix en € HT par litre', frequence: 'Journalière', unite: '€ HT / L' },
     ccj: { nom: 'Cotation journalière Platt\'s', long: 'Cadre de cotation journalière imposé par le marché, en € HT par m³', frequence: 'Journalière', unite: '€ HT / m³' },
     colas: { nom: 'Tarif journalier par site', long: 'Platt\'s, différentiel et écart par site, en € HT par m³ rendu déchargé', frequence: 'Journalière', unite: '€ HT / m³' }
   };
@@ -180,10 +180,10 @@
   const calculer = (modele, config, saisie) => CALCUL[modele](config, saisie);
   const verifier = (modele, config, saisie) => VERIF[modele](config, saisie);
 
-  /* jour de la cotation : mois pour le Tarn, date pour les journalières */
   // date qui identifie la cotation (archives, envoi, e-mail, nom de fichier) ; Colas : la DATE DE COTATION, pas la date de
   // livraison (demande de Quentin du 17/12/2026 : on cote le jour J pour une livraison le jour ouvré suivant)
-  const jourCotation = (modele, saisie) => modele === 'tarn' ? ((saisie && saisie.mois) ? saisie.mois + '-01' : null)
+  // Tarn : la DATE DE REMISE (Andréa Deldossi, 28/12/2026 : cotation journalière, seules les grilles sont classées par mois)
+  const jourCotation = (modele, saisie) => modele === 'tarn' ? (saisie && saisie.date_remise) || null
     : modele === 'colas' ? (saisie && (saisie.date_cotation || saisie.jour)) || null : (saisie && saisie.jour) || null;
   // jour ouvré suivant (lundi après un vendredi) : date de livraison par défaut d'une cotation Colas
   const jourOuvreSuivant = j => { const d = new Date(j + 'T12:00:00Z'); do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() === 0 || d.getUTCDay() === 6); return d.toISOString().slice(0, 10); };

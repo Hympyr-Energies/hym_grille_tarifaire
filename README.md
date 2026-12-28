@@ -56,7 +56,7 @@ Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposé
 
 | Modèle | Calcul (`js/spec-calcul.js`) | Saisie |
 | --- | --- | --- |
-| Lots mensuels (Tarn) | Prix d'une tranche = prix de base du produit + écart de la tranche (€ HT/L). L'onglet « LOT » conditionne les lots : prix remisé = prix de la tranche − remise du lot. | Mois, dates, un prix de base par produit |
+| Grille par lots (Tarn) | Prix d'une tranche = prix de base du produit + écart de la tranche (€ HT/L). L'onglet « LOT » conditionne les lots : prix remisé = prix de la tranche − remise du lot. | Mois, dates, un prix de base par produit. Une cotation par jour (date de remise, SQL 64a) ; les archives sont classées par mois |
 | Cotation journalière Platt's (CCJ) | D = A × B × C ; PP = D + E + F + G + H ; PN = arrondi(PP × R1 × R2, 4) ; PN ÷ 1 000 = €/L. Une case blanche vide reste vide (0 dans la somme). | Date, Platt's par produit, parité (BCE), TICPE GNR, R2 par colonne |
 | Tarif journalier par site (Colas) | Site de référence = Platt's × densité ÷ parité + différentiel + TICPE ; autres sites = référence + écart du site ; GNR+ = GNR + supplément ; bord à engin = Platt's GNR € + TICPE GNR + différentiel + supplément. | Dates, Platt's gazole et GNR, parité (BCE), TICPE gazole et GNR |
 

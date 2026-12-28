@@ -70,7 +70,7 @@ function cotListe() {
 async function cotOuvrirSpec(id) {
   if (SP.sel !== id) {
     if (SP.dirty && !confirm('Les paramètres modifiés ne sont pas enregistrés. Les abandonner ?')) return;
-    Object.assign(SP, { sel: id, onglet: 'cotation', plattsApercu: null, dirty: false, charge: false }); oublierEnvoi(); store.set('gt-spec-sel', id);
+    Object.assign(SP, { sel: id, onglet: 'cotation', plattsApercu: null, dirty: false, charge: false, limite: 60 }); oublierEnvoi(); store.set('gt-spec-sel', id);
     if (S.tab === 'spec') { renderSpec(); return; }
   }
   await naviguer('grilles/specifiques');
