@@ -43,5 +43,28 @@ ${SIG ? SIG.html({ images: d.images }) : ''}
 </div>`;
     return { sujet, html };
   }
-  return { composer };
+  /* réponse à une demande de cotation : le site demandé seulement, prix net HT, ou l'indisponibilité avec son motif.
+     d = { marche, demande, ligne (GT_MP.ligneDemande), cible, images } */
+  function composerReponse(M, d) {
+    const q = d.demande, offre = q.type === 'offre', l = d.ligne, [jourLimite] = String(q.limite).split('T');
+    const sujet = `${d.cible === 'essai' ? '[ESSAI] ' : ''}Demande n° ${q.numero} · ${l.site || M.PRODUIT[l.produit].nom} · ${offre ? 'notre offre' : 'indisponibilité'} · Hympyr Energies`;
+    const rang = (t, v) => `<tr><td style="${POLICE};padding:9px 12px;border-bottom:1px solid #DEDCD5;width:42%;color:#5B6166">${ech(t)}</td><td style="${POLICE};padding:9px 12px;border-bottom:1px solid #DEDCD5"><b>${v}</b></td></tr>`;
+    const nl = t => ech(String(t).trim()).replace(/\r?\n/g, '<br>');
+    const SIG = signature();
+    const html = `<div style="${POLICE};font-size:15px;line-height:1.6;max-width:680px">
+${d.cible === 'essai' ? '<p style="background:#FFF3D6;border-left:4px solid #E3B505;padding:10px 14px;margin:0 0 18px"><b>Essai interne : cet e-mail n\'est pas parti chez le client.</b></p>' : ''}
+<p>Bonjour,</p>
+<p>${offre ? `Voici notre offre pour votre demande n° <b>${ech(q.numero)}</b> (${ech(d.marche.reference)}).` : `En réponse à votre demande n° <b>${ech(q.numero)}</b> (${ech(d.marche.reference)}), nous ne sommes pas en mesure de livrer cette commande.`}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:8px 0 22px;width:100%;max-width:560px">
+${l.site ? rang('Site', ech(l.site) + (l.adresse ? `<br><span style="font-weight:400;font-size:13px">${ech(l.adresse)}</span>` : '')) : ''}${rang('Produit', ech(M.PRODUIT[l.produit].nom))}${rang('Quantité', `${M.quantite(q.quantite)} m³`)}${rang('Livraison demandée', ech(M.jourFr(q.livraison)))}${offre ? rang('Prix net HT par m³', `<span style="font-size:18px;color:#073D27">${M.format(l.net_ht)} €</span>`) : rang('Motif', nl(q.motif))}
+</table>
+${offre ? `<p>Remises comprises. <b>Prix ferme jusqu'à ${ech(M.heureFr(q.validite))} le ${ech(M.dateFr(jourLimite))}.</b></p>` : ''}
+${q.message && String(q.message).trim() ? `<p>${nl(q.message)}</p>` : ''}
+<p>${offre ? 'Pour commander, répondez à cet e-mail ou appelez le 05\u00A061\u00A070\u00A003\u00A027.' : 'Nous restons à votre disposition au 05\u00A061\u00A070\u00A003\u00A027.'}</p>
+<p>Bien cordialement,</p>
+${SIG ? SIG.html({ images: d.images }) : ''}
+</div>`;
+    return { sujet, html };
+  }
+  return { composer, composerReponse };
 });

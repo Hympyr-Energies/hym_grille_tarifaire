@@ -317,6 +317,9 @@ test('Platt\'s : correspondance CCJ / Colas et remplissage de la cotation', () =
 test('Colas : la cotation est datée par sa date de cotation ; livraison par défaut = jour ouvré suivant', () => {
   assert.equal(SPEC.jourCotation('colas', { jour: '2026-12-18', date_cotation: '2026-12-17' }), '2026-12-17');
   assert.equal(SPEC.jourCotation('ccj', { jour: '2026-12-17' }), '2026-12-17');
+  // Tarn : une cotation par jour, datée par sa remise ; le mois ne sert qu'au classement (28/12/2026)
+  assert.equal(SPEC.jourCotation('tarn', { mois: '2026-12', date_remise: '2026-12-28' }), '2026-12-28');
+  assert.equal(SPEC.jourCotation('tarn', { mois: '2026-12' }), null);
   const s = SPEC.nouvelleSaisie('colas', { parite: 1.07 }, { jour: '2026-12-18' });   // vendredi
   assert.deepEqual([s.date_cotation, s.jour], ['2026-12-18', '2026-12-21']);
   assert.equal(X.nomFichier('Grille Colas', 'colas', { jour: '2026-12-18', date_cotation: '2026-12-17' }), 'Grille_Colas_17122026.xlsx');

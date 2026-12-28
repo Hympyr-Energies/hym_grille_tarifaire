@@ -1361,3 +1361,18 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .cot-g .cl-carte-ini svg.i{width:20px;height:20px}
 .cot-reprise{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .cot-reprise p{display:flex;align-items:center;gap:10px}
+.mp-lots{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.mp-lots .cl-carte{min-height:0;padding:20px}
+.mp-lots .cl-carte b{margin-top:0}
+.mp-lots .cl-carte-chips{margin-top:auto;padding-top:8px}
+.mp-lots .cl-carte.on{box-shadow:inset 0 0 0 2px var(--accent),0 18px 40px -26px var(--accent)}
+.sp-mois+.sp-mois{margin-top:14px}
+@media (max-width:760px){.mp-lots{grid-template-columns:minmax(0,1fr)}}
+/* réponse à une demande de cotation */
+.mp-dem .cl-mail-ed>.seg{align-self:flex-start;margin-bottom:4px}
+.mp-dem-prix{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:16px 18px;border-radius:var(--r-md);background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--hair)}
+.mp-dem-prix span{display:block;font-size:12.5px;color:var(--muted)}
+.mp-dem-prix b{font-size:24px;color:var(--head);font-variant-numeric:tabular-nums}
+.mp-dem-prix small{margin-left:6px;color:var(--muted)}
+.mp-dem-prix p{font-size:13px;line-height:1.6;color:var(--muted)}
+.mp-dem .cl-mail-apercu .hint{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}

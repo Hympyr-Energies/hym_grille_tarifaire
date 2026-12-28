@@ -29,7 +29,7 @@ I.upload = '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 
 I.euro = '<path d="M17 6.5A6.5 6.5 0 1 0 17 17.5"/><path d="M4 10h9M4 14h9"/>';
 
 const SP = { liste: [], absent: false, sel: store.get('gt-spec-sel', null), cot: [], onglet: 'cotation', ttc: false,
-  saisie: null, config: null, dirty: false, parites: [], reglage: null, charge: false, gabarits: {} };
+  saisie: null, config: null, dirty: false, parites: [], reglage: null, charge: false, gabarits: {}, limite: 60 };
 
 /* ---------- données ---------- */
 async function chargerSpec() {
@@ -53,7 +53,7 @@ async function chargerSpec() {
 async function chargerCotations() {
   SP.cot = [];
   if (!SP.sel) return;
-  const r = await sb.from('gt_spec_cotations').select('*').eq('spec_id', SP.sel).order('jour', { ascending: false }).order('id', { ascending: false }).limit(60);
+  const r = await sb.from('gt_spec_cotations').select('*').eq('spec_id', SP.sel).order('jour', { ascending: false }).order('id', { ascending: false }).limit(SP.limite);
   SP.cot = r.error ? [] : r.data || [];
   await chargerEnvois();
 }
@@ -131,15 +131,18 @@ function enteteSpec() {
         <label class="hint">Heure <input class="in xs" type="time" id="spHeure" value="${esc(r.heure)}"></label></div>` : ''}
     </div></div>`;
 }
-const libCotation = (modele, c) => modele === 'tarn' ? SPC.moisFr((c.saisie && c.saisie.mois) || c.jour.slice(0, 7)) : SPC.dateFr(c.jour);
+const libCotation = (modele, c) => SPC.dateFr(c.jour);
+// Tarn : une cotation par jour, rangée par mois de grille dans les archives
+const moisCotation = c => (c.saisie && c.saisie.mois) || c.jour.slice(0, 7);
+const nomCotation = s => SPE.frequence(s) === 'mensuelle' ? 'Cotation du mois' : 'Cotation du jour';
+const nomArchives = () => `Archives (${SP.cot.length}${SP.cot.length >= SP.limite ? ' +' : ''})`;
 
 function corpsSpec() {
   const s = specSel();
   if (!s) return SP.liste.length ? '' : S.admin ? `<div class="panel glass empty" data-st><span class="ic">${ic('upload')}</span><h3>Déposez le premier fichier</h3><p>Ajoutez la grille du Département du Tarn, le cadre de cotation journalière ou le tarif Colas : l'outil reconnaît le tableau et reprend ses paramètres.</p></div>` : '';
   const M = SPC.MODELES[s.modele];
-  const ongl = [['cotation', s.modele === 'tarn' ? 'Cotation du mois' : 'Cotation du jour'], ['parametres', 'Paramètres'], ['archives', `Archives (${SP.cot.length})`]];
   return `<div class="panel glass sp-panel" data-st>
-    <div class="panel-h"><div><span class="label">${esc(M.frequence)}</span><h2 style="margin-top:4px">${esc(M.nom)}</h2>
+    <div class="panel-h"><div><span class="label">${esc(SPE.FREQUENCES.find(f => f.k === SPE.frequence(s)).nom)}</span><h2 style="margin-top:4px">${esc(M.nom)}</h2>
         <p>${esc(M.long)}.${s.gabarit_nom ? ` Modèle Excel : ${esc(s.gabarit_nom)}.` : ''}</p></div>
       <div class="btn-row sp-tools"><div class="seg glass glide" id="spOnglets" aria-label="Vue"></div><div class="seg glass glide" id="spTaxe" aria-label="Prix HT ou TTC"></div></div></div>
     <div id="spOnglet">${ongletSpec(s)}</div></div>`;
@@ -569,7 +572,7 @@ function paramsColas() {
    ===================================================================== */
 function archivesSpec(s) {
   if (!SP.cot.length) return `<div class="empty"><span class="ic">${ic('archive')}</span><h3>Aucune cotation enregistrée</h3><p>Chaque cotation enregistrée est conservée ici avec ses valeurs et ses paramètres du moment.</p></div>`;
-  return `<div class="list">${SP.cot.map(c => {
+  const ligne = c => {
     const d = dateHeure(c.cree_le);
     return `<div class="row sp-arch"><div class="row-t"><b>${esc(libCotation(s.modele, c))} ${puceEnvoi(c)}</b><span class="hint">Enregistrée le ${d.j} à ${d.h}${c.cree_par_email ? ' par ' + esc(c.cree_par_email) : ''} · ${esc(resumeCotation(s.modele, c))}</span>${ligneEnvois(c)}</div>
       <div class="btn-row"><button class="btn ghost sm mag" data-sp="reprendre" data-id="${c.id}">${ic('undo')}Reprendre</button>
@@ -577,7 +580,14 @@ function archivesSpec(s) {
         ${S.admin ? `<button class="btn ghost sm mag" data-sp="essai" data-id="${c.id}" title="Le même e-mail, seulement aux destinataires du Test">${ic('mail')}Essai</button>
         <button class="btn ghost sm mag" data-sp="envoyer" data-id="${c.id}">${ic('send')}Envoyer au client</button>` : ''}
         ${S.admin ? `<button class="icon-btn sm mag" data-sp="suppr-cot" data-id="${c.id}" aria-label="Supprimer la cotation" title="Supprimer">${ic('trash')}</button>` : ''}</div></div>`;
-  }).join('')}</div>`;
+  };
+  const plus = SP.cot.length >= SP.limite ? `<div class="btn-row" style="margin-top:14px"><button class="btn ghost sm mag" data-sp="plus-anciennes">${ic('clock')}Afficher les cotations plus anciennes</button></div>` : '';
+  if (s.modele !== 'tarn') return `<div class="list">${SP.cot.map(ligne).join('')}</div>${plus}`;
+  const mois = [...new Set(SP.cot.map(moisCotation))].sort().reverse();
+  return mois.map((m, i) => {
+    const l = SP.cot.filter(c => moisCotation(c) === m), n = SPC.moisFr(m);
+    return `<details class="mp-dgec sp-mois" ${i ? '' : 'open'}><summary>${esc(n.charAt(0).toUpperCase() + n.slice(1))} · ${l.length} cotation${l.length > 1 ? 's' : ''}</summary><div class="list" style="margin-top:14px">${l.map(ligne).join('')}</div></details>`;
+  }).join('') + plus;
 }
 const puceEnvoi = c => { const e = envoiClient(c.id);
   if (!e && envoisDe(c.id).some(x => x.cible === 'equipe' && x.statut === 'envoye')) return '<span class="chip err">À vérifier (variation > 8 %)</span>';
@@ -601,7 +611,7 @@ function resumeCotation(modele, c) {
 function brancherSpec() {
   const s = specSel();
   if (s) {
-    seg($('#spOnglets'), [['cotation', s.modele === 'tarn' ? 'Cotation du mois' : 'Cotation du jour'], ['parametres', 'Paramètres'], ['archives', `Archives (${SP.cot.length})`]], SP.onglet, k => changerOnglet(k));
+    seg($('#spOnglets'), [['cotation', nomCotation(s)], ['parametres', 'Paramètres'], ['archives', nomArchives()]], SP.onglet, k => changerOnglet(k));
     seg($('#spTaxe'), [['ht', 'HT'], ['ttc', 'TTC']], SP.ttc ? 'ttc' : 'ht', k => { SP.ttc = k === 'ttc'; redessinerOnglet(false); });
     majSorties();
   }
@@ -681,6 +691,7 @@ async function surClic(e) {
   const b = e.target.closest('[data-sp]'); if (!b || b.matches('input')) return;
   const a = b.dataset.sp, id = +b.dataset.id;
   if (a === 'remplacer') { const i = $('#spFichier'); i.value = ''; i.onchange = () => importerFichier(i.files[0], true); return i.click(); }
+  if (a === 'plus-anciennes') { b.disabled = true; SP.limite += 120; await chargerCotations(); return redessinerCorps(); }
   if (a === 'parite') return actualiserParite(b);
   if (a === 'platts') { const i = $('#spPlattsFichier'); i.value = ''; i.onchange = () => lirePlatts(i.files[0]); return i.click(); }
   if (a === 'platts-appliquer') return appliquerPlatts();

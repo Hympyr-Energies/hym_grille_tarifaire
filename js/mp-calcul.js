@@ -130,6 +130,40 @@
     return [...new Set(e)];
   }
 
+  /* ---------- réponse à une demande de cotation (Tisséo : remise en concurrence à chaque commande) ----------
+     demande : { type: 'offre' | 'indisponible', numero, ligne: id, quantite (m³), livraison, limite: 'AAAA-MM-JJTHH:MM' (Paris), validite: 'HH:MM', geste, motif, message } */
+  const heureLimite = m => heureJour(m && m.config && m.config.heure_limite) ? m.config.heure_limite : '11:00';
+  const validite = m => heureJour(m && m.config && m.config.validite) ? m.config.validite : '12:00';
+  const heureJour = h => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(h || ''));
+  const dateHeureValide = x => { const [d, h, reste] = String(x || '').split('T'); return reste === undefined && dateValide(d) && heureJour(h); };
+  const horodatage = t => `${t.jour}T${String(Math.floor(t.min / 60)).padStart(2, '0')}:${String(t.min % 60).padStart(2, '0')}`;
+  const tropTard = (d, t) => d.limite <= horodatage(t);
+  /* « 13 à 16 m³ » : rien à proposer ; « 36 m³ » : 36 */
+  const volumeUnique = v => { const x = /^(\d+(?:,\d+)?)\s*m³$/.exec(String(v || '').trim()); return x ? +x[1].replace(',', '.') : null; };
+  /* la seule ligne demandée, avec son prix net ; null si le site n'est pas au contrat */
+  function ligneDemande(marche, bareme, d) {
+    const l = marche.lignes.find(x => x.id === d.ligne);
+    return l ? calculer({ lignes: [l] }, bareme, { [l.id]: d.geste || 0 })[0] : null;
+  }
+  function verifierDemande(marche, bareme, d, t) {
+    const e = [], n = String(d.numero || '').trim(), l = ligneDemande(marche, bareme, d), offre = d.type === 'offre';
+    if (!n || n.length > 60) e.push('Numéro de la demande obligatoire (60 caractères au plus).');
+    if (!l) e.push('Choisissez le site demandé.');
+    if (!num(d.quantite) || d.quantite <= 0 || d.quantite > 500 || arr(d.quantite, 3) !== d.quantite) e.push('Quantité : entre 0 et 500 m³.');
+    if (!dateValide(d.livraison)) e.push('Date de livraison obligatoire.');
+    else if (d.livraison < t.jour) e.push('La date de livraison est passée.');
+    if (!dateHeureValide(d.limite)) e.push('Heure limite de réponse obligatoire.');
+    if (!offre && d.type !== 'indisponible') e.push('Choisissez un prix ou une indisponibilité.');
+    if (offre && !heureJour(d.validite)) e.push('Durée du prix ferme obligatoire.');
+    else if (offre && dateHeureValide(d.limite) && d.validite < d.limite.slice(11)) e.push('Le prix doit rester ferme au moins jusqu\'à l\'heure limite.');
+    if (offre && l && l.net_ht === null) e.push('Aucun barème applicable aujourd\'hui pour ce produit.');
+    if (offre && !(d.geste === undefined || (num(d.geste) && d.geste >= 0 && d.geste <= REMISE_MAX && arr(d.geste) === d.geste))) e.push(`Remise en plus : entre 0 et ${format(REMISE_MAX, 0)} € HT par m³.`);
+    else if (offre && l && l.net_ht !== null && l.net_ht <= 0) e.push('La remise dépasse le prix.');
+    if (!offre && String(d.motif || '').trim().length < 5) e.push('Motif de l\'indisponibilité obligatoire.');
+    if (String(d.motif || '').length > 500 || String(d.message || '').length > 1000) e.push('Texte trop long.');
+    return e;
+  }
+
   /* ---------- comparaison DGEC (interne) ----------
      releves : [{ releve_le, prix: { gazole, gnr, sp95, fod } }] en € TTC par m³ */
   const releveAu = (releves, jour) => [...(releves || [])].sort((a, b) => a.releve_le < b.releve_le ? 1 : -1).find(r => r.releve_le <= jour) || null;
@@ -180,6 +214,7 @@
     const [e, d] = Math.abs(arr(x, dec)).toFixed(dec).split('.');
     return (x < 0 ? '-' : '') + e.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (d ? ',' + d : '');
   }
+  const quantite = q => String(arr(q, 3)).replace('.', ',');
   const dateFr = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '';
   const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   const jourFr = iso => iso ? `${JOURS[utc(iso).getUTCDay()]} ${dateFr(iso)}` : '';
@@ -188,5 +223,5 @@
 
   return { TVA, PRODUITS, PRODUIT, GROUPES, GROUPE, FREQUENCES, frequence, produitsMarche, baremePour, PRIX, REMISE_MAX, VARIATION_MAX, HEURE_DEFAUT, num, arr, ttc, remiseTotale, trier, baremeAu, baremeAvant, remplace,
     produitsRequis, verifierBareme, ecarts, calculer, verifierLignes, colonnesRemise, avecVolume, releveAu, comparer, dateValide, lundiDe, estLundi, estOuvre, estJourFixe, minutes, heureValide,
-    heureFr, aEnvoyer, maintenantParis, format, dateFr, jourFr, nomLigne, nomFichier };
+    heureFr, heureLimite, validite, heureJour, horodatage, tropTard, volumeUnique, ligneDemande, verifierDemande, aEnvoyer, maintenantParis, format, quantite, dateFr, jourFr, nomLigne, nomFichier };
 });

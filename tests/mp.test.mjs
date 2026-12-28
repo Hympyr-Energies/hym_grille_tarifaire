@@ -107,8 +107,28 @@ test('réglages des lignes contrôlés', () => {
   assert.match(M.verifierLignes([l, { ...l, id: 'b', site: '' }]).join(), /nom de site/);
   assert.match(M.verifierLignes([{ ...l, remise_fixe: NaN }]).join(), /remise entre/);
 });
+test('réponse à une demande : contrôle, un seul site, prix net, prix ferme, indisponibilité motivée', () => {
+  const m = { slug: 'x', groupe: 'tisseo', nom: 'Lot', reference: 'R', config: {}, lignes: [{ id: 'a', produit: 'gazole', site: 'Atlanta', volume: '36 m³', remise_fixe: 7, remise_sup: 2, remise_exc: 1 }, { id: 'b', produit: 'gazole', site: 'Colomiers', remise_fixe: 7 }] };
+  const b = B(1, '2027-01-04'), t = { jour: '2027-01-04', min: 600 };
+  const d = { type: 'offre', numero: '2027-01', ligne: 'a', quantite: 36, livraison: '2027-01-06', limite: '2027-01-04T11:00', validite: M.validite(m), geste: 5, motif: '', message: '' };
+  assert.equal(M.heureLimite(m), '11:00'); assert.equal(M.heureLimite({ config: { heure_limite: '09:30' } }), '09:30');
+  assert.deepEqual(M.verifierDemande(m, b, d, t), []);
+  assert.equal(M.ligneDemande(m, b, d).net_ht, 1630);
+  for (const [x, re] of [[{ numero: ' ' }, /Numéro/], [{ ligne: 'z' }, /site/], [{ quantite: NaN }, /Quantité/], [{ livraison: '2027-01-03' }, /passée/], [{ limite: '2027-01-04T' }, /limite/], [{ limite: '2027-01-04T16:00' }, /ferme/], [{ geste: -1 }, /Remise/], [{ type: 'indisponible' }, /Motif/]]) assert.match(M.verifierDemande(m, b, { ...d, ...x }, t).join(), re);
+  assert.match(M.verifierDemande(m, null, d, t).join(), /barème/);
+  assert.deepEqual(M.verifierDemande(m, null, { ...d, type: 'indisponible', motif: 'Rupture au dépôt' }, t), []);
+  assert.equal(M.tropTard(d, t), false); assert.equal(M.tropTard(d, { ...t, min: 660 }), true);
+  assert.equal(M.volumeUnique('3,5 m³'), 3.5); assert.equal(M.volumeUnique('13 à 16 m³'), null);
+  const o = MAIL.composerReponse(M, { marche: m, demande: d, ligne: M.ligneDemande(m, b, d), cible: 'client' });
+  for (const x of ['2027-01', 'Atlanta', '36 m³', 'mercredi 06/01/2027', '1 630,00 €', "ferme jusqu'à 12 h le 04/01/2027"]) assert.ok(o.html.replace(/&#39;/g, "'").includes(x), x);
+  assert.doesNotMatch(o.html + o.sujet, /Colomiers|DGEC|ESSAI/);
+  const n = MAIL.composerReponse(M, { marche: m, demande: { ...d, type: 'indisponible', motif: 'Rupture <b>' }, ligne: M.ligneDemande(m, b, d), cible: 'essai' });
+  assert.match(n.sujet, /^\[ESSAI\].*indisponibilité/); assert.ok(n.html.includes('Rupture &lt;b&gt;')); assert.doesNotMatch(n.html, /1 630|ferme/);
+});
 test('dépôt public : ni adresse de client, ni remise des marchés', () => {
   for (const x of ['62_marches_publics', '63_marches_reglages']) for (const d of [new URL(`../supabase/sql/${x}/`, import.meta.url)]) for (const f of fs.readdirSync(d)) assert.doesNotMatch(fs.readFileSync(new URL(f, d), 'utf8'), /@(?!hympyr\.fr)[\w-]+\.fr|"remise_fixe":\d/, f);
+  const d = new URL('../supabase/sql/', import.meta.url);
+  for (const f of fs.readdirSync(d).filter(x => /^64/.test(x))) assert.doesNotMatch(fs.readFileSync(new URL(f, d), 'utf8'), /@(?!hympyr\.fr)[\w-]+\.fr|"?remise_fixe"?:\s*\d/, f);
 });
 test('copies Edge à jour', () => {
   for (const f of ['mp-calcul.js', 'mp-mail.js', 'mp-pdf.js']) assert.equal(lire('supabase/functions/gt-mp-envoi/partage/' + f), lire('js/' + f), f);

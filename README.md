@@ -56,7 +56,7 @@ Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposé
 
 | Modèle | Calcul (`js/spec-calcul.js`) | Saisie |
 | --- | --- | --- |
-| Lots mensuels (Tarn) | Prix d'une tranche = prix de base du produit + écart de la tranche (€ HT/L). L'onglet « LOT » conditionne les lots : prix remisé = prix de la tranche − remise du lot. | Mois, dates, un prix de base par produit |
+| Grille par lots (Tarn) | Prix d'une tranche = prix de base du produit + écart de la tranche (€ HT/L). L'onglet « LOT » conditionne les lots : prix remisé = prix de la tranche − remise du lot. | Mois, dates, un prix de base par produit. Une cotation par jour (date de remise, SQL 64a) ; les archives sont classées par mois |
 | Cotation journalière Platt's (CCJ) | D = A × B × C ; PP = D + E + F + G + H ; PN = arrondi(PP × R1 × R2, 4) ; PN ÷ 1 000 = €/L. Une case blanche vide reste vide (0 dans la somme). | Date, Platt's par produit, parité (BCE), TICPE GNR, R2 par colonne |
 | Tarif journalier par site (Colas) | Site de référence = Platt's × densité ÷ parité + différentiel + TICPE ; autres sites = référence + écart du site ; GNR+ = GNR + supplément ; bord à engin = Platt's GNR € + TICPE GNR + différentiel + supplément. | Dates, Platt's gazole et GNR, parité (BCE), TICPE gazole et GNR |
 
@@ -84,6 +84,7 @@ Demande de la direction des 23 et 24/12/2026. Ouvert depuis Grilles › Cotation
 - **Réglages (28/12/2026)** : contrat, sites, produits, remises, volume par commande, barème joint, contacts et fréquence (hebdomadaire, journalière, à la demande) se modifient dans l'onglet Réglages de chaque marché. Tisséo est « à la demande » : chaque lot part séparément, jamais automatiquement ; son barème se limite au gazole et au SP95. SQL `63a` à `63e` (`63a`, données du contrat, est dans les fichiers du projet).
 - **Cotations** (`#grilles/cotations`, `js/cotations.js`) : seule entrée vers les grilles des clients. Toutes les familles y sont (grille TP, personnalisées, spécifiques, marchés publics), rangées en journalières, hebdomadaires et mensuelles selon la fréquence réglée dans leur fiche. Le menu ne garde que « Grille interne » et « Cotations » ; les écrans des clients s'ouvrent depuis les cartes et les anciennes adresses restent valables. On y trouve aussi le prix du jour, le nouveau barème public, l'ajout d'une grille et les réglages. « Organiser » masque un client (`gt_cotations_reglages`) et montre les grilles masquées ou inactives.
 - **Mise en service** : SQL `62a` à `62g` dans l'ordre (`62c` et `62d`, qui contiennent les remises et les contacts, ne sont pas dans ce dépôt public : ils sont dans les fichiers du projet Hympyr), déployer `gt-direm` et `gt-mp-envoi` (`--no-verify-jwt`), puis `62h` (planification).
+- **Répondre à une demande** (lots « À la demande », SQL 64c à 64e, 28/12/2026) : onglet Demandes du lot. Saisie de la demande reçue (numéro, site, quantité, livraison, heure limite), prix net HT du barème du jour avec remise en plus facultative, ou indisponibilité motivée. L'e-mail ne cite que le site demandé ; il est relu puis envoyé à la main, jamais tout seul, et seulement avec l'accord enregistré. Heure limite et durée du prix ferme par défaut : réglables par lot. Chaque réponse est gardée dans `gt_mp_demandes` (heure d'envoi, prix, gagnée ou perdue).
 
 ## Rappels par e-mail (administrateurs)
 

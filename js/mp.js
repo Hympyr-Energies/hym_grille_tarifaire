@@ -7,11 +7,12 @@
    - Un marché par contrat ou par membre du groupement : remises, prix nets, destinataires, envoi.
    - Castres : comparaison interne avec le prix DGEC, on facture le moins cher des deux.
    - Aucun envoi à un client sans accord de la direction enregistré (verrou en base, SQL 62a).
+   - Tisséo : réponse à une demande de cotation, site par site, relue puis envoyée à la main (28/12/2026).
    Calcul : js/mp-calcul.js. Chargé après clients.js et avant nav.js.
    ===================================================================== */
 'use strict';
 const MPC = window.GT_MP;
-const MP = { charge: false, absent: false, baremes: [], marches: [], envois: [], dgec: [], ecran: null, retour: null, sel: store.get('gt-mp-sel', null), onglet: 'prix', jour: null, histo: null, gestes: {}, nouveau: null, confirme: null, brouillon: null };
+const MP = { charge: false, absent: false, baremes: [], marches: [], envois: [], dgec: [], ecran: null, retour: null, sel: store.get('gt-mp-sel', null), onglet: 'prix', jour: null, histo: null, gestes: {}, nouveau: null, confirme: null, brouillon: null, demandes: [], sansDemandes: false, dem: null };
 const mpJour = () => MPC.maintenantParis().jour;
 const MP_ROUTE = 'grilles/marches-publics';
 // écran : null = aucun (renvoi vers Cotations), 'castres' ou 'tisseo' = grilles du client, 'nouveau-bareme' = saisie (administrateurs)
@@ -43,7 +44,13 @@ async function chargerMP() {
   MP.dgec = [...r].map(([releve_le, prix]) => ({ releve_le, prix }));
   const e = await sb.from('gt_mp_envois').select('id,marche_id,bareme_id,cible,declencheur,statut,destinataires,message,par_email,cree_le').order('id', { ascending: false }).limit(200);
   MP.envois = e.data || [];
+  await chargerDemandes();
   MP.charge = true;
+}
+// réponses aux demandes de cotation (SQL 64c) ; absentes tant que le script n'est pas passé
+async function chargerDemandes() {
+  const r = await sb.from('gt_mp_demandes').select('*').order('id', { ascending: false }).limit(300);
+  MP.sansDemandes = !!r.error; MP.demandes = r.data || [];
 }
 
 /* ---------- écran ---------- */
@@ -64,17 +71,23 @@ function renderMP() {
       <div class="panel glass" data-st id="mpBareme">${mpFormBareme()}</div>`;
   } else if (c) {
     v.innerHTML = `${mpTete(c.nom, mpSousTitre(c.k), S.admin ? `<button class="btn mag" data-mp="nouveau">${ic('plus')}Nouveau barème</button>` : '')}
-      ${mpMarches(c.k).length > 1 ? '<div class="mp-choix" data-st><div class="seg glass glide" id="mpMarches" role="tablist" aria-label="Marché"></div></div>' : ''}
+      ${mpMarches(c.k).length > 1 ? `<div class="cl-cartes mp-lots" id="mpMarches" data-st>${mpMarches(c.k).map(mpCarteLot).join('')}</div>` : ''}
       <div class="panel glass" data-st id="mpMarche">${mpBlocMarche()}</div>
       <div class="panel glass" data-st id="mpHisto">${mpBlocHisto()}</div>`;
-    if ($('#mpMarches')) seg($('#mpMarches'), mpMarches(c.k).map(m => [m.id, mpNomCourt(m)]), mpSel().id, mpChoisir);
     mpOnglets();
   }
 }
 const mpTete = (titre, texte, actions = '') => `<div class="mp-retour" data-st><button class="btn ghost sm mag" data-mp="retour">${ic('back')}${MP.ecran === 'nouveau-bareme' && MP.retour ? esc(MPC.GROUPE[MP.retour].nom) : 'Cotations'}</button></div>
   <div class="head glass" data-st><div class="txt"><span class="label">Marchés publics</span><h1 style="margin-top:8px">${esc(titre)}</h1><p>${esc(texte)}</p></div>${actions ? `<div class="btn-row">${actions}</div>` : ''}</div>`;
 const mpPluriel = (n, un, des) => `${n} ${n > 1 ? des : un}`;
-const mpSousTitre = g => { const l = mpMarches(g), sites = l.flatMap(m => m.lignes).filter(x => x.site).length; return mpPluriel(l.length, 'marché', 'marchés') + (sites ? ` · ${sites} prix par site` : ''); };
+// une carte par lot : sites, volumes et état visibles sans l'ouvrir (Andréa Deldossi, 28/12/2026)
+const mpContenuLot = m => m.lignes.map(l => esc((l.site ? `${l.site}${l.produit === 'gazole' ? '' : ' (' + MPC.PRODUIT[l.produit].nom + ')'}` : MPC.PRODUIT[l.produit].nom) + (l.volume ? ` · ${l.volume.replace(/ /g, '\u00A0')}` : ''))).join('<br>');
+function mpCarteLot(m) {
+  const on = m.id === mpSel().id, [c, t] = mpEtat(m);
+  return `<button type="button" class="cl-carte mag ${on ? 'on' : ''}" data-mp="lot" data-lot="${m.id}" aria-pressed="${on}"><b>${esc(mpNomCourt(m))}</b>
+    <small>${mpContenuLot(m)}</small><span class="cl-carte-chips"><span class="chip ${c}">${t}</span>${m.destinataires.length ? '' : '<span class="chip wait">Contacts à saisir</span>'}</span></button>`;
+}
+const mpSousTitre = g => { const l = mpMarches(g), sites = l.flatMap(m => m.lignes).filter(x => x.site).length; return mpPluriel(l.length, 'lot', 'lots') + (sites ? ` · ${sites} prix par site` : ''); };
 const mpNomCourt = m => { const n = m.nom.replace(/^Castres · /, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
 /* passer d'un écran à l'autre : fondu, adresse et retour arrière du navigateur */
 function mpPreparer(ecran) {
@@ -99,7 +112,10 @@ async function mpVers(ecran, { historique = true, remplacer = false } = {}) {
 }
 // retour arrière : l'écran suit l'adresse (js/nav.js ne connaît que « Marchés publics »)
 addEventListener('popstate', () => { if (!location.hash.startsWith('#' + MP_ROUTE)) return; const x = mpEcranAdresse(); if (S.tab === 'mp') mpVers(x, { historique: false }); else MP.ecran = x; });
-async function mpChoisir(id) { MP.sel = +id; MP.gestes = {}; MP.brouillon = null; MP.onglet = 'prix'; store.set('gt-mp-sel', MP.sel); await mpMajMarche(); }
+async function mpChoisir(id) { MP.sel = +id; MP.gestes = {}; MP.brouillon = null; MP.onglet = 'prix'; store.set('gt-mp-sel', MP.sel);
+  $$('#mpMarches [data-lot]').forEach(b => { const on = +b.dataset.lot === MP.sel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  await mpMajMarche(); const z = $('#mpMarche'); if (z && z.getBoundingClientRect().top > innerHeight * .6) z.scrollIntoView({ block: 'start', behavior: RM ? 'auto' : 'smooth' });
+}
 async function mpRedessiner(id, html) {
   const z = $(id); if (!z) return;
   await animOut(z, -4, 120); z.getAnimations().forEach(a => a.cancel()); z.innerHTML = html;
@@ -173,9 +189,14 @@ function mpBlocMarche() {
       <div class="mp-etat"><span class="chip ${mpEtat(m)[0]}">${mpEtat(m)[1]}</span><span class="chip">${MPC.FREQUENCES.find(f => f.k === MPC.frequence(m)).nom}</span>${m.destinataires.length ? '' : '<span class="chip wait">Contacts à saisir</span>'}</div>
       <p>${m.groupe === 'tisseo' ? 'Chaque commande est remise en concurrence : les remises du contrat (€ HT par m³) sont un minimum. Chaque lot s\'envoie séparément.' : 'Le marché prévoit de facturer le moins cher entre notre prix net et le prix publié par le ministère.'}</p></div>
       ${S.admin ? '<div class="btn-row sp-tools"><div class="seg glass glide" id="mpOnglets" aria-label="Vue"></div></div>' : ''}</div>
-    ${MP.onglet === 'reglages' && S.admin ? mpReglages(m) : MP.onglet === 'envois' && S.admin ? mpEnvois(m) : mpPrix(m)}`;
+    ${MP.onglet === 'reglages' && S.admin ? mpReglages(m) : MP.onglet === 'envois' && S.admin ? mpEnvois(m) : MP.onglet === 'demandes' && S.admin ? mpDemandes(m) : mpPrix(m)}`;
 }
-function mpOnglets() { const z = $('#mpOnglets'); if (z) seg(z, [['prix', 'Prix'], ['reglages', 'Réglages'], ['envois', 'Envois']], MP.onglet, k => { MP.onglet = k; MP.brouillon = null; mpMajMarche(); }); }
+const mpAppelOffres = m => MPC.frequence(m) === 'demande'; // lots cotés à la demande : onglet Demandes
+function mpOnglets() {
+  const z = $('#mpOnglets'); if (!z) return;
+  seg(z, [['prix', 'Prix'], ...(mpAppelOffres(mpSel()) ? [['demandes', 'Demandes']] : []), ['reglages', 'Réglages'], ['envois', 'Envois']], MP.onglet, k => { MP.onglet = k; MP.brouillon = null; mpMajMarche(); });
+  mpDemBrancher();
+}
 const mpCalc = m => { const b = MPC.dateValide(MP.jour) ? MPC.baremeAu(MP.baremes, m.groupe, MP.jour) : null; return { b, lignes: MPC.calculer(m, b, MP.gestes) }; };
 function mpPrix(m) {
   const { b, lignes } = mpCalc(m), castres = m.groupe === 'castres', r = castres ? MPC.releveAu(MP.dgec, MP.jour) : null;
@@ -195,7 +216,7 @@ function mpPrix(m) {
     <div class="sp-pied"><div class="sp-err">${S.admin && bloque ? `<p>${ic('alert')}<span>Envoi au client bloqué : ${bloque.charAt(0).toLowerCase() + bloque.slice(1)}.</span></p>` : ''}</div>
       <div class="btn-row sp-btns"><button class="btn ghost mag" data-mp="pdf" ${b ? '' : 'disabled'}>${ic('down')}PDF</button>
       ${castres ? '' : `<button class="btn ghost mag" data-mp="copier" ${b ? '' : 'disabled'}>${ic('copy')}Copier l'offre</button>`}
-      ${S.admin ? `<button class="btn ghost mag" data-mp="essai" ${actuel ? '' : 'disabled'}>${ic('flask')}Test</button><button class="btn mag" data-mp="client" ${bloque ? 'disabled' : ''}>${ic('send')}Envoyer au client</button>` : ''}</div></div>`;
+      ${S.admin ? `<button class="btn ghost mag" data-mp="essai" ${actuel ? '' : 'disabled'}>${ic('flask')}Test</button><button class="btn ${mpAppelOffres(m) ? 'ghost ' : ''}mag" data-mp="client" ${bloque ? 'disabled' : ''}>${ic('send')}${mpAppelOffres(m) ? 'Envoyer le barème' : 'Envoyer au client'}</button>${mpAppelOffres(m) ? `<button class="btn mag" data-mp="repondre">${ic('mail')}Répondre à une demande</button>` : ''}` : ''}</div></div>`;
 }
 function mpDgec(m) {
   const ks = [...new Set(m.lignes.map(l => MPC.PRODUIT[l.produit]))];
@@ -276,6 +297,10 @@ function mpReglages(m) {
       <label class="field" data-mpauto>Heure<select class="in" id="mpHeure" ${f === 'demande' ? 'disabled' : ''}>${Array.from({ length: 21 }, (_, i) => `${String(7 + (i >> 2)).padStart(2, '0')}:${['00', '15', '30', '45'][i % 4]}`).map(h => `<option value="${h}" ${h === (c.heure || MPC.HEURE_DEFAUT) ? 'selected' : ''}>${MPC.heureFr(h)}</option>`).join('')}</select></label>
       <label class="field" data-mpauto>Mode<select class="in" id="mpMode" ${f === 'demande' ? 'disabled' : ''}><option value="arret">Suspendu</option><option value="auto" ${m.mode === 'auto' ? 'selected' : ''} ${m.valide_le ? '' : 'disabled'}>Automatique</option></select></label></div>
     <div class="mp-coches" style="margin-top:12px"><label data-mpauto><input type="checkbox" id="mpFixes" ${c.jours_fixes ? 'checked' : ''} ${f === 'demande' ? 'disabled' : ''}><span>Envoyer aussi le tarif du 30 juin et du 31 décembre (barème daté de ce jour)</span></label></div>
+    <h3 class="sp-h3">Réponse aux demandes</h3>
+    <div class="fields sp-saisie"><label class="field">Heure limite de réponse<input class="in" type="time" id="mpLimite" value="${esc(MPC.heureLimite(m))}"></label>
+      <label class="field">Prix ferme jusqu'à<input class="in" type="time" id="mpValidite" value="${esc(MPC.validite(m))}"></label></div>
+    <p class="hint">Proposées par défaut pour chaque demande, modifiables à la réponse.</p>
     <div class="sp-pied"><p class="hint" style="margin:0;max-width:560px">Changer un site, un produit, une remise ou un destinataire retire l'accord et suspend l'envoi.</p><div class="btn-row sp-btns"><button class="btn mag" data-mp="marche">${ic('check')}Enregistrer les réglages</button></div></div>
     <h3 class="sp-h3">Accord de la direction</h3>
     ${m.valide_le ? `<p>${esc(m.valide_accord)}<br><span class="hint">Enregistré le ${dateHeure(m.valide_le).j} à ${dateHeure(m.valide_le).h} par ${esc(m.valide_par_email || '')}</span></p><div class="btn-row" style="margin-top:12px"><button class="btn ghost sm mag" data-mp="retirer">${ic('x')}Retirer l'accord</button></div>`
@@ -295,16 +320,18 @@ async function mpEnregistrerMarche(btn) {
   if (fin && fin < debut) err.push('La fin du contrat est avant son début.');
   if (faux) err.push(`Adresse invalide : ${faux}`);
   if (ext) err.push(`Copie cachée : adresses @hympyr.fr uniquement (${ext})`);
+  const limite = $('#mpLimite').value, ferme = $('#mpValidite').value;
+  if (!MPC.heureJour(limite) || !MPC.heureJour(ferme) || ferme < limite) err.push('Le prix doit rester ferme au moins jusqu\'à l\'heure limite.');
   if (mode === 'auto' && !dest.length) err.push('Envoi automatique : il faut un destinataire.');
   if (err.length) { toast(err[0], 'alert'); return; }
   if (mode === 'auto' && m.mode !== 'auto' && !confirm(`Passer « ${m.nom} » en envoi automatique ?\n\nLe barème partira ${freq === 'hebdo' ? 'chaque lundi' : 'chaque jour ouvré'} à ${MPC.heureFr($('#mpHeure').value)} à ${dest.join(', ')}. Si celui de la période en cours est déjà saisi et n'est pas parti, il part au prochain passage.`)) return;
   const produits = $$('#mpMarche [data-mpv]').filter(i => i.checked).map(i => i.dataset.mpv);
   btn.disabled = true;
-  const { data, error } = await sb.rpc('gt_mp_marche_enregistrer', { p_id: m.id, p: { nom, reference, debut, fin, lignes, destinataires: dest, copies: cop, mode, config: { frequence: freq, heure: $('#mpHeure').value, jours_fixes: $('#mpFixes').checked, produits } } });
+  const { data, error } = await sb.rpc('gt_mp_marche_enregistrer', { p_id: m.id, p: { nom, reference, debut, fin, lignes, destinataires: dest, copies: cop, mode, config: { frequence: freq, heure: $('#mpHeure').value, jours_fixes: $('#mpFixes').checked, produits, heure_limite: limite, validite: ferme } } });
   btn.disabled = false;
   if (error) { toast(msgErreur(error, 'Réglages non enregistrés'), 'alert'); return; }
   const r = Array.isArray(data) ? data[0] : data, retire = m.valide_le && r && !r.valide_le;
-  MP.brouillon = null; await mpRecharger(); toast(retire ? 'Réglages enregistrés. L\'accord est à renouveler.' : 'Réglages enregistrés', retire ? 'alert' : 'check');
+  MP.brouillon = null; MP.dem = null; await mpRecharger(); toast(retire ? 'Réglages enregistrés. L\'accord est à renouveler.' : 'Réglages enregistrés', retire ? 'alert' : 'check');
 }
 async function mpAccord(btn, texte) {
   const m = mpSel();
@@ -324,20 +351,122 @@ function mpEnvois(m) {
   return `<div class="list">${l.map(e => { const q = dateHeure(e.cree_le), b = MP.baremes.find(x => x.id === e.bareme_id), s = ST1[e.statut];
     return `<div class="tile row cl-env"><div><b>${C1[e.cible]}${b ? ` · barème du ${MPC.dateFr(b.date_application)}` : ''}</b><small>${q.j} à ${q.h} · ${e.declencheur === 'auto' ? 'automatique' : esc(e.par_email || '')} · à ${esc(e.destinataires.join(', '))}${e.message ? `<br><span style="color:var(--err)">${esc(e.message)}</span>` : ''}</small></div><span class="chip ${s[0]}">${s[1]}</span></div>`; }).join('')}</div>`;
 }
+// fonction Edge gt-mp-envoi -> { r: réponse, statut HTTP }
+async function mpAppel(corps) {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const rep = await fetch(SB_URL + '/functions/v1/gt-mp-envoi', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) }, body: JSON.stringify(corps) });
+    return { statut: rep.status, r: rep.status === 404 ? { ok: false, message: 'Envoi pas encore installé (fonction gt-mp-envoi).' } : await rep.json() };
+  } catch (e) { return { statut: 0, r: { ok: false, message: 'Envoi impossible. Vérifiez votre connexion puis réessayez.' } }; }
+}
 async function mpEnvoyer(btn, action, renvoi = false) {
   const m = mpSel(), b = MPC.baremeAu(MP.baremes, m.groupe, mpJour()); if (!b) return;
   if (action === 'client' && !renvoi && !confirm(`Envoyer le barème du ${MPC.dateFr(b.date_application)} à ${m.nom} ?\n\nÀ : ${m.destinataires.join(', ')}\nCci : ${m.copies.join(', ') || 'personne'}${Object.keys(MP.gestes).length ? '\n\nLes remises en plus saisies dans le tableau sont comprises.' : ''}`)) return;
   btn.disabled = true; const html = btn.innerHTML; btn.innerHTML = `${ic('send')}Envoi…`;
-  let r = { ok: false, message: 'Envoi impossible. Vérifiez votre connexion puis réessayez.' }, statut = 0;
-  try {
-    const { data: { session } } = await sb.auth.getSession();
-    const rep = await fetch(SB_URL + '/functions/v1/gt-mp-envoi', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session && session.access_token) }, body: JSON.stringify({ marche_id: m.id, bareme_id: b.id, action, renvoi, gestes: MP.gestes }) });
-    statut = rep.status; r = statut === 404 ? { ok: false, message: 'Envoi pas encore installé (fonction gt-mp-envoi).' } : await rep.json();
-  } catch (e) { /* message par défaut : fonction absente ou hors ligne */ }
+  const { r, statut } = await mpAppel({ marche_id: m.id, bareme_id: b.id, action, renvoi, gestes: MP.gestes });
   btn.disabled = false; btn.innerHTML = html;
   if (r.statut === 'deja_envoye' && statut === 409 && !renvoi) { if (confirm('Ce barème est déjà parti chez ce client. Le renvoyer ?')) return mpEnvoyer(btn, action, true); return; }
   toast(r.ok ? `${action === 'essai' ? 'Test envoyé' : 'Tarifs envoyés'} à ${r.a.join(', ')}` : r.message || 'L\'e-mail n\'est pas parti', r.ok ? 'send' : 'alert');
   await chargerMP();
+}
+
+/* ---------- répondre à une demande de cotation (Tisséo : chaque commande est remise en concurrence) ----------
+   Demande d'Andréa Deldossi du 28/12/2026. La personne saisit la demande reçue, relit l'e-mail, puis envoie :
+   rien ne part tout seul. Même contrôle et même e-mail que la fonction Edge (js/mp-calcul.js, js/mp-mail.js). */
+const mpBaremeJour = m => MPC.baremeAu(MP.baremes, m.groupe, mpJour());
+const mpDemandesDe = m => MP.demandes.filter(d => d.marche_id === m.id);
+function mpDem(m) {
+  if (MP.dem && MP.dem.marche === m.id) return MP.dem;
+  const l = m.lignes[0];
+  return MP.dem = { marche: m.id, type: 'offre', numero: '', ligne: l.id, quantite: MPC.volumeUnique(l.volume), livraison: '', limite: `${mpJour()}T${MPC.heureLimite(m)}`, validite: MPC.validite(m), geste: 0, motif: '', message: '' };
+}
+function mpDemandes(m) {
+  if (MP.sansDemandes) return `<div class="empty"><span class="ic">${ic('mail')}</span><h3>Réponses à installer</h3><p>Un administrateur exécute dans Supabase › SQL Editor les scripts <b>64c</b>, <b>64d</b> puis <b>64e</b>, puis recharge la page.</p></div>`;
+  const d = mpDem(m), b = mpBaremeJour(m), offre = d.type === 'offre';
+  const vieux = b && b.date_application !== mpJour();
+  return `<div class="cl-mail mp-dem"><div class="cl-mail-ed">
+      <div class="seg glass glide" id="mpDemType" role="tablist" aria-label="Réponse"></div>
+      <div class="fields"><label class="field">Numéro de la demande<input class="in" data-mpq="numero" maxlength="60" autocomplete="off" value="${esc(d.numero)}"></label>
+        <label class="field">Site et produit<select class="in" data-mpq="ligne">${m.lignes.map(l => `<option value="${esc(l.id)}" ${l.id === d.ligne ? 'selected' : ''}>${esc(MPC.nomLigne(l))}</option>`).join('')}</select></label>
+        <label class="field">Quantité<div class="money"><input class="in" data-mpq="quantite" inputmode="decimal" autocomplete="off" value="${esc(mpVal(d.quantite))}"><em>m³</em></div></label>
+        <label class="field">Livraison demandée<input class="in" type="date" data-mpq="livraison" value="${esc(d.livraison)}"></label>
+        <label class="field">Réponse avant le<input class="in" type="date" data-mpq="limite_j" value="${esc(d.limite.split('T')[0])}"></label>
+        <label class="field">Heure limite<input class="in" type="time" data-mpq="limite_h" value="${esc(d.limite.split('T')[1] || '')}"></label>
+        ${offre ? `<label class="field">Prix ferme jusqu'à<input class="in" type="time" data-mpq="validite" value="${esc(d.validite)}"></label>
+        <label class="field">Remise en plus<div class="money"><input class="in" data-mpq="geste" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(d.geste ? mpVal(d.geste) : '')}"><em>€ HT / m³</em></div></label>` : ''}</div>
+      ${offre ? `<div class="mp-dem-prix" id="mpDemPrix"></div>${vieux ? `<p class="mp-avenir">${ic('alert')}<span>Pas de barème daté d'aujourd'hui : c'est celui du ${MPC.dateFr(b.date_application)} qui s'applique.</span></p>` : ''}`
+        : `<label class="field">Motif<textarea class="in mp-ta" data-mpq="motif" rows="2" maxlength="500" placeholder="Pourquoi la livraison est impossible">${esc(d.motif)}</textarea></label>`}
+      <label class="field">Message ajouté (facultatif)<textarea class="in mp-ta" data-mpq="message" rows="2" maxlength="1000">${esc(d.message)}</textarea></label></div>
+    <div class="cl-mail-apercu"><span class="label">E-mail au client</span><div class="cl-mail-objet" id="mpDemObjet"></div><div class="cl-mail-html" id="mpDemHtml"></div>
+      <p class="hint">À : ${esc(m.destinataires.join(', ') || 'aucun contact saisi')}${m.copies.length ? `<br>Copie cachée : ${esc(m.copies.join(', '))}` : ''}</p></div></div>
+    <div class="sp-pied"><div class="sp-err" id="mpDemErr"></div><div class="btn-row sp-btns"><button class="btn ghost mag" data-mp="dem-essai">${ic('flask')}Test</button><button class="btn mag" data-mp="dem-client">${ic('send')}Envoyer la réponse</button></div></div>
+    <h3 class="sp-h3">Réponses envoyées</h3><div id="mpDemHisto">${mpDemHisto(m)}</div>`;
+}
+/* prix, aperçu de l'e-mail et contrôles, à chaque frappe */
+function mpDemMaj() {
+  const m = mpSel(), z = $('#mpDemHtml'); if (!z) return;
+  const d = mpDem(m), b = mpBaremeJour(m), t = MPC.maintenantParis(), err = MPC.verifierDemande(m, b, d, t), l = MPC.ligneDemande(m, b, d);
+  const p = $('#mpDemPrix'), net = l && MPC.num(l.net_ht), qte = MPC.num(d.quantite) && d.quantite > 0;
+  if (p) p.innerHTML = `<div><span>Prix net HT</span><b>${net ? mpE(l.net_ht) : '—'}</b><small>par m³</small></div><p>${net ? `Barème ${mpE(l.bareme_ht)} − remises ${mpE(MPC.arr(l.remise + l.geste))}${qte ? `<br>Total de la commande : ${mpE(MPC.arr(l.net_ht * d.quantite))} HT` : ''}` : 'Saisissez d\'abord le barème du jour (Nouveau barème).'}</p>`;
+  const lisible = l && (net || d.type !== 'offre');
+  z.classList.toggle('pale', err.length > 0);
+  if (lisible) {
+    const mail = GT_MP_MAIL.composerReponse(MPC, { marche: m, ligne: l, cible: 'client', demande: { ...d, numero: d.numero || '…', quantite: qte ? d.quantite : 0, motif: d.motif || '…' } });
+    $('#mpDemObjet').textContent = mail.sujet; z.innerHTML = mail.html;
+  } else { $('#mpDemObjet').textContent = '—'; z.innerHTML = ''; }
+  const tard = !err.length && MPC.tropTard(d, t), bloque = !m.valide_le ? 'Envoi au client bloqué : accord de la direction à enregistrer dans Réglages.' : !m.destinataires.length ? 'Envoi au client bloqué : aucun destinataire.' : '';
+  const dire = err[0] || (tard ? 'L\'heure limite est passée : l\'offre peut être écartée.' : bloque);
+  $('#mpDemErr').innerHTML = dire ? `<p>${ic('alert')}<span>${esc(dire)}</span></p>` : '';
+  $('[data-mp="dem-essai"]').disabled = err.length > 0; $('[data-mp="dem-client"]').disabled = err.length > 0 || !!bloque;
+}
+function mpDemSaisie(t) {
+  const m = mpSel(), d = mpDem(m), k = t.dataset.mpq, v = t.value;
+  if (k === 'quantite' || k === 'geste') { const n = mpNum(v); d[k] = n === null && k === 'geste' ? 0 : n; t.classList.toggle('bad', Number.isNaN(n)); }
+  else if (k === 'limite_j') d.limite = `${v}T${d.limite.split('T')[1] || ''}`;
+  else if (k === 'limite_h') {
+    d.limite = `${d.limite.split('T')[0]}T${v}`;
+    // le prix reste ferme au moins jusqu'à l'heure limite
+    const i = $('[data-mpq="validite"]'); if (v && d.validite < v) { d.validite = v; if (i) i.value = v; }
+  } else if (k === 'ligne') {
+    d.ligne = v; const l = m.lignes.find(x => x.id === v); d.quantite = MPC.volumeUnique(l.volume);
+    const q = $('[data-mpq="quantite"]'); q.value = mpVal(d.quantite); q.classList.remove('bad');
+  } else d[k] = v;
+  mpDemMaj();
+}
+function mpDemBrancher() {
+  const m = mpSel(), z = $('#mpDemType'); if (!z) return;
+  seg(z, [['offre', 'Proposer un prix'], ['indisponible', 'Indisponible']], mpDem(m).type, async k => { mpDem(m).type = k; await mpMajMarche(); });
+  mpDemMaj();
+}
+function mpDemHisto(m) {
+  const l = mpDemandesDe(m); if (!l.length) return '<p class="muted">Aucune réponse pour le moment.</p>';
+  const jugees = l.filter(d => d.resultat), g = jugees.filter(d => d.resultat === 'gagnee').length;
+  return `${jugees.length ? `<p class="hint" style="margin-bottom:12px">${mpPluriel(g, 'demande gagnée', 'demandes gagnées')} sur ${jugees.length}</p>` : ''}<div class="list">${l.map(d => {
+    const q = dateHeure(d.traite_le || d.cree_le), offre = d.type === 'offre', reel = d.cible === 'client' && d.statut === 'envoye';
+    const puce = d.statut === 'echec' ? '<span class="chip err">Échec</span>' : d.statut === 'en_cours' ? '<span class="chip wait">En cours</span>' : d.cible === 'essai' ? '<span class="chip wait">Test</span>' : d.resultat === 'gagnee' ? '<span class="chip">Gagnée</span>' : d.resultat === 'perdue' ? '<span class="chip err">Perdue</span>' : '<span class="chip">Envoyée</span>';
+    const bouton = (r, t) => `<button class="btn ghost sm mag" data-mp="dem-resultat" data-dem="${d.id}" data-r="${r}">${t}</button>`;
+    return `<div class="tile row cl-env"><div><b>N° ${esc(d.numero)} · ${esc(MPC.nomLigne(d.ligne))}</b><small>${offre ? `${mpE(d.ligne.net_ht)} HT par m³` : `Indisponible : ${esc(d.motif)}`} · ${MPC.quantite(+d.quantite)} m³ · livraison ${MPC.dateFr(d.livraison)}<br>${d.statut === 'envoye' ? 'Envoyée' : 'Créée'} le ${q.j} à ${q.h} par ${esc(d.par_email || '')} (limite ${MPC.dateFr(d.limite)} à ${MPC.heureFr(String(d.limite).slice(11, 16))})${d.erreur ? `<br><span style="color:var(--err)">${esc(d.erreur)}</span>` : ''}</small></div>
+      <div class="btn-row mp-ha">${puce}${reel && offre ? (d.resultat ? bouton('', 'Corriger') : bouton('gagnee', 'Gagnée') + bouton('perdue', 'Perdue')) : ''}</div></div>`; }).join('')}</div>`;
+}
+async function mpDemResultat(btn) {
+  btn.disabled = true;
+  const { error } = await sb.rpc('gt_mp_demande_resultat', { p_id: +btn.dataset.dem, p_resultat: btn.dataset.r || null });
+  if (error) { btn.disabled = false; toast(msgErreur(error, 'Résultat non enregistré'), 'alert'); return; }
+  await chargerDemandes(); await mpRedessiner('#mpDemHisto', mpDemHisto(mpSel()));
+}
+async function mpDemEnvoyer(btn, cible, plus = {}) {
+  const m = mpSel(), d = mpDem(m), b = mpBaremeJour(m), l = MPC.ligneDemande(m, b, d);
+  if (MPC.verifierDemande(m, b, d, MPC.maintenantParis()).length) return mpDemMaj();
+  if (cible === 'client' && !plus.renvoi && !plus.tard && !confirm(`Envoyer la réponse à la demande n° ${d.numero} ?\n\n${MPC.nomLigne(l)}, ${MPC.quantite(d.quantite)} m³\n${d.type === 'offre' ? `Prix net : ${mpE(l.net_ht)} HT par m³` : `Indisponible : ${d.motif}`}\n\nÀ : ${m.destinataires.join(', ')}`)) return;
+  btn.disabled = true; const html = btn.innerHTML; btn.innerHTML = `${ic('send')}Envoi…`;
+  const { r, statut } = await mpAppel({ marche_id: m.id, action: 'demande', cible, demande: d, net_ht: d.type === 'offre' ? l.net_ht : null, ...plus });
+  btn.disabled = false; btn.innerHTML = html;
+  if (statut === 409 && r.statut === 'tard' && !plus.tard) { if (confirm('L\'heure limite est passée : l\'offre peut être écartée. Envoyer quand même ?')) return mpDemEnvoyer(btn, cible, { ...plus, tard: true }); return; }
+  if (statut === 409 && r.statut === 'deja_envoye' && !plus.renvoi) { if (confirm('Une réponse est déjà partie pour cette demande et ce site. En envoyer une nouvelle ?')) return mpDemEnvoyer(btn, cible, { ...plus, renvoi: true }); return; }
+  toast(r.ok ? `${cible === 'essai' ? 'Test envoyé' : 'Réponse envoyée'} à ${r.a.join(', ')}` : r.message || 'L\'e-mail n\'est pas parti', r.ok ? 'send' : 'alert');
+  await chargerDemandes();
+  if (mpSel().id !== m.id || MP.onglet !== 'demandes') return;
+  if (r.ok && cible === 'client') { MP.dem = null; await mpMajMarche(); } else await mpRedessiner('#mpDemHisto', mpDemHisto(m));
 }
 
 /* ---------- PDF et copie ---------- */
@@ -388,6 +517,7 @@ async function mpAnnuler(btn, b) {
 /* ---------- événements ---------- */
 function mpSaisie(e) {
   const t = e.target, d = t.dataset;
+  if (d.mpq) return mpDemSaisie(t);
   if (d.mpp) { const v = mpNum(t.value); if (v === null) delete MP.nouveau.prix[d.mpp]; else MP.nouveau.prix[d.mpp] = v; t.classList.toggle('bad', Number.isNaN(v)); $('#mpT-' + d.mpp).innerHTML = mpHint(d.mpp); mpDeconfirmer(); }
   else if (d.mpgeste) {
     const v = mpNum(t.value), ok = v === null || (MPC.num(v) && v >= 0 && v <= MPC.REMISE_MAX); t.classList.toggle('bad', !ok);
@@ -419,6 +549,11 @@ async function mpClic(e) {
   switch (b.dataset.mp) {
     case 'bareme': return mpEnregistrerBareme(b);
     case 'nouveau': return mpVers('nouveau-bareme');
+    case 'lot': return +b.dataset.lot === m.id ? undefined : mpChoisir(b.dataset.lot);
+    case 'repondre': MP.onglet = 'demandes'; await mpMajMarche(); return $('#mpMarche').scrollIntoView({ block: 'start', behavior: RM ? 'auto' : 'smooth' });
+    case 'dem-essai': return mpDemEnvoyer(b, 'essai');
+    case 'dem-client': return mpDemEnvoyer(b, 'client');
+    case 'dem-resultat': return mpDemResultat(b);
     case 'retour': return mpVers(MP.ecran === 'nouveau-bareme' ? MP.retour : null);
     case 'pdf-bareme': return mpPdf(b, null, mpBaremeClient(bar), []);
     case 'ligne-ajouter': return mpLigneAjouter();
@@ -449,6 +584,7 @@ function decrireJournalMP(e) {
     case 'mp_accord_enregistre': return { t: `Accord enregistré : ${d.nom}`, i: 'check', c: '', p: d.accord || '', l: [] };
     case 'mp_accord_retire': return { t: `Accord retiré : ${d.nom}`, i: 'x', c: 'err', p: 'Envoi suspendu', l: [] };
     case 'mp_envoi': return { t: `Tarifs envoyés : ${d.nom}`, i: 'send', c: '', p: `Barème du ${MPC.dateFr(d.date)}${d.declencheur === 'auto' ? ', envoi automatique' : ''}`, l: [`À : ${(d.a || []).join(', ')}`] };
+    case 'mp_demande_reponse': return { t: `Demande n° ${d.numero} : ${d.type === 'offre' ? 'offre envoyée' : 'indisponibilité signalée'}`, i: 'send', c: '', p: [d.nom, d.site, d.net_ht ? `${mpE(d.net_ht)} HT / m³` : ''].filter(Boolean).join(' · '), l: [`À : ${(d.a || []).join(', ')}`] };
     default: return null;
   }
 }
