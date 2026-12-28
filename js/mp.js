@@ -3,7 +3,7 @@
    Demande de Justine Deldossi (direction) des 23 et 24/12/2026.
    - Barème public : saisi avec sa date d'application, HT et TTC ; tout l'historique est gardé, on retrouve le barème
      d'un jour donné et son PDF (à joindre aux factures).
-   - Lecture en deux temps : les clients en cartes, puis les grilles du client choisi (adresse propre à chaque écran).
+   - Un écran par client (adresse propre), ouvert depuis Cotations, où sont les cartes des clients.
    - Un marché par contrat ou par membre du groupement : remises, prix nets, destinataires, envoi.
    - Castres : comparaison interne avec le prix DGEC, on facture le moins cher des deux.
    - Aucun envoi à un client sans accord de la direction enregistré (verrou en base, SQL 62a).
@@ -14,7 +14,7 @@ const MPC = window.GT_MP;
 const MP = { charge: false, absent: false, baremes: [], marches: [], envois: [], dgec: [], ecran: null, retour: null, sel: store.get('gt-mp-sel', null), onglet: 'prix', jour: null, histo: null, gestes: {}, nouveau: null, confirme: null, brouillon: null };
 const mpJour = () => MPC.maintenantParis().jour;
 const MP_ROUTE = 'grilles/marches-publics';
-// écran : null = cartes des clients, 'castres' ou 'tisseo' = grilles du client, 'nouveau-bareme' = saisie (administrateurs)
+// écran : null = aucun (renvoi vers Cotations), 'castres' ou 'tisseo' = grilles du client, 'nouveau-bareme' = saisie (administrateurs)
 const mpEcranAdresse = () => { const x = (new RegExp('^#/?' + MP_ROUTE + '/([a-z-]+)$').exec(location.hash) || [])[1]; return x && (MPC.GROUPE[x] || x === 'nouveau-bareme') ? x : null; };
 MP.ecran = mpEcranAdresse();
 const mpClient = () => MPC.GROUPE[MP.ecran] || null;
@@ -51,8 +51,8 @@ function renderMP() {
   const v = $('#v-mp');
   v.oninput = mpSaisie; v.onchange = mpChange; v.onclick = mpClic;
   if (!MP.charge) { v.innerHTML = '<div class="panel glass" data-st><div class="spin" style="width:24px;height:24px;margin:24px auto"></div></div>'; chargerMP().then(() => { if (S.tab === 'mp') { renderMP(); stagger(v); } }); return; }
-  const tete = `<div class="head glass" data-st><div class="txt"><span class="label">Grilles tarifaires</span><h1 style="margin-top:8px">Marchés publics</h1>
-    <p>Choisissez un client pour voir ses grilles. Rien ne part chez un client sans l'accord de la direction.</p></div></div>`;
+  const tete = `${cotRetour()}<div class="head glass" data-st><div class="txt"><span class="label">Grilles tarifaires</span><h1 style="margin-top:8px">Marchés publics</h1>
+    <p>Rien ne part chez un client sans l'accord de la direction.</p></div></div>`;
   if (MP.absent) { v.innerHTML = `${tete}<div class="panel glass empty" data-st><span class="ic">${ic('building')}</span><h3>Marchés publics à installer</h3><p>Un administrateur exécute dans Supabase › SQL Editor les scripts <b>62a</b> à <b>62g</b> (un onglet par fichier), puis recharge la page.</p></div>`; return; }
   MP.jour = MP.jour || mpJour(); MP.histo = MP.histo || mpJour();
   if (MP.ecran === 'nouveau-bareme' && !S.admin) MP.ecran = null;
@@ -69,30 +69,28 @@ function renderMP() {
       <div class="panel glass" data-st id="mpHisto">${mpBlocHisto()}</div>`;
     if ($('#mpMarches')) seg($('#mpMarches'), mpMarches(c.k).map(m => [m.id, mpNomCourt(m)]), mpSel().id, mpChoisir);
     mpOnglets();
-  } else {
-    v.innerHTML = `${tete}<div class="cl-cartes" data-st>
-      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-mp="nouveau"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouveau barème</b><small>Prix publics de la semaine, pour un ou plusieurs clients</small></button>` : ''}
-      ${MPC.GROUPES.filter(g => mpMarches(g.k).length).map(mpCarteClient).join('')}</div>`;
   }
 }
-const mpTete = (titre, texte, actions = '') => `<div class="mp-retour" data-st><button class="btn ghost sm mag" data-mp="retour">${ic('back')}${MP.ecran === 'nouveau-bareme' && MP.retour ? esc(MPC.GROUPE[MP.retour].nom) : 'Tous les clients'}</button></div>
+const mpTete = (titre, texte, actions = '') => `<div class="mp-retour" data-st><button class="btn ghost sm mag" data-mp="retour">${ic('back')}${MP.ecran === 'nouveau-bareme' && MP.retour ? esc(MPC.GROUPE[MP.retour].nom) : 'Cotations'}</button></div>
   <div class="head glass" data-st><div class="txt"><span class="label">Marchés publics</span><h1 style="margin-top:8px">${esc(titre)}</h1><p>${esc(texte)}</p></div>${actions ? `<div class="btn-row">${actions}</div>` : ''}</div>`;
 const mpPluriel = (n, un, des) => `${n} ${n > 1 ? des : un}`;
 const mpSousTitre = g => { const l = mpMarches(g), sites = l.flatMap(m => m.lignes).filter(x => x.site).length; return mpPluriel(l.length, 'marché', 'marchés') + (sites ? ` · ${sites} prix par site` : ''); };
 const mpNomCourt = m => { const n = m.nom.replace(/^Castres · /, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
-function mpCarteClient(g) {
-  const l = mpMarches(g.k), b = MPC.baremeAu(MP.baremes, g.k, mpJour()), sans = l.filter(m => !m.valide_le).length, auto = l.filter(m => m.mode === 'auto').length;
-  const ini = g.nom.split(/\s+/).filter(x => x.length > 2).map(x => x[0]).join('').slice(0, 2).toUpperCase();
-  return `<button type="button" class="cl-carte mag" data-mp="client-ouvrir" data-g="${g.k}" aria-label="Ouvrir les grilles : ${esc(g.nom)}"><span class="cl-carte-logo"><span class="cl-carte-ini">${esc(ini)}</span></span>
-    <b>${esc(g.nom)}</b><small>${esc(mpSousTitre(g.k))}<br>${b ? `Barème du ${MPC.dateFr(b.date_application)}` : 'Aucun barème en vigueur'}</small>
-    <span class="cl-carte-chips">${sans ? `<span class="chip wait">${mpPluriel(sans, 'accord', 'accords')} à obtenir</span>` : '<span class="chip">Accords enregistrés</span>'}${auto ? `<span class="chip">${mpPluriel(auto, 'envoi automatique', 'envois automatiques')}</span>` : ''}</span></button>`;
-}
 /* passer d'un écran à l'autre : fondu, adresse et retour arrière du navigateur */
-async function mpVers(ecran, { historique = true, remplacer = false } = {}) {
-  if (ecran === MP.ecran) return;
-  if (ecran === 'nouveau-bareme') { MP.retour = mpClient() ? MP.ecran : null; if (MP.nouveau && !Object.keys(MP.nouveau.prix).length) MP.nouveau = null; }
+function mpPreparer(ecran) {
+  if (ecran === 'nouveau-bareme') { MP.retour = S.tab === 'mp' && mpClient() ? MP.ecran : null; if (MP.nouveau && !Object.keys(MP.nouveau.prix).length) MP.nouveau = null; }
   if (MPC.GROUPE[ecran]) { MP.onglet = 'prix'; MP.gestes = {}; MP.brouillon = null; }
   MP.ecran = ecran;
+}
+// ouvrir l'écran d'un client (ou la saisie du barème) depuis n'importe où
+async function mpOuvrir(ecran) {
+  if (S.tab === 'mp') return mpVers(ecran);
+  mpPreparer(ecran); await naviguer('grilles/marches-publics');
+}
+async function mpVers(ecran, { historique = true, remplacer = false } = {}) {
+  if (ecran === MP.ecran) return;
+  mpPreparer(ecran);
+  if (!ecran) return naviguer('grilles/cotations', { remplacer: remplacer || !historique });
   if (historique) history[remplacer ? 'replaceState' : 'pushState'](null, '', '#' + MP_ROUTE + (ecran ? '/' + ecran : ''));
   if (S.tab !== 'mp') return;
   const v = $('#v-mp'); await animOut(v);
@@ -421,7 +419,6 @@ async function mpClic(e) {
   switch (b.dataset.mp) {
     case 'bareme': return mpEnregistrerBareme(b);
     case 'nouveau': return mpVers('nouveau-bareme');
-    case 'client-ouvrir': return mpVers(b.dataset.g);
     case 'retour': return mpVers(MP.ecran === 'nouveau-bareme' ? MP.retour : null);
     case 'pdf-bareme': return mpPdf(b, null, mpBaremeClient(bar), []);
     case 'ligne-ajouter': return mpLigneAjouter();

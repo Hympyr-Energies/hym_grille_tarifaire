@@ -23,13 +23,14 @@ I.cal = '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10
 
 /* ---------- carte des écrans ---------- */
 // vue = section de la page ; tp = sous-vue de js/tp.js ; admin = réservé aux administrateurs
+// parent = écran sans onglet, ouvert depuis Cotations (demande de Quentin du 28/12/2026) : l'onglet du parent reste allumé
 const ROUTES = {
-  'grilles/cotations': { vue: 'cotations', groupe: 'grilles', nom: 'Cotations', long: 'Grilles tarifaires · Cotations', mots: 'cotations journalieres hebdomadaires jour semaine a la demande a faire envoyer clients liste frequence' },
+  'grilles/cotations': { vue: 'cotations', groupe: 'grilles', nom: 'Cotations', long: 'Grilles tarifaires · Cotations', mots: 'cotations journalieres hebdomadaires jour semaine a la demande a faire envoyer clients liste frequence grilles personnalisees specifiques marches publics tp' },
   'grilles/produits': { vue: 'grille', groupe: 'grilles', nom: 'Grille interne', long: 'Grilles tarifaires · Grille interne', mots: 'produits grille interne fioul gnr fod prfod prgnr en vigueur particuliers agricole' },
-  'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', nom: 'Grille TP', long: 'Grilles tarifaires · Grille TP', mots: 'pro generale chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
-  'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'Grilles personnalisées', long: 'Grilles tarifaires · Grilles personnalisées', mots: 'pro specifiques personnalisees clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
-  'grilles/specifiques': { vue: 'spec', groupe: 'grilles', nom: 'Grilles spécifiques', long: 'Grilles tarifaires · Grilles spécifiques', mots: 'specifiques cotation journaliere mensuelle tarn departement lots colas ccj 20mc0353aoo groupement platts parite bce excel' },
-  'grilles/marches-publics': { vue: 'mp', groupe: 'grilles', nom: 'Marchés publics', long: 'Grilles tarifaires · Marchés publics', mots: 'marches publics castres tisseo spl tarn rtca rrt 66 31 bareme public remise dgec ministere sp95 gazole gnr fioul contrat 2604002 2604001 26-073 facture' },
+  'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', parent: 'grilles/cotations', nom: 'Grille TP', long: 'Grilles tarifaires · Grille TP', mots: 'pro generale chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
+  'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', parent: 'grilles/cotations', nom: 'Grilles personnalisées', long: 'Grilles tarifaires · Grilles personnalisées', mots: 'pro specifiques personnalisees clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
+  'grilles/specifiques': { vue: 'spec', groupe: 'grilles', parent: 'grilles/cotations', nom: 'Grilles spécifiques', long: 'Grilles tarifaires · Grilles spécifiques', mots: 'specifiques cotation journaliere mensuelle tarn departement lots colas ccj 20mc0353aoo groupement platts parite bce excel' },
+  'grilles/marches-publics': { vue: 'mp', groupe: 'grilles', parent: 'grilles/cotations', nom: 'Marchés publics', long: 'Grilles tarifaires · Marchés publics', mots: 'marches publics castres tisseo spl tarn rtca rrt 66 31 bareme public remise dgec ministere sp95 gazole gnr fioul contrat 2604002 2604001 26-073 facture' },
   'tableau-de-bord': { vue: 'donnees', groupe: 'tdb', nom: 'Tableau de bord', long: 'Tableau de bord', mots: 'donnees courbe evolution prix graphique variations' },
   'archives/produits': { vue: 'archives', groupe: 'archives', nom: 'Grille interne', long: 'Archives · Grille interne', mots: 'produits anciennes grilles date historique prix' },
   'archives/pro-generale': { vue: 'tp', tp: 'semaines', groupe: 'archives', nom: 'Grille TP', long: 'Archives · Grille TP', mots: 'pro generale tp semaines chantiers anciennes' },
@@ -52,6 +53,8 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const groupesVisibles = () => GROUPES.filter(g => !g.admin || S.admin);
 const sousRoutes = gk => Object.keys(ROUTES).filter(r => ROUTES[r].groupe === gk && (!ROUTES[r].admin || S.admin));
+const ongletsDe = gk => sousRoutes(gk).filter(r => !ROUTES[r].parent);
+const ongletActif = () => (ROUTES[S.route] && ROUTES[S.route].parent) || S.route;
 const routeValide = r => ROUTES[r] && (!ROUTES[r].admin || S.admin) ? r : null;
 const routeDeVue = v => v === 'tp' ? ROUTE_TP[ST.vue] || 'grilles/pro-generale' : ANCIENNES[v] || 'grilles/produits';
 const enEdition = () => !!(ST.edit || ST.saisie || (typeof CL !== 'undefined' && CL.edit));
@@ -65,6 +68,8 @@ function routeDepuisAdresse() {
 /* ---------- aller à un écran ---------- */
 async function naviguer(route, { remplacer = false, instant = false } = {}) {
   route = routeValide(route) || 'grilles/produits';
+  // les anciennes listes (grilles personnalisées, marchés publics) sont dans Cotations ; leurs adresses y mènent
+  if ((route === 'grilles/pro-specifiques' && !CL.edit) || (route === 'grilles/marches-publics' && !MP.ecran)) route = 'grilles/cotations';
   let d = ROUTES[route];
   fermerMenu();
   // Une modification en cours dans les grilles PRO garde la main : on n'écrase pas une saisie non enregistrée.
@@ -73,10 +78,12 @@ async function naviguer(route, { remplacer = false, instant = false } = {}) {
     if (S.tab === 'tp') { syncNav(); return; }
     route = routeDeVue('tp'); d = ROUTES[route];
   }
-  if (route === S.route && !instant) { if (d.vue === 'grille' && S.nouvelle) fermerNouvelle(); if (d.vue === 'mp' && !remplacer) mpVers(null); return; }
-  if (d.vue === 'mp' && !remplacer) MP.ecran = null; // on arrive sur les cartes des clients
+  if (route === S.route && !instant) {
+    if (route === 'grilles/cotations' && location.hash !== '#' + route) history.replaceState(null, '', '#' + route);
+    if (d.vue === 'grille' && S.nouvelle) fermerNouvelle(); return;
+  }
   S.route = route;
-  const h = '#' + route;
+  const h = '#' + route + (d.vue === 'mp' ? '/' + MP.ecran : '');
   if (location.hash !== h) history[remplacer ? 'replaceState' : 'pushState'](null, '', h);
   syncNav();
   if (d.vue === 'tp') {
@@ -100,7 +107,7 @@ addEventListener('popstate', () => { if (S.user) naviguer(routeDepuisAdresse().r
 function renderNav() {
   const nav = $('#railNav');
   nav.innerHTML = groupesVisibles().map(g => {
-    const subs = sousRoutes(g.k);
+    const subs = ongletsDe(g.k);
     return `<button type="button" class="rail-item" data-route="${g.route}" data-groupe="${g.k}">${ic(g.ic)}<span class="lib">${esc(g.nom)}</span></button>
       ${subs.length > 1 ? `<div class="rail-subs" data-groupe="${g.k}"><div>${subs.map(r => `<button type="button" class="rail-sub" data-route="${r}" tabindex="-1"><span class="lib">${esc(ROUTES[r].nom)}</span></button>`).join('')}</div></div>` : ''}`;
   }).join('');
@@ -121,21 +128,21 @@ function syncNav() {
   const d = ROUTES[S.route]; if (!d) return;
   const nav = $('#railNav');
   $$('.rail-item[data-groupe]', nav).forEach(b => { const on = b.dataset.groupe === d.groupe; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  $$('.rail-sub', nav).forEach(b => b.classList.toggle('on', b.dataset.route === S.route));
+  $$('.rail-sub', nav).forEach(b => b.classList.toggle('on', b.dataset.route === ongletActif()));
   place(nav._ind, $('.rail-item.on', nav), false);
   $$('#bottombar .bb').forEach(b => b.classList.toggle('on', b.dataset.bb === d.groupe));
   $$('.scene').forEach(s => s.classList.toggle('on', s.dataset.scene === d.vue));
   // sous-onglets
-  const wrap = $('#subnavWrap'), box = $('#subnav'), subs = sousRoutes(d.groupe);
-  if (subs.length < 2) { if (!wrap.hidden) { animOut(wrap, -4, 160).then(() => { if (sousRoutes(ROUTES[S.route].groupe).length < 2) { wrap.hidden = true; wrap.getAnimations().forEach(a => a.cancel()); } }); } return; }
+  const wrap = $('#subnavWrap'), box = $('#subnav'), subs = ongletsDe(d.groupe), actif = ongletActif();
+  if (subs.length < 2) { if (!wrap.hidden) { animOut(wrap, -4, 160).then(() => { if (ongletsDe(ROUTES[S.route].groupe).length < 2) { wrap.hidden = true; wrap.getAnimations().forEach(a => a.cancel()); } }); } return; }
   if (box.dataset.groupe !== d.groupe) {
     box.dataset.groupe = d.groupe;
-    seg(box, subs.map(r => [r, ROUTES[r].nom]), S.route, r => naviguer(r));
+    seg(box, subs.map(r => [r, ROUTES[r].nom]), actif, r => naviguer(r));
     const etaitCache = wrap.hidden; wrap.hidden = false; wrap.getAnimations().forEach(a => a.cancel());
     wrap.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : -6}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : etaitCache ? 420 : 300, easing: EASE });
     requestAnimationFrame(() => place(box._ind, $('button.on', box), true));
   } else {
-    $$('button[data-k]', box).forEach(b => { const on = b.dataset.k === S.route; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    $$('button[data-k]', box).forEach(b => { const on = b.dataset.k === actif; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     place(box._ind, $('button.on', box), false);
   }
   // mobile : la pilule active reste visible quand les sous-onglets défilent
@@ -165,6 +172,9 @@ function syncNav() {
 document.addEventListener('click', e => {
   const r = e.target.closest('[data-route]');
   if (r) { e.preventDefault(); naviguer(r.dataset.route); if (r.closest('#rail')) $('#rail').classList.remove('open'); return; }
+  // onglet déjà allumé depuis la grille d'un client : il ramène à la liste
+  const o = e.target.closest('#subnav button.on');
+  if (o && o.dataset.k !== S.route) { naviguer(o.dataset.k); return; }
   if (e.target.closest('[data-recherche]')) { ouvrirRecherche(); return; }
   if (e.target.closest('[data-menu]')) { ouvrirMenu(); return; }
   const a = e.target.closest('[data-menu-act]');
@@ -188,10 +198,10 @@ const ACTIONS_MENU = {
 function ouvrirMenu() {
   const d = ROUTES[S.route] || {};
   $('#menuCorps').innerHTML = groupesVisibles().map(g => {
-    const subs = sousRoutes(g.k);
+    const subs = ongletsDe(g.k);
     return `<div class="menu-g ${g.k === d.groupe ? 'on' : ''}">
       <button type="button" class="menu-item" data-route="${g.route}">${ic(g.ic)}<span>${esc(g.nom)}</span>${ic('go', 'i go')}</button>
-      ${subs.length > 1 ? `<div class="menu-subs">${subs.map(r => `<button type="button" class="menu-sub ${r === S.route ? 'on' : ''}" data-route="${r}">${esc(ROUTES[r].nom)}</button>`).join('')}</div>` : ''}</div>`;
+      ${subs.length > 1 ? `<div class="menu-subs">${subs.map(r => `<button type="button" class="menu-sub ${r === ongletActif() ? 'on' : ''}" data-route="${r}">${esc(ROUTES[r].nom)}</button>`).join('')}</div>` : ''}</div>`;
   }).join('') + `<div class="menu-sep"></div>
     <button type="button" class="menu-item" data-menu-act="simuler">${ic('calc')}<span>Simuler un prix</span></button>
     <button type="button" class="menu-item" data-menu-act="calcul">${ic('sliders')}<span>Mode de calcul de la grille interne</span></button>
@@ -212,15 +222,16 @@ const TYPES = { onglet: 'Onglets', client: 'Clients', action: 'Actions', chantie
 const apres = async (route, f) => { await naviguer(route); setTimeout(f, RM ? 60 : 420); };
 function indexRecherche() {
   const L = [];
-  Object.entries(ROUTES).forEach(([r, d]) => { if (routeValide(r)) L.push({ t: 'onglet', titre: d.long, sous: GROUPES.find(g => g.k === d.groupe).nom, ic: GROUPES.find(g => g.k === d.groupe).ic, mots: d.mots, faire: () => naviguer(r) }); });
+  Object.entries(ROUTES).forEach(([r, d]) => { if (routeValide(r) && (!d.parent || d.tp === 'chantiers')) L.push({ t: 'onglet', titre: d.long, sous: GROUPES.find(g => g.k === d.groupe).nom, ic: GROUPES.find(g => g.k === d.groupe).ic, mots: d.mots, faire: () => naviguer(r) }); });
   (typeof CL !== 'undefined' ? CL.liste : []).forEach(c => L.push({
     t: 'client', titre: c.nom, sous: `Grille personnalisée · ${c.mode === 'auto' ? 'envoi automatique' : 'envoi suspendu'}${(c.destinataires || []).length ? ' · ' + c.destinataires.join(', ') : ''}`, ic: 'building',
     mots: `client ${c.slug || ''} ${(c.destinataires || []).join(' ')}`,
-    faire: async () => { if (S.route === 'grilles/pro-specifiques' && !enEdition()) ouvrirFiche(c); else apres('grilles/pro-specifiques', () => { if (!enEdition()) ouvrirFiche(c); }); }
+    faire: () => apres('grilles/cotations', () => cotOuvrirFiche(c))
   }));
+  COT.specs.forEach(s => L.push({ t: 'client', titre: cotNomSpec(s), sous: 'Grille spécifique', ic: 'building', mots: `client cotation ${s.nom} ${s.modele}`, faire: () => cotOuvrirSpec(s.id) }));
   (typeof MP !== 'undefined' ? MPC.GROUPES : []).forEach(g => L.push({
     t: 'client', titre: g.nom, sous: 'Marché public', ic: 'building', mots: `client marche public ${g.k} ${mpMarches(g.k).map(m => `${m.nom} ${m.reference} ${m.lignes.map(l => l.site || '').join(' ')}`).join(' ')}`,
-    faire: async () => { if (S.route !== 'grilles/marches-publics') await naviguer('grilles/marches-publics'); mpVers(g.k); }
+    faire: () => mpOuvrir(g.k)
   }));
   ((ST.params && ST.params.chantiers) || []).forEach(c => L.push({
     t: 'chantier', titre: c.nom, sous: 'Grille TP', ic: 'pin', mots: 'chantier ' + (c.lignes || []).map(l => l.palier || '').join(' '),
@@ -244,11 +255,11 @@ function indexRecherche() {
   act('Télécharger le PDF de la grille en vigueur', 'Grilles tarifaires · Grille interne', 'down', 'pdf imprimer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="pdf"]'); if (b) b.click(); }));
   act('Créer une grille interne', 'Nouvelle grille fioul et GNR', 'plus', 'nouvelle ajouter enregistrer', () => apres('grilles/produits', () => { const b = $('#v-grille [data-act="nouvelle"]'); if (b) b.click(); }), true);
   act('Enregistrer une nouvelle semaine PRO', 'Barème DIREM de la semaine', 'plus', 'nouvelle semaine direm bareme', () => apres('grilles/pro-generale', () => { const b = $('#v-tp [data-tp="nouvelle"]'); if (b) b.click(); }), true);
-  act('Créer une grille personnalisée', 'Grilles personnalisées', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/pro-specifiques', () => { const b = $('#v-tp [data-cl="nouvelle"]'); if (b) b.click(); }), true);
-  act('Réglages des grilles personnalisées', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/pro-specifiques', () => ouvrirReglages()), true);
-  act('Saisir le barème des marchés publics', 'Marchés publics', 'plus', 'nouveau bareme public castres tisseo', async () => { if (S.route !== 'grilles/marches-publics') await naviguer('grilles/marches-publics'); mpVers('nouveau-bareme'); }, true);
+  act('Créer une grille personnalisée', 'Grilles personnalisées', 'plus', 'nouveau client nouvelle offre', () => apres('grilles/cotations', () => ouvrir($('#clTypeOverlay'))), true);
+  act('Réglages des grilles personnalisées', 'Destinataires du Test, heure d\'envoi des journalières', 'sliders', 'parametres configuration essai test destinataires heure envoi journaliere', () => apres('grilles/cotations', () => ouvrirReglages()), true);
+  act('Saisir le barème des marchés publics', 'Marchés publics', 'plus', 'nouveau bareme public castres tisseo', () => mpOuvrir('nouveau-bareme'), true);
   act('Créer un rappel par e-mail', 'Rappels', 'bell', 'nouveau rappel notification alerte relance', () => apres('rappels', () => ouvrirRappel(null)), true);
-  act('Saisir le prix du jour', 'Grilles journalières', 'plus', 'prix du jour journaliere saisie matin base', () => apres('grilles/pro-specifiques', () => { const i = $('#clJour [data-jour]'); if (i) i.focus(); else toast('Aucun client en journalière : passez-en un en Journalière dans sa fiche › Modifier', 'alert'); }), true);
+  act('Saisir le prix du jour', 'Grilles journalières', 'plus', 'prix du jour journaliere saisie matin base', () => apres('grilles/cotations', () => { const i = $('#clJour [data-jour]'); if (i) i.focus(); else toast('Aucun client en journalière : passez-en un en Journalière dans sa fiche › Modifier', 'alert'); }), true);
   act(root.dataset.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre', 'Affichage', 'moon', 'theme sombre clair nuit jour', () => basculerTheme());
   act('Envoyer un ticket', 'Support', 'ticket', 'aide probleme erreur suggestion', () => ouvrir($('#ticketOverlay')));
   act('Retour aux outils Hympyr', 'Portail', 'apps', 'portail accueil outils', () => { location.href = 'https://hympyr-energies.github.io/portail/'; });
@@ -331,6 +342,7 @@ function demarrerNavigation() {
   S.route = null;
   naviguer(r.route, { remplacer: true, instant: true });
   if (r.calcul) setTimeout(ouvrirCalcul, 300);
+  if (!COT.charge) chargerCotationsListe().catch(() => {}); // la recherche connaît aussi les grilles spécifiques et les marchés
   const rail = $('#rail');
   rail.animate([{ opacity: 0, transform: `translateX(${RM ? 0 : -14}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 150 : 620, easing: EASE });
   $('.mtop').animate([{ opacity: 0, transform: `translateY(${RM ? 0 : -12}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 150 : 620, easing: EASE });
