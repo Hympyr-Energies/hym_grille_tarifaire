@@ -12,10 +12,10 @@ update public.gt_spec_cotations c
 
 -- journal des e-mails : la période d'un envoi manuel suit le jour de sa cotation
 update public.gt_spec_envois e
-   set periode = c.jour
+   set periode = c.jour::text
   from public.gt_spec_cotations c join public.gt_spec s on s.id = c.spec_id
  where e.cotation_id = c.id and s.modele = 'tarn'
-   and e.declencheur = 'admin' and e.periode is distinct from c.jour;
+   and e.declencheur = 'admin' and e.periode is distinct from c.jour::text;
 
 -- contrôle : une ligne par cotation, « jour » = « date_remise »
 select c.id, c.jour, c.saisie ->> 'date_remise' as date_remise, c.saisie ->> 'mois' as grille_du_mois
