@@ -42,7 +42,7 @@ const POLICES = "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/poppins/";
 type Bareme = { id: number; date_application: string; groupes: string[]; prix: Record<string, number>; annule_le: string | null };
 type Marche = { id: number; slug: string; groupe: string; nom: string; reference: string; debut: string; fin: string | null; lignes: unknown[];
   config: Record<string, unknown>; destinataires: string[]; copies: string[]; mode: string; valide_le: string | null };
-type Envoi = { cible: "client" | "essai" | "equipe"; declencheur: "admin" | "auto"; periode?: string; a: string[]; cci: string[]; par: string; uid?: string | null; ecarts?: unknown[] };
+type Envoi = { cible: "client" | "essai" | "equipe"; declencheur: "admin" | "auto"; periode?: string; a: string[]; cci: string[]; par: string; uid?: string | null; ecarts?: unknown[]; gestes?: Record<string, number> };
 
 const rest = (chemin: string, init: RequestInit = {}) =>
   fetch(`${ENV.url}/rest/v1${chemin}`, { ...init, headers: { apikey: ENV.serveur, Authorization: "Bearer " + ENV.serveur, "Content-Type": "application/json", ...(init.headers ?? {}) } });
@@ -85,7 +85,7 @@ async function envoyerMail(sujet: string, html: string, a: string[], cci: string
 /* un envoi : réserver la ligne du journal (la base refuse sans accord), composer, envoyer, noter */
 async function envoyer(m: Marche, b: Bareme, e: Envoi): Promise<{ statut: string; message?: string; sujet?: string }> {
   if (e.cible === "client" && !m.valide_le) return { statut: "refuse", message: "Accord de la direction non enregistré pour ce marché." };
-  const lignes = M.calculer(m, b);
+  const lignes = M.calculer(m, b, e.gestes ?? {});
   // deno-lint-ignore no-explicit-any
   if (lignes.some((l: any) => l.net_ht === null)) return { statut: "refuse", message: "Il manque un prix dans le barème pour ce marché." };
   const ins = await rest("/gt_mp_envois", { method: "POST", headers: { Prefer: "return=representation" },
@@ -166,8 +166,16 @@ async function page(req: Request, corps: Record<string, unknown>): Promise<[Reco
     const deja = await lire(`/gt_mp_envois?marche_id=eq.${m.id}&bareme_id=eq.${b.id}&cible=eq.client&statut=neq.echec&select=id&limit=1`);
     if (deja.length && corps.renvoi !== true) return [{ ok: false, statut: "deja_envoye", message: "Ce barème est déjà parti chez ce client." }, 409];
   }
+  // remises ajoutées au cas par cas dans la page (Tisséo) : lignes du marché seulement, bornées comme les autres remises
+  const recus = (corps.gestes ?? {}) as Record<string, unknown>, gestes: Record<string, number> = {};
+  for (const l of m.lignes as { id: string }[]) {
+    const v = recus[l.id];
+    if (v === undefined || v === null || v === 0) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > M.REMISE_MAX) return [{ ok: false, message: "Remise en plus invalide." }, 400];
+    gestes[l.id] = M.arr(v);
+  }
   const a = action === "essai" ? await essaiA() : m.destinataires;
-  const r = await envoyer(m, b, { cible: action, declencheur: "admin", a, cci: action === "client" ? m.copies : [], par, uid: user.id ?? null });
+  const r = await envoyer(m, b, { cible: action, declencheur: "admin", a, cci: action === "client" ? m.copies : [], par, uid: user.id ?? null, gestes });
   return [{ ok: r.statut === "envoye", ...r, a }, r.statut === "envoye" ? 200 : 502];
 }
 

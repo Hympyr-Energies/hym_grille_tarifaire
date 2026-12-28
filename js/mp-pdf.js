@@ -62,14 +62,14 @@
       return y + 7;
     }
     const e = v => M.format(v) + ' €';
-    const publics = M.PRODUITS.filter(x => M.num(b.prix[x.k])).map(x => ({ coul: x.fond, c: [x.nom, e(b.prix[x.k]), e(M.ttc(b.prix[x.k]))] }));
+    const visibles = m ? M.produitsMarche(m) : null, publics = M.PRODUITS.filter(x => (!visibles || visibles.includes(x.k)) && M.num(b.prix[x.k])).map(x => ({ coul: x.fond, c: [x.nom, e(b.prix[x.k]), e(M.ttc(b.prix[x.k]))] }));
     const n = publics.length + (m ? d.lignes.length : 0), dispo = H - MG - 16 - 52 - (m ? 2 : 1) * 22;
     const rh = Math.min(m ? 11.5 : 15, dispo / n - 1);
     let y = MG + 40;
     if (m) {
-      const remises = M.colonnesRemise(d.lignes), wr = remises.length > 1 ? 15 : 16;
-      const nets = d.lignes.map(l => ({ coul: M.PRODUIT[l.produit].fond, sous: l.adresse, c: [M.nomLigne(l), e(l.bareme_ht), ...remises.map(c => c.v(l) ? '- ' + e(c.v(l)) : '0,00 €'), e(l.net_ht), e(l.net_ttc)] }));
-      y = tableau(y, 'Vos prix nets', [{ t: nets.some(x => x.sous) ? 'Site' : 'Produit', w: remises.length > 3 ? 38 : 34 }, { t: 'Barème HT', w: 16 }, ...remises.map(c => ({ t: c.t, w: wr })), { t: 'Prix net HT', w: 17 }, { t: 'Prix net TTC', w: 17 }], nets, rh);
+      const remises = M.colonnesRemise(d.lignes), vol = M.avecVolume(d.lignes), wr = remises.length > 1 ? 15 : 16;
+      const nets = d.lignes.map(l => ({ coul: M.PRODUIT[l.produit].fond, sous: l.adresse, c: [M.nomLigne(l), ...(vol ? [l.volume || '-'] : []), e(l.bareme_ht), ...remises.map(c => c.v(l) ? '- ' + e(c.v(l)) : '0,00 €'), e(l.net_ht), e(l.net_ttc)] }));
+      y = tableau(y, 'Vos prix nets', [{ t: nets.some(x => x.sous) ? 'Site' : 'Produit', w: remises.length > 3 ? 38 : 34 }, ...(vol ? [{ t: 'Volume par\ncommande', w: 14 }] : []), { t: 'Barème HT', w: 16 }, ...remises.map(c => ({ t: c.t, w: wr })), { t: 'Prix net HT', w: 17 }, { t: 'Prix net TTC', w: 17 }], nets, rh);
     }
     y = tableau(y, 'Barème public Hympyr Energies', [{ t: 'Produit', w: 50 }, { t: 'Prix HT', w: 25 }, { t: 'Prix TTC', w: 25 }], publics, rh);
 

@@ -25,16 +25,16 @@
     const sujet = (d.cible === 'essai' ? '[ESSAI] ' : d.cible === 'equipe' ? '[À VÉRIFIER] ' : '') + base;
     const bandeau = d.cible === 'essai' ? 'Essai interne : cet e-mail n\'est pas parti chez le client.'
       : d.cible === 'equipe' ? `Rien n'est parti chez le client : ${(d.ecarts || []).map(x => `${M.PRODUIT[x.k].nom} ${x.v > 0 ? '+' : ''}${M.format(x.v * 100, 1)} %`).join(', ')} par rapport au barème précédent. Vérifiez, puis envoyez depuis l'outil (Marchés publics).` : '';
-    const publics = M.PRODUITS.filter(p => M.num(d.bareme.prix[p.k])).map(p => [ech(p.nom), e(d.bareme.prix[p.k]), e(M.ttc(d.bareme.prix[p.k]))]);
-    const remises = M.colonnesRemise(d.lignes);
-    const nets = d.lignes.map(l => [ech(M.nomLigne(l)), e(l.bareme_ht), ...remises.map(c => c.v(l) ? `− ${e(c.v(l))}` : e(0)), `<b>${e(l.net_ht)}</b>`, e(l.net_ttc)]);
+    const visibles = M.produitsMarche(d.marche), publics = M.PRODUITS.filter(p => visibles.includes(p.k) && M.num(d.bareme.prix[p.k])).map(p => [ech(p.nom), e(d.bareme.prix[p.k]), e(M.ttc(d.bareme.prix[p.k]))]);
+    const remises = M.colonnesRemise(d.lignes), vol = M.avecVolume(d.lignes);
+    const nets = d.lignes.map(l => [ech(M.nomLigne(l)), ...(vol ? [ech(l.volume || '—')] : []), e(l.bareme_ht), ...remises.map(c => c.v(l) ? `− ${e(c.v(l))}` : e(0)), `<b>${e(l.net_ht)}</b>`, e(l.net_ttc)]);
     const SIG = signature();
     const html = `<div style="${POLICE};font-size:15px;line-height:1.6;max-width:680px">
 ${bandeau ? `<p style="background:#FFF3D6;border-left:4px solid #E3B505;padding:10px 14px;margin:0 0 18px"><b>${ech(bandeau)}</b></p>` : ''}
 <p>Bonjour,</p>
 <p>Voici vos tarifs applicables à compter du <b>${ech(jour)}</b> (${ech(d.marche.reference)}). Tous les prix sont en euros par m³ (1 000 litres).</p>
 <p style="margin-bottom:0"><b>Vos prix nets</b></p>
-${tableau([d.lignes.some(l => l.site) ? 'Site' : 'Produit', 'Barème HT', ...remises.map(c => c.t), 'Prix net HT', 'Prix net TTC'], nets)}
+${tableau([d.lignes.some(l => l.site) ? 'Site' : 'Produit', ...(vol ? ['Volume par\ncommande'] : []), 'Barème HT', ...remises.map(c => c.t), 'Prix net HT', 'Prix net TTC'], nets)}
 <p style="margin-bottom:0"><b>Barème public Hympyr Energies</b></p>
 ${tableau(['Produit', 'Prix HT', 'Prix TTC'], publics)}
 <p>Le détail est joint en PDF. Pour commander, répondez à cet e-mail ou appelez le 05 61 70 03 27.</p>

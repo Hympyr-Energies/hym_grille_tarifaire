@@ -10,6 +10,8 @@
    - Castres : le marché prévoit de facturer le moins cher entre notre prix net TTC et le prix publié par le ministère
      (DGEC), relevé le plus récent à la date de livraison. Usage interne : jamais dans un document client.
    - Tisséo : chaque commande est remise en concurrence ; la remise du BPU est un minimum, on peut y ajouter un geste.
+   - Tout se règle marché par marché (28/12/2026) : sites, produits, remises, volume par commande, barème joint au client
+     (config.produits) et fréquence (config.frequence : hebdo, journaliere ou demande).
    ===================================================================== */
 (function (racine, fabrique) {
   const api = fabrique();
@@ -28,10 +30,15 @@
   ];
   const PRODUIT = Object.fromEntries(PRODUITS.map(p => [p.k, p]));
   const GROUPES = [
-    { k: 'castres', nom: 'Ville de Castres', produits: ['gazole', 'gnr', 'sp95', 'fioul'] },
-    { k: 'tisseo', nom: 'Groupement Tisséo', produits: ['gazole', 'sp95'] }
+    { k: 'castres', nom: 'Ville de Castres', produits: ['gazole', 'gnr', 'sp95', 'fioul'], frequence: 'hebdo' },
+    { k: 'tisseo', nom: 'Groupement Tisséo', produits: ['gazole', 'sp95'], frequence: 'demande' }
   ];
   const GROUPE = Object.fromEntries(GROUPES.map(g => [g.k, g]));
+  const FREQUENCES = [
+    { k: 'hebdo', nom: 'Hebdomadaire', aide: 'Le barème de la semaine, chaque lundi.' },
+    { k: 'journaliere', nom: 'Journalière', aide: 'Le barème daté du jour, chaque jour ouvré.' },
+    { k: 'demande', nom: 'À la demande', aide: 'Aucun envoi automatique : vous envoyez ce lot quand le client le demande.' }
+  ];
   const PRIX = { min: 300, max: 9000 };       // € HT par m³, au-delà = erreur de frappe
   const REMISE_MAX = 1000;                    // € HT par m³
   const VARIATION_MAX = 0.08;                 // garde-fou des autres grilles de l'outil
@@ -51,16 +58,29 @@
   const baremeAvant = (baremes, groupe, b) => baremes && b ? trier(baremes).find(x => !x.annule_le && x.groupes.includes(groupe) && x.date_application < b.date_application) || null : null;
   /* barème encore en usage pour au moins un de ses groupes à sa propre date (sinon : remplacé par une correction) */
   const remplace = (baremes, b) => !b.annule_le && b.groupes.every(g => { const x = baremeAu(baremes, g, b.date_application); return x && x.id !== b.id; });
-  const produitsRequis = groupes => PRODUITS.map(p => p.k).filter(k => groupes.some(g => GROUPE[g] && GROUPE[g].produits.includes(k)));
+  // réglages d'un marché ; sans réglage enregistré, ceux du client (GROUPES)
+  const frequence = m => { const f = m && m.config && m.config.frequence; return FREQUENCES.some(x => x.k === f) ? f : (GROUPE[m && m.groupe] || {}).frequence || 'demande'; };
+  /* produits du barème montrés à un client : ceux choisis dans les réglages, et toujours ceux des lignes de prix */
+  function produitsMarche(m) {
+    const c = m.config && Array.isArray(m.config.produits) ? m.config.produits : (GROUPE[m.groupe] || { produits: [] }).produits;
+    return PRODUITS.map(p => p.k).filter(k => c.includes(k) || (m.lignes || []).some(l => l.produit === k));
+  }
+  /* produits à saisir pour un barème : ceux des marchés des clients choisis */
+  const produitsRequis = (groupes, marches = []) => PRODUITS.map(p => p.k).filter(k => groupes.some(g => {
+    const l = marches.filter(m => m.groupe === g);
+    return l.length ? l.some(m => produitsMarche(m).includes(k)) : GROUPE[g] && GROUPE[g].produits.includes(k);
+  }));
+  /* le même barème, réduit à certains produits (documents d'un client) */
+  const baremePour = (b, produits) => ({ ...b, prix: Object.fromEntries(Object.entries(b.prix).filter(([k]) => produits.includes(k))) });
 
   /* contrôle d'une saisie (mêmes règles que gt_mp_bareme_enregistrer en base) */
-  function verifierBareme(b) {
+  function verifierBareme(b, marches = []) {
     const e = [], g = (b && b.groupes) || [], prix = (b && b.prix) || {};
     if (!b || !dateValide(b.date_application)) e.push('Date d\'application obligatoire.');
     if (!g.length || g.some(k => !GROUPE[k])) e.push('Choisissez au moins un groupe de marchés.');
     for (const p of PRODUITS) {
       const v = prix[p.k];
-      if (v === null || v === undefined) { if (produitsRequis(g).includes(p.k)) e.push(`${p.nom} : prix obligatoire.`); continue; }
+      if (v === null || v === undefined) { if (produitsRequis(g, marches).includes(p.k)) e.push(`${p.nom} : prix obligatoire.`); continue; }
       if (!num(v) || arr(v) !== v) e.push(`${p.nom} : nombre à deux décimales au plus.`);
       else if (v < PRIX.min || v > PRIX.max) e.push(`${p.nom} : entre ${format(PRIX.min, 0)} et ${format(PRIX.max, 0)} € HT par m³.`);
     }
@@ -92,9 +112,18 @@
     if (lignes.some(l => l.geste)) c.push({ t: 'Remise\nen plus HT', v: l => l.geste });
     return c;
   }
+  // colonne « Volume par commande » : seulement si au moins un site en a un
+  const avecVolume = lignes => lignes.some(l => l.volume);
   function verifierLignes(lignes) {
-    const e = [];
-    (lignes || []).forEach(l => ['remise_fixe', 'remise_sup', 'remise_exc'].forEach(k => {
+    const e = [], ids = new Set();
+    if (!(lignes || []).length) e.push('Il faut au moins une ligne de prix.');
+    const sites = (lignes || []).some(l => l.site !== undefined && l.site !== null);
+    (lignes || []).forEach(l => {
+      if (ids.has(l.id)) e.push('Deux lignes portent le même identifiant.'); ids.add(l.id);
+      if (sites && !String(l.site || '').trim()) e.push('Chaque ligne doit avoir un nom de site.');
+      if (!PRODUIT[l.produit]) e.push('Produit inconnu.');
+    });
+    (lignes || []).filter(l => PRODUIT[l.produit]).forEach(l => ['remise_fixe', 'remise_sup', 'remise_exc'].forEach(k => {
       const v = l[k] ?? 0;
       if (!num(v) || v < 0 || v > REMISE_MAX || arr(v) !== v) e.push(`${l.site || PRODUIT[l.produit].nom} : remise entre 0 et ${format(REMISE_MAX, 0)} € HT par m³, deux décimales au plus.`);
     }));
@@ -130,11 +159,13 @@
     if (!marche.valide_le) return { bareme: null, motif: 'non_valide' };
     if (marche.debut > t.jour || (marche.fin && marche.fin < t.jour)) return { bareme: null, motif: 'hors_contrat' };
     if (t.min < minutes(heureValide(c.heure) ? c.heure : HEURE_DEFAUT)) return { bareme: null, motif: 'attente' };
+    if (frequence(marche) === 'demande') return { bareme: null, motif: 'a_la_demande' };
     const b = baremeAu(baremes, marche.groupe, t.jour);
     if (c.jours_fixes && estJourFixe(t.jour)) {
       if (b && b.date_application === t.jour) return { bareme: b, periode: 'jour-' + t.jour };
     }
-    if (c.frequence !== 'hebdo' || !estOuvre(t.jour)) return { bareme: null, motif: 'pas_aujourd_hui' };
+    if (!estOuvre(t.jour)) return { bareme: null, motif: 'pas_aujourd_hui' };
+    if (frequence(marche) === 'journaliere') return b && b.date_application === t.jour ? { bareme: b, periode: 'jour-' + t.jour } : { bareme: null, motif: 'bareme_absent' };
     if (!b || b.date_application < lundiDe(t.jour)) return { bareme: null, motif: 'bareme_absent' };
     return { bareme: b, periode: 'semaine-' + lundiDe(t.jour) };
   }
@@ -155,7 +186,7 @@
   const nomLigne = l => l.site ? `${l.site} · ${PRODUIT[l.produit].nom}` : PRODUIT[l.produit].nom;
   const nomFichier = (marche, b) => marche ? `tarifs_${marche.slug}_${b.date_application}.pdf` : `bareme_public_hympyr_${b.date_application}.pdf`;
 
-  return { TVA, PRODUITS, PRODUIT, GROUPES, GROUPE, PRIX, REMISE_MAX, VARIATION_MAX, HEURE_DEFAUT, num, arr, ttc, remiseTotale, trier, baremeAu, baremeAvant, remplace,
-    produitsRequis, verifierBareme, ecarts, calculer, verifierLignes, colonnesRemise, releveAu, comparer, dateValide, lundiDe, estLundi, estOuvre, estJourFixe, minutes, heureValide,
+  return { TVA, PRODUITS, PRODUIT, GROUPES, GROUPE, FREQUENCES, frequence, produitsMarche, baremePour, PRIX, REMISE_MAX, VARIATION_MAX, HEURE_DEFAUT, num, arr, ttc, remiseTotale, trier, baremeAu, baremeAvant, remplace,
+    produitsRequis, verifierBareme, ecarts, calculer, verifierLignes, colonnesRemise, avecVolume, releveAu, comparer, dateValide, lundiDe, estLundi, estOuvre, estJourFixe, minutes, heureValide,
     heureFr, aEnvoyer, maintenantParis, format, dateFr, jourFr, nomLigne, nomFichier };
 });

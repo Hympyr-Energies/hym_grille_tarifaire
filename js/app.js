@@ -57,7 +57,7 @@ const S = {
 };
 /* Vues de la page (une <section data-view> chacune). La navigation (rail, barre mobile, sous-onglets, adresses,
    recherche) est dans js/nav.js : elle choisit une adresse (#grilles/produits…) qui affiche l'une de ces vues. */
-const VUES = ['grille', 'tp', 'spec', 'mp', 'donnees', 'archives', 'historique', 'rappels'];
+const VUES = ['grille', 'tp', 'spec', 'mp', 'cotations', 'donnees', 'archives', 'historique', 'rappels'];
 const courante = () => S.grilles[0] || null;
 const precedente = () => S.grilles[1] || null;
 /* Ordre des grilles : 1 = en vigueur, 2 = précédente (base des variations), puis le reste.
@@ -151,6 +151,7 @@ function renderTab(tab) {
   else if (tab === 'tp') renderTP();
   else if (tab === 'spec') renderSpec();
   else if (tab === 'mp') renderMP();
+  else if (tab === 'cotations') renderCotations();
   else if (tab === 'donnees') renderDonnees();
   else if (tab === 'archives') renderArchives();
   else if (tab === 'calcul') renderCalcul();
