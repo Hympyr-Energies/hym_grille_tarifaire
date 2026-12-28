@@ -7,6 +7,8 @@
 //
 //   A. Page, jeton d'un administrateur : { marche_id, action: "essai" }  -> objet « [ESSAI] », destinataires du Test seulement ;
 //                                        { marche_id, action: "client", renvoi? } -> client en À, copies en Cci.
+//                                        { marche_id, action: "demande", cible: "client" | "essai", demande } -> réponse à une demande de
+//      cotation (SQL 64c) : le site demandé seulement, prix net HT ou indisponibilité. Toujours relue et envoyée à la main.
 //   B. Supabase Cron (SQL 62h), en-tête x-gt-cron : marchés en mode « auto ». Le barème de la semaine part le lundi à
 //      l'heure du marché (ou dès sa saisie), une fois par semaine ; le 30 juin et le 31 décembre, seulement un barème
 //      daté de ce jour. Variation de plus de 8 % : l'équipe est prévenue, rien ne part chez le client.
@@ -62,7 +64,7 @@ async function fabriquerPdf(marche: Marche, bareme: Bareme, lignes: unknown[]): 
   return uri.slice(uri.indexOf(",") + 1);
 }
 
-async function envoyerMail(sujet: string, html: string, a: string[], cci: string[], pdf: { nom: string; base64: string }): Promise<string> {
+async function envoyerMail(sujet: string, html: string, a: string[], cci: string[], pdf: { nom: string; base64: string } | null): Promise<string> {
   if (!ENV.msTenant || !ENV.msClient || !ENV.msSecret) return "Secrets Microsoft 365 absents (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).";
   const t = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(ENV.msTenant)}/oauth2/v2.0/token`, {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -75,7 +77,7 @@ async function envoyerMail(sujet: string, html: string, a: string[], cci: string
     method: "POST", headers: { Authorization: "Bearer " + access_token, "Content-Type": "application/json" },
     body: JSON.stringify({
       message: { subject: sujet, body: { contentType: "HTML", content: html }, toRecipients: adresses(a), bccRecipients: adresses(cci),
-        attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: pdf.nom, contentType: "application/pdf", contentBytes: pdf.base64 }, ...piecesSignature()] },
+        attachments: [...(pdf ? [{ "@odata.type": "#microsoft.graph.fileAttachment", name: pdf.nom, contentType: "application/pdf", contentBytes: pdf.base64 }] : []), ...piecesSignature()] },
       saveToSentItems: true,
     }),
   });
@@ -142,6 +144,45 @@ async function unMarche(m: Marche, l: Bareme[], t: { jour: string; min: number }
   return await envoyer(m, b, { ...base, cible: "client", a: m.destinataires, cci: m.copies });
 }
 
+/* ---------- réponse à une demande de cotation ---------- */
+async function repondre(m: Marche, b: Bareme | null, corps: Record<string, unknown>, par: string, uid: string | null): Promise<[Record<string, unknown>, number]> {
+  const recu = (corps.demande ?? {}) as Record<string, unknown>, cible = corps.cible, t = M.maintenantParis();
+  if (cible !== "client" && cible !== "essai") return [{ ok: false, message: "Requête invalide." }, 400];
+  const texte = (x: unknown) => typeof x === "string" ? x.trim() : "";
+  const offre = recu.type === "offre";
+  const d = { type: recu.type, numero: texte(recu.numero), ligne: recu.ligne, quantite: recu.quantite, livraison: recu.livraison, limite: recu.limite, validite: offre ? recu.validite : null,
+    geste: offre ? recu.geste ?? 0 : 0, motif: offre ? "" : texte(recu.motif), message: texte(recu.message) };
+  const erreurs = M.verifierDemande(m, b, d, t);
+  if (erreurs.length) return [{ ok: false, message: erreurs[0] }, 400];
+  // le prix relu par la personne est celui qui part : barème ou remises changés entre-temps, la page est périmée
+  const ligne = M.ligneDemande(m, b, d);
+  if (offre && ligne.net_ht !== corps.net_ht) return [{ ok: false, message: "Le prix a changé : rechargez la page." }, 409];
+  if (cible === "client") {
+    if (!m.valide_le) return [{ ok: false, message: "Accord de la direction non enregistré : aucun envoi au client." }, 403];
+    if (!m.destinataires.length) return [{ ok: false, message: "Aucun destinataire enregistré pour ce lot." }, 400];
+    if (M.tropTard(d, t) && corps.tard !== true) return [{ ok: false, statut: "tard", message: "L'heure limite est passée." }, 409];
+    const deja = await lire<{ ligne: { id: string } }>(`/gt_mp_demandes?marche_id=eq.${m.id}&numero=eq.${encodeURIComponent(d.numero)}&cible=eq.client&statut=neq.echec&select=ligne`);
+    if (deja.some((x) => x.ligne.id === d.ligne) && corps.renvoi !== true) return [{ ok: false, statut: "deja_envoye", message: "Une réponse est déjà partie pour cette demande et ce site." }, 409];
+  }
+  const a = cible === "essai" ? await essaiA() : m.destinataires, cci = cible === "client" ? m.copies : [];
+  const ins = await rest("/gt_mp_demandes", { method: "POST", headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ marche_id: m.id, bareme_id: offre ? b!.id : null, cible, type: d.type, numero: d.numero, ligne: offre ? ligne : m.lignes.find((x) => (x as { id: string }).id === d.ligne),
+      quantite: d.quantite, livraison: d.livraison, limite: d.limite, validite: d.validite, motif: d.motif || null, message: d.message || null, destinataires: a, copies: cci, par_email: par }) });
+  if (!ins.ok) return [{ ok: false, message: ins.status === 404 ? "Réponses pas encore installées (SQL 64c)." : "Envoi refusé par la base : " + (await ins.text()).slice(0, 200) }, 502];
+  const id = (await ins.json())[0].id;
+  let erreur = "", sujet = "";
+  try {
+    const mail = MAIL.composerReponse(M, { marche: m, demande: d, ligne, cible, images: "cid" });
+    sujet = mail.sujet;
+    erreur = await envoyerMail(sujet, mail.html, a, cci, null);
+  } catch (x) { erreur = "Erreur pendant l'envoi : " + String((x as Error).message ?? x).slice(0, 200); }
+  await rest(`/gt_mp_demandes?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ statut: erreur ? "echec" : "envoye", erreur: erreur || null, sujet, traite_le: new Date().toISOString() }) });
+  if (!erreur && cible === "client") {
+    await rest("/gt_journal", { method: "POST", body: JSON.stringify({ par: uid, par_email: par, action: "mp_demande_reponse", detail: { nom: m.nom, numero: d.numero, type: d.type, site: ligne.site ?? null, produit: ligne.produit, net_ht: offre ? ligne.net_ht : null, a } }) });
+  }
+  return [{ ok: !erreur, statut: erreur ? "echec" : "envoye", message: erreur || undefined, a }, erreur ? 502 : 200];
+}
+
 /* ---------- A. depuis la page ---------- */
 async function page(req: Request, corps: Record<string, unknown>): Promise<[Record<string, unknown>, number]> {
   const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
@@ -153,10 +194,11 @@ async function page(req: Request, corps: Record<string, unknown>): Promise<[Reco
   const adm = await fetch(`${ENV.url}/rest/v1/rpc/gt_est_admin`, { method: "POST", headers: h, body: "{}" });
   if (!adm.ok || (await adm.json()) !== true) return [{ ok: false, message: "Réservé aux administrateurs de la grille tarifaire." }, 403];
   const id = Number(corps.marche_id), action = corps.action;
-  if (!Number.isInteger(id) || id <= 0 || (action !== "client" && action !== "essai")) return [{ ok: false, message: "Requête invalide." }, 400];
+  if (!Number.isInteger(id) || id <= 0 || (action !== "client" && action !== "essai" && action !== "demande")) return [{ ok: false, message: "Requête invalide." }, 400];
   const m = (await lire<Marche>(`/gt_mp_marches?id=eq.${id}&select=*`))[0];
   if (!m) return [{ ok: false, message: "Marché introuvable." }, 404];
   const b = M.baremeAu(await baremes(), m.groupe, M.maintenantParis().jour) as Bareme | null;
+  if (action === "demande") return await repondre(m, b, corps, String(user.email ?? "").toLowerCase(), user.id ?? null);
   // le barème affiché par la page est celui qui part : sinon la page est périmée
   if (!b || b.id !== Number(corps.bareme_id)) return [{ ok: false, message: b ? "Le barème a changé : rechargez la page." : "Aucun barème applicable aujourd'hui." }, 409];
   const par = String(user.email ?? "").toLowerCase();
