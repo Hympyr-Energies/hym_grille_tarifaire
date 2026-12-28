@@ -86,14 +86,13 @@ async function transitionTP() {
 }
 
 /* ---------- consultation ---------- */
-const LIBELLE_VUE = { chantiers: 'Grille TP', clients: 'Grilles personnalisées' };
 function renderConsultation(box) {
   if (ST.vue === 'semaines') return renderArchivesPro(box);
   if (ST.vue === 'archives-cli') return renderArchivesCli(box);
-  const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante(), lv = LIBELLE_VUE[ST.vue] || 'Grilles tarifaires';
+  const g = tpSel(), p = tpPrec(g), cour = g && g === tpCourante(), lv = 'Grille TP';
   const modif = g && g.modifie_le ? ` Modifiée le ${dateHeure(g.modifie_le).j} par ${esc(g.modifie_par_email || '')}.` : '';
   const src = g ? (g.source === 'auto' ? 'récupéré automatiquement auprès du ministère' : 'saisi à la main') : '';
-  box.innerHTML = `
+  box.innerHTML = `${cotRetour()}
     <div class="head glass" data-st>
       <div class="txt"><span class="label">${g ? `${lv} · ${cour ? 'semaine en cours' : 'archive'}` : lv}</span>
         <h1 style="margin-top:8px">${g ? `Semaine ${g.semaine}` : 'Aucune grille chantiers'}</h1>
@@ -101,14 +100,14 @@ function renderConsultation(box) {
           : S.admin ? 'Enregistrez la première semaine : le barème DIREM est récupéré automatiquement, et toute la grille se calcule.' : 'La grille apparaîtra ici dès qu\'un administrateur aura enregistré la première semaine.'}</p>
         ${g && !cour ? `<div class="btn-row" style="margin-top:14px"><button class="btn ghost sm mag" data-tp="courante">${ic('undo')}Revenir à la semaine en cours</button></div>` : ''}</div>
       <div class="btn-row">
-        ${g ? `<button class="btn ghost mag" data-tp="pdf" data-id="${g.id}" ${ST.vue === 'clients' ? 'hidden' : ''}>${ic('down')}PDF chantiers</button>` : ''}
+        ${g ? `<button class="btn ghost mag" data-tp="pdf" data-id="${g.id}">${ic('down')}PDF chantiers</button>` : ''}
         ${S.admin && g ? `<button class="btn ghost mag" data-tp="modifier" data-id="${g.id}">${ic('edit')}Modifier</button>` : ''}
         ${S.admin ? `<button class="btn mag" data-tp="nouvelle">${ic('plus')}Nouvelle semaine</button>` : ''}</div>
     </div>
     ${g ? `<div class="stats tp-stats" data-st>${TP.BAREMES.map(b => tuileBareme(b, g, p)).join('')}</div>` : ''}
-    <div class="tp-bar" data-st ${ST.vue === 'clients' ? 'hidden' : ''}>
-      <div class="btn-row"><div class="seg glass glide" id="tpUnite" aria-label="Unité de prix" ${ST.vue === 'semaines' || ST.vue === 'clients' ? 'hidden' : ''}></div>
-        ${S.admin && ST.vue !== 'semaines' && ST.vue !== 'clients' ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}Modifier les chantiers</button>` : ''}</div>
+    <div class="tp-bar" data-st>
+      <div class="btn-row"><div class="seg glass glide" id="tpUnite" aria-label="Unité de prix"></div>
+        ${S.admin ? `<button class="btn ghost sm mag" data-tp="editer">${ic('sliders')}Modifier les chantiers</button>` : ''}</div>
     </div>
     <div id="tpCorps">${corpsVue(g, p)}</div>`;
   seg($('#tpUnite'), [['m3', '€ / m³'], ['l', '€ / litre']], ST.unite, k => { ST.unite = k; majCorps(); });
@@ -128,7 +127,6 @@ function tuileBareme(b, g, p) {
     <b>${val}<em> HT ${UNITE[ST.unite].court}</em></b><small>${TP.format(ba.ttc_l, 4)} € TTC / l ${d ? '· ' + d.replace('class="delta', 'class="delta inline') + ` <span class="muted">vs semaine ${p.semaine}</span>` : ''}</small></div>`;
 }
 function corpsVue(g, p) {
-  if (ST.vue === 'clients') return panneauClients(g, p);
   if (ST.vue === 'semaines') return panneauSemaines();
   if (ST.vue === 'archives-cli') return panneauArchivesCli();
   return panneauChantiers(g, p);

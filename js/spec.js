@@ -113,21 +113,16 @@ function renderSpec() {
   }
   if (!SP.config && specSel()) preparer();
   v.innerHTML = `${enteteSpec()}
-    <div class="cl-cartes sp-cartes" data-st>
-      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-sp="importer"><span class="cl-carte-ic">${ic('upload')}</span><b>Ajouter une grille</b><small>Déposer le fichier Excel du client</small></button>` : ''}
-      ${SP.liste.map(carteSpec).join('')}
-      ${!SP.liste.length && !S.admin ? '<p class="muted">Aucune grille spécifique pour le moment.</p>' : ''}
-    </div>
     <div id="spCorps">${corpsSpec()}</div>
     <input type="file" id="spFichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
     <input type="file" id="spPlattsFichier" accept=".csv,.txt,text/csv,text/plain" hidden>`;
   brancherSpec();
 }
 function enteteSpec() {
-  const p = SP.parites[0], r = SP.reglage;
-  return `<div class="head glass" data-st>
-    <div class="txt"><span class="label">Grilles tarifaires</span><h1 style="margin-top:8px">Grilles spécifiques</h1>
-      <p>Les tableaux imposés par certains clients, chacun avec son propre mode de calcul. Saisissez les valeurs du jour ou du mois : l'outil calcule tout le reste et produit le fichier Excel au format du client.</p></div>
+  const p = SP.parites[0], r = SP.reglage, s = specSel();
+  return `${cotRetour()}<div class="head glass" data-st>
+    <div class="txt"><span class="label">Grille spécifique</span><h1 style="margin-top:8px">${s ? esc(cotNomSpec(s)) : 'Grilles spécifiques'}</h1>
+      <p>Le tableau imposé par le client, avec son propre mode de calcul. Saisissez les valeurs du jour ou du mois : l'outil calcule tout le reste et produit le fichier Excel au format du client.</p></div>
     <div class="sp-parite glass">
       <span class="label">Parité USD / EURO · BCE</span>
       <b>${p ? nf(+p.usd_eur, 4) : '—'}</b>
@@ -135,15 +130,6 @@ function enteteSpec() {
       ${S.admin && r ? `<div class="sp-parite-a"><button class="btn ghost sm mag" data-sp="parite">${ic('refresh')}Actualiser</button>
         <label class="hint">Heure <input class="in xs" type="time" id="spHeure" value="${esc(r.heure)}"></label></div>` : ''}
     </div></div>`;
-}
-function carteSpec(s) {
-  const M = SPC.MODELES[s.modele] || {};
-  const der = s.id === SP.sel ? SP.cot[0] : null;
-  return `<button type="button" class="cl-carte mag ${s.id === SP.sel ? 'on' : ''}" data-sp="choisir" data-id="${s.id}" aria-pressed="${s.id === SP.sel}">
-    <span class="cl-carte-logo">${s.logo && s.logo.data ? `<img src="${esc(s.logo.data)}" alt="">` : `<span class="cl-carte-ini">${esc((s.nom || '?').trim().slice(0, 2).toUpperCase())}</span>`}</span>
-    <b>${esc(s.nom)}</b><small>${esc(M.nom || s.modele)} · ${esc(SPE.FREQUENCES.find(f => f.k === SPE.frequence(s)).nom)}</small>
-    <span class="cl-carte-chips">${SPE.mode(s) === 'auto' ? '<span class="chip">Envoi automatique</span>' : '<span class="chip wait">Envoi suspendu</span>'}${der ? `<span class="chip">Dernière : ${esc(libCotation(s.modele, der))}</span>` : s.id === SP.sel ? '<span class="chip wait">Aucune cotation</span>' : ''}</span>
-  </button>`;
 }
 const libCotation = (modele, c) => modele === 'tarn' ? SPC.moisFr((c.saisie && c.saisie.mois) || c.jour.slice(0, 7)) : SPC.dateFr(c.jour);
 
@@ -153,7 +139,7 @@ function corpsSpec() {
   const M = SPC.MODELES[s.modele];
   const ongl = [['cotation', s.modele === 'tarn' ? 'Cotation du mois' : 'Cotation du jour'], ['parametres', 'Paramètres'], ['archives', `Archives (${SP.cot.length})`]];
   return `<div class="panel glass sp-panel" data-st>
-    <div class="panel-h"><div><span class="label">${esc(M.nom)} · ${esc(M.frequence)}</span><h2 style="margin-top:4px">${esc(s.nom)}</h2>
+    <div class="panel-h"><div><span class="label">${esc(M.frequence)}</span><h2 style="margin-top:4px">${esc(M.nom)}</h2>
         <p>${esc(M.long)}.${s.gabarit_nom ? ` Modèle Excel : ${esc(s.gabarit_nom)}.` : ''}</p></div>
       <div class="btn-row sp-tools"><div class="seg glass glide" id="spOnglets" aria-label="Vue"></div><div class="seg glass glide" id="spTaxe" aria-label="Prix HT ou TTC"></div></div></div>
     <div id="spOnglet">${ongletSpec(s)}</div></div>`;
@@ -641,16 +627,6 @@ async function redessinerOnglet(anime) {
   majSorties(); majApercuMailSpec();
   const b = $('[data-sp="enregistrer-par"]'); if (b) b.disabled = !SP.dirty;
 }
-async function choisirSpec(id) {
-  if (SP.dirty && !confirm('Les paramètres modifiés ne sont pas enregistrés. Les abandonner ?')) return;
-  SP.sel = id; store.set('gt-spec-sel', id); SP.onglet = 'cotation'; SP.plattsApercu = null;
-  const box = $('#spCorps'); await animOut(box, -6, 160);
-  await chargerCotations(); preparer();
-  $$('.sp-cartes [data-sp="choisir"]').forEach(b => { const on = +b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  box.innerHTML = corpsSpec(); box.getAnimations().forEach(a => a.cancel());
-  brancherSpec(); stagger(box);
-}
-
 function surSaisie(e) {
   const el = e.target; if (!el.matches('input[data-s],input[data-c],textarea[data-c]')) return;
   const t = el.dataset.t;
@@ -704,9 +680,7 @@ function changerReference(i) {
 async function surClic(e) {
   const b = e.target.closest('[data-sp]'); if (!b || b.matches('input')) return;
   const a = b.dataset.sp, id = +b.dataset.id;
-  if (a === 'choisir') return choisirSpec(id);
-  if (a === 'importer') { SP.remplacer = false; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
-  if (a === 'remplacer') { SP.remplacer = true; $('#spFichier').value = ''; $('#spFichier').onchange = importerFichier; return $('#spFichier').click(); }
+  if (a === 'remplacer') { const i = $('#spFichier'); i.value = ''; i.onchange = () => importerFichier(i.files[0], true); return i.click(); }
   if (a === 'parite') return actualiserParite(b);
   if (a === 'platts') { const i = $('#spPlattsFichier'); i.value = ''; i.onchange = () => lirePlatts(i.files[0]); return i.click(); }
   if (a === 'platts-appliquer') return appliquerPlatts();
@@ -746,14 +720,15 @@ async function surClic(e) {
 /* ---------- import du fichier Excel du client ---------- */
 const enBase64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const depuisBase64 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
-async function importerFichier() {
-  const f = $('#spFichier').files[0]; if (!f) return;
+// remplacer = nouveau modèle de la grille ouverte ; sinon nouvelle grille (bouton de l'écran Cotations)
+async function importerFichier(f, remplacer) {
+  if (!f) return;
   if (f.size > 2e6) return toast('Fichier trop lourd (2 Mo au plus)', 'alert');
   try {
     await chargerFflate();
     const u8 = new Uint8Array(await f.arrayBuffer());
     const imp = SPX.importer(fflate.unzipSync(u8));
-    const s = SP.remplacer ? specSel() : null;
+    const s = remplacer ? specSel() : null;
     if (s && s.modele !== imp.modele) return toast(`Ce fichier est un autre type de grille (${SPC.MODELES[imp.modele].nom}) : ajoutez-le comme nouvelle grille`, 'alert');
     if (s && !confirm(`Remplacer le modèle Excel de « ${s.nom} » par « ${f.name} » ? La structure et les paramètres sont repris du nouveau fichier ; les archives ne changent pas.`)) return;
     imp.config.saisie_initiale = imp.saisie;
@@ -763,7 +738,8 @@ async function importerFichier() {
     const r = await sb.rpc('gt_spec_enregistrer', { p_id: s ? s.id : null, p_spec: corps });
     if (r.error) throw r.error;
     SP.sel = r.data; store.set('gt-spec-sel', r.data); SP.onglet = s ? 'parametres' : 'cotation'; delete SP.gabarits[r.data];
-    await chargerSpec(); preparer(); renderSpec(); stagger($('#v-spec'));
+    await chargerSpec(); preparer();
+    if (S.tab === 'spec') { renderSpec(); stagger($('#v-spec')); } else await naviguer('grilles/specifiques');
     toast(s ? 'Modèle Excel remplacé' : `Grille « ${corps.nom} » ajoutée : valeurs reprises du fichier, à vérifier`);
   } catch (e) { toast(msgErreur(e, 'Lecture du fichier impossible'), 'alert'); }
 }
@@ -814,7 +790,6 @@ async function enregistrerLogo(btn, logo) {
   const a = $('#spLogoApercu');
   if (a) { await animOut(a, 0, 140); a.innerHTML = logo ? `<img src="${esc(logo.data)}" alt="Logo ${esc(s.nom)}">` : '<span class="muted">Aucun logo</span>'; a.getAnimations().forEach(x => x.cancel()); a.animate([{ opacity: 0 }, { opacity: 1 }], { duration: RM ? 120 : 260, easing: EASE }); }
   const rt = $('[data-sp="logo-retirer"]'); if (rt) rt.disabled = !logo;
-  $$('.sp-cartes [data-sp="choisir"]').forEach(b => { if (+b.dataset.id === s.id) b.outerHTML = carteSpec(s); });
   toast(logo ? 'Logo enregistré' : 'Logo retiré');
 }
 
@@ -896,7 +871,6 @@ async function enregistrerCotation(btn) {
   await chargerCotations();
   toast('Cotation enregistrée');
   redessinerCorps();
-  $$('.sp-cartes [data-sp="choisir"]').forEach(b => { if (+b.dataset.id === s.id) b.outerHTML = carteSpec(s); });
 }
 async function supprimerCotation(btn, id) {
   const s = specSel(), c = SP.cot.find(x => x.id === id); if (!c) return;
@@ -944,7 +918,7 @@ async function supprimerSpec(btn) {
   const r = await sb.rpc('gt_spec_supprimer', { p_id: s.id });
   if (r.error) { btn.disabled = false; return toast(msgErreur(r.error, 'Suppression impossible'), 'alert'); }
   SP.sel = null; SP.dirty = false; SP.onglet = 'cotation'; SP.config = null;
-  await chargerSpec(); preparer(); renderSpec(); toast('Grille supprimée');
+  await chargerSpec(); preparer(); await naviguer('grilles/cotations', { remplacer: true }); toast('Grille supprimée');
 }
 
 /* ---------- parité ---------- */

@@ -74,7 +74,7 @@ Demandé par Quentin le 10/12/2026 : éditer depuis l'outil les tableaux imposé
 
 ## Marchés publics (Ville de Castres, groupement Tisséo)
 
-Demande de la direction des 23 et 24/12/2026. Onglet Grilles › Marchés publics, `#grilles/marches-publics`. Les clients s'affichent en cartes ; chaque client a son écran (`…/castres`, `…/tisseo`) avec ses marchés et ses barèmes, et la saisie a le sien (`…/nouveau-bareme`).
+Demande de la direction des 23 et 24/12/2026. Ouvert depuis Grilles › Cotations. Chaque client a son écran (`#grilles/marches-publics/castres`, `…/tisseo`) avec ses marchés et ses barèmes, et la saisie a le sien (`…/nouveau-bareme`).
 
 - **Règle** : rien ne part chez un client sans l'accord de la direction, enregistré marché par marché (Réglages). Bloqué dans l'écran, dans la fonction `gt-mp-envoi` et dans la base (déclencheur `gt_mp_verrou`). Changer une remise ou un destinataire retire l'accord et suspend l'envoi.
 - **Barème public** : € HT par m³ avec une date d'application (TTC = HT × 1,2), pour Castres, Tisséo ou les deux. Il s'applique jusqu'au suivant. Une correction remplace l'ancien sans l'effacer ; « Retrouver un barème » donne celui d'un jour, avec son PDF à joindre aux factures.
@@ -82,7 +82,7 @@ Demande de la direction des 23 et 24/12/2026. Onglet Grilles › Marchés public
 - **Castres, prix du ministère (DGEC)** : on facture le moins cher entre notre net TTC et le dernier relevé publié à la date de livraison. Règle contrôlée sur les 149 livraisons des détails estimatifs. Interne : jamais dans un PDF ou un e-mail client. SP95 = prix du SP95-E10 ; s'il n'est pas trouvé dans le fichier du ministère, il se saisit à la main.
 - **Envoi** (appro@, PDF joint) : le barème daté de la semaine part le lundi à l'heure du marché, ou dès sa saisie ; le 30 juin et le 31 décembre, seulement un barème daté de ce jour. Variation de plus de 8 % : e-mail « [À VÉRIFIER] » à l'équipe, rien au client.
 - **Réglages (28/12/2026)** : contrat, sites, produits, remises, volume par commande, barème joint, contacts et fréquence (hebdomadaire, journalière, à la demande) se modifient dans l'onglet Réglages de chaque marché. Tisséo est « à la demande » : chaque lot part séparément, jamais automatiquement ; son barème se limite au gazole et au SP95. SQL `63a` à `63e` (`63a`, données du contrat, est dans les fichiers du projet).
-- **Cotations** (`#grilles/cotations`, `js/cotations.js`) : tous les clients, toutes familles confondues, rangés en journalières et hebdomadaires selon la fréquence réglée dans leur fiche. « Organiser » masque un client (`gt_cotations_reglages`).
+- **Cotations** (`#grilles/cotations`, `js/cotations.js`) : seule entrée vers les grilles des clients. Toutes les familles y sont (grille TP, personnalisées, spécifiques, marchés publics), rangées en journalières, hebdomadaires et mensuelles selon la fréquence réglée dans leur fiche. Le menu ne garde que « Grille interne » et « Cotations » ; les écrans des clients s'ouvrent depuis les cartes et les anciennes adresses restent valables. On y trouve aussi le prix du jour, le nouveau barème public, l'ajout d'une grille et les réglages. « Organiser » masque un client (`gt_cotations_reglages`) et montre les grilles masquées ou inactives.
 - **Mise en service** : SQL `62a` à `62g` dans l'ordre (`62c` et `62d`, qui contiennent les remises et les contacts, ne sont pas dans ce dépôt public : ils sont dans les fichiers du projet Hympyr), déployer `gt-direm` et `gt-mp-envoi` (`--no-verify-jwt`), puis `62h` (planification).
 
 ## Rappels par e-mail (administrateurs)

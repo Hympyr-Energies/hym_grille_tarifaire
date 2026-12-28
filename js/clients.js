@@ -63,22 +63,10 @@ const clientSel = () => CL.liste.find(c => c.id === CL.sel) || CL.liste[0] || nu
 const ttcDe = g => g ? { gnr: +g.gnr_ttc, gazole: +g.gazole_ttc, fod: +g.fod_ttc } : null;
 const listeMails = l => (l || []).map(esc).join(', ');
 
-/* ---------- consultation : une carte par client ; la fiche complète s'ouvre dans une fenêtre ---------- */
+/* ---------- consultation : les cartes sont dans js/cotations.js ; la fiche complète s'ouvre dans une fenêtre ---------- */
 const TYPE_GRILLE = { hebdo: 'Grille hebdomadaire', journaliere: 'Grille journalière' };
 // « Grille hebdomadaire » / « Grille hebdomadaire · par lots » (SMDEA)
 const libelleType = c => (TYPE_GRILLE[(c.config && c.config.frequence) || 'hebdo'] || TYPE_GRILLE.hebdo) + (CLI.estLots(c.config) ? ' · par lots' : '');
-function panneauClients() {
-  if (CL.absent) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Grilles clients à installer</h3><p>Un administrateur exécute le script <b>36_grilles_clients.sql</b> dans Supabase, puis recharge la page.</p></div>`;
-  if (!CL.liste.length && !S.admin) return `<div class="panel glass empty"><span class="ic">${ic('users')}</span><h3>Aucune grille personnalisée</h3><p>Les grilles propres à un client apparaîtront ici.</p></div>`;
-  return `
-    <div class="cl-choix" data-st>${CL.liste.length ? '' : '<p class="muted">Aucune grille personnalisée pour le moment.</p>'}
-      ${S.admin ? `<button class="btn ghost sm mag" data-cl="reglages">${ic('gear')}Réglages</button>` : ''}</div>
-    ${S.admin ? (clientsJour().length ? `<div id="clJour" data-st>${panneauPrixJour()}</div>` : `<p class="cl-jour-vide muted" data-st>${ic('alert')}<span>La saisie du prix du jour apparaît ici dès qu'un client est en fréquence <b>Journalière</b> (fiche › Modifier › Fréquence).</span></p>`) : ''}
-    <div class="cl-cartes" data-st>
-      ${S.admin ? `<button type="button" class="cl-carte nouvelle mag" data-cl="nouvelle"><span class="cl-carte-ic">${ic('plus')}</span><b>Nouvelle grille</b><small>Classique ou par lots, hebdomadaire ou journalière</small></button>` : ''}
-      ${CL.liste.map(carteClient).join('')}
-    </div>`;
-}
 /* saisie du prix de base du jour (administrateurs) : une fois par jour pour toutes les grilles journalières */
 function panneauPrixJour() {
   if (CL.jourAbsent) return `<div class="panel glass cl-jour"><div class="panel-h"><div><h2>Prix du jour</h2><p>Grilles journalières pas encore installées : exécutez le script <b>44_clients_journaliere.sql</b> dans Supabase, puis rechargez la page.</p></div></div></div>`;
@@ -118,7 +106,7 @@ async function enregistrerPrixJour(btn) {
   const { error } = await sb.rpc('gt_cli_jour_saisir', { p_bases: b });
   btn.disabled = false; CL.confirmeJour = null;
   if (error) { toast(msgErreur(error, 'Prix du jour non enregistré. Vérifiez votre connexion puis réessayez.'), 'alert'); return; }
-  await chargerClients(); majPrixJour(); rafraichirFiche(); chargerJournal();
+  await chargerClients(); majPrixJour(); cotMaj(); rafraichirFiche(); chargerJournal();
   toast(CLI.maintenantParis().hm >= heureJour() ? 'Prix du jour enregistré : les tarifs partent au prochain passage (15 minutes au plus)' : `Prix du jour enregistré : envoi à ${CLI.heureFr(heureJour())}`);
 }
 // le panneau se redessine en fondu, sans toucher aux cartes
@@ -128,18 +116,8 @@ async function majPrixJour() {
   z.innerHTML = panneauPrixJour();
   z.animate([{ opacity: 0, transform: `translateY(${RM ? 0 : 6}px)` }, { opacity: 1, transform: 'none' }], { duration: RM ? 120 : 320, easing: EASE });
 }
-$('#v-tp').addEventListener('input', e => { if (e.target.dataset && e.target.dataset.jour) { e.target.classList.remove('bad'); if (CL.confirmeJour) { CL.confirmeJour = null; $('#clJourNote').textContent = ''; $('#clJourSave').innerHTML = `${ic('check')}Enregistrer le prix du jour`; } } });
-$('#v-tp').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.jour) { e.preventDefault(); const b = $('#clJourSave'); if (b && !b.disabled) enregistrerPrixJour(b); } });
-function carteClient(c) {
-  const [mc, ml] = MODE_CHIP[c.mode] || MODE_CHIP.arret;
-  const type = libelleType(c);
-  return `<button type="button" class="cl-carte mag" data-cl="fiche" data-id="${c.id}" aria-label="Ouvrir la fiche ${esc(c.nom)}">
-    <span class="cl-carte-logo">${c.logo && c.logo.data ? `<img src="${esc(c.logo.data)}" alt="">` : `<span class="cl-carte-ini">${esc((c.nom || '?').trim().slice(0, 2).toUpperCase())}</span>`}</span>
-    <b>${esc(c.nom)}</b>
-    <small>${type}</small>
-    <span class="cl-carte-chips"><span class="chip ${mc}">${ml}</span>${c.actif ? '' : '<span class="chip wait">Inactive</span>'}</span>
-  </button>`;
-}
+$('#v-cotations').addEventListener('input', e => { if (e.target.dataset && e.target.dataset.jour) { e.target.classList.remove('bad'); if (CL.confirmeJour) { CL.confirmeJour = null; $('#clJourNote').textContent = ''; $('#clJourSave').innerHTML = `${ic('check')}Enregistrer le prix du jour`; } } });
+$('#v-cotations').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.jour) { e.preventDefault(); const b = $('#clJourSave'); if (b && !b.disabled) enregistrerPrixJour(b); } });
 /* contenu de la fiche (fenêtre) : en-tête, boutons 2 × 2, prix, conditions, derniers envois */
 function ficheClient(c, g, p) {
   const jour = CLI.estJour(c.config), d = donneesDoc(c, g, p);
@@ -315,7 +293,7 @@ async function envoyerClient(c, action, btn) {
   btn.disabled = false; btn.innerHTML = html;
   if (res.ok) toast(action === 'essai' ? `Test envoyé à ${res.a.join(', ')}` : `Tarifs envoyés à ${c.nom} (${res.a.length} destinataire${res.a.length > 1 ? 's' : ''})`, 'send');
   else toast(res.message || 'L\'e-mail n\'est pas parti', 'alert');
-  await chargerClients(); if (!ST.edit && !CL.edit && ST.vue === 'clients') majCorps();
+  await chargerClients(); cotMaj();
   rafraichirFiche();
   return res.ok;
 }
@@ -336,6 +314,7 @@ const LOT_VIDE = n => ({ id: 'l' + n, lot: n, produit: 'gazole', base: 'PGOD', d
 const lotTxt = l => ({ ...l, lot: String(l.lot), qmin: String(l.qmin), qmax: String(l.qmax), ajust: CLI.format(+l.ajust, 3).replace(/\s/g, ''), ville: l.ville || '', delai: l.delai || '' });
 function ouvrirEditionClient(c, type = 'classique') {
   if (!S.admin) return;
+  if (enEdition()) { toast('Enregistrez ou annulez d\'abord la modification en cours', 'alert'); naviguer(routeDeVue('tp')); return; }
   const base = c || { id: null, nom: '', mode: 'arret', actif: true, destinataires: [], copies: [...CLI.COPIES_DEFAUT],
     config: type === 'lots' ? { type: 'lots', titre: '', mentions: [], lots: [LOT_VIDE(1)] }
       : { type: 'classique', titre: '', mentions: [], sections: [{ id: 's1', titre: 'Chantiers', sous_titre: '', colonnes: [{ id: 'k1', libelle: 'GNR', base: 'PGNRD', produit: 'gnr' }], lignes: [{ id: 'l1', palier: '< 500 L', ajouts: { k1: 0 } }] }] } };
@@ -354,7 +333,7 @@ function ouvrirEditionClient(c, type = 'classique') {
   };
   // référence pour « modifications non enregistrées » : même transformation que l'enregistrement
   if (c) CL.edit.origine = JSON.stringify(versClient(CL.edit));
-  transitionTP();
+  ST.vue = 'clients'; naviguer('grilles/pro-specifiques');
 }
 /* forme envoyée à la base (et comparée pour savoir s'il y a des modifications) */
 const entier = t => /^\d{1,9}$/.test(String(t).replace(/[\s  ]/g, '')) ? parseInt(String(t).replace(/[\s  ]/g, ''), 10) : NaN;
@@ -547,6 +526,7 @@ function majApercuMail(x, g) {
   $('#clMailObjet').textContent = m.sujet;
   box.innerHTML = m.html;
 }
+const retourCotations = () => naviguer('grilles/cotations', { remplacer: true });
 async function enregistrerClient() {
   const ed = CL.edit, x = versClient(ed); if (problemes(x).length) { majEditionClient(); return; }
   const btn = $('#clEdSave'); btn.disabled = true; btn.textContent = 'Enregistrement';
@@ -559,8 +539,7 @@ async function enregistrerClient() {
     if (r.error) toast(msgErreur(r.error, 'Grille enregistrée, mais le logo n\'a pas pu l\'être. Réessayez depuis Modifier.'), 'alert');
   }
   CL.sel = c.id; store.set('gt-cli-sel', c.id); CL.edit = null;
-  await chargerClients(); ST.vue = 'clients'; store.set('gt-tp-vue', 'clients');
-  await transitionTP();
+  await chargerClients(); await retourCotations();
   toast(ed.id ? 'Grille client enregistrée' : 'Grille client créée');
   chargerJournal();
 }
@@ -571,7 +550,7 @@ async function supprimerClient(btn) {
   btn.disabled = false;
   if (error) { toast(msgErreur(error, 'Suppression impossible.'), 'alert'); return; }
   await fermer($('#clSupprOverlay'));
-  CL.edit = null; CL.sel = null; await chargerClients(); await transitionTP();
+  CL.edit = null; CL.sel = null; await chargerClients(); await retourCotations();
   toast('Grille client supprimée : une copie reste dans l\'historique');
   chargerJournal();
 }
@@ -687,7 +666,7 @@ document.addEventListener('click', async e => {
     case 'fichiers': if (c) ouvrirFichiers(c); break;
     case 'reglages': ouvrirReglages(); break;
     case 'modifier': if (c) { await fermer($('#clFicheOverlay')); ouvrirEditionClient(c); } break;
-    case 'ed-annuler': CL.edit = null; transitionTP(); toast('Modifications annulées', 'undo'); break;
+    case 'ed-annuler': CL.edit = null; retourCotations(); toast('Modifications annulées', 'undo'); break;
     case 'supprimer': fermerToutes(); $('#clSupprTexte').textContent = `${CL.edit.nom} : la grille, ses destinataires et son journal d'envois disparaissent. Une copie de la grille reste dans l'historique.`; ouvrir($('#clSupprOverlay')); break;
     case 'supprimer-ok': supprimerClient(b); break;
     case 'client': if (c) demanderEnvoiClient(c); break;
