@@ -24,6 +24,7 @@ I.cal = '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10
 /* ---------- carte des écrans ---------- */
 // vue = section de la page ; tp = sous-vue de js/tp.js ; admin = réservé aux administrateurs
 const ROUTES = {
+  'grilles/cotations': { vue: 'cotations', groupe: 'grilles', nom: 'Cotations', long: 'Grilles tarifaires · Cotations', mots: 'cotations journalieres hebdomadaires jour semaine a la demande a faire envoyer clients liste frequence' },
   'grilles/produits': { vue: 'grille', groupe: 'grilles', nom: 'Grille interne', long: 'Grilles tarifaires · Grille interne', mots: 'produits grille interne fioul gnr fod prfod prgnr en vigueur particuliers agricole' },
   'grilles/pro-generale': { vue: 'tp', tp: 'chantiers', groupe: 'grilles', nom: 'Grille TP', long: 'Grilles tarifaires · Grille TP', mots: 'pro generale chantiers tp travaux publics direm bareme pgnrd pgod pfodd semaine' },
   'grilles/pro-specifiques': { vue: 'tp', tp: 'clients', groupe: 'grilles', nom: 'Grilles personnalisées', long: 'Grilles tarifaires · Grilles personnalisées', mots: 'pro specifiques personnalisees clients malet nge smdea lots offre envoi automatique hebdomadaire bordereau' },
@@ -46,7 +47,7 @@ const GROUPES = [
 const ROUTE_TP = { chantiers: 'grilles/pro-generale', clients: 'grilles/pro-specifiques', semaines: 'archives/pro-generale', 'archives-cli': 'archives/pro-specifiques' };
 // anciennes adresses (#grille, #tp…) : les favoris et liens déjà partagés continuent de fonctionner
 // « grilles/smdea » : SMDEA est devenue une grille spécifique par lots (lot 3)
-const ANCIENNES = { spec: 'grilles/specifiques', mp: 'grilles/marches-publics', grille: 'grilles/produits', donnees: 'tableau-de-bord', archives: 'archives/produits', calcul: 'grilles/produits', historique: 'historique', 'grilles/smdea': 'grilles/pro-specifiques' };
+const ANCIENNES = { cotations: 'grilles/cotations', spec: 'grilles/specifiques', mp: 'grilles/marches-publics', grille: 'grilles/produits', donnees: 'tableau-de-bord', archives: 'archives/produits', calcul: 'grilles/produits', historique: 'historique', 'grilles/smdea': 'grilles/pro-specifiques' };
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const groupesVisibles = () => GROUPES.filter(g => !g.admin || S.admin);

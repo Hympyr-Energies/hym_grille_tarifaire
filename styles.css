@@ -1348,3 +1348,22 @@ table.sp-sites .in.xs.wide{min-width:300px}
 .g.sp-t.mp-large td .in.xs{width:72px;min-width:0}
 .g.sp-t.mp-large td.pal{white-space:normal}
 .mp-large .mp-site{max-width:calc(100% - 26px)}
+/* Réglages d'un marché : tableau des sites modifiable */
+.g.sp-t.mp-lignes td{padding:10px 8px;vertical-align:middle}
+.mp-lignes th{padding-left:8px;padding-right:8px}
+.mp-lignes .in.xs{min-width:0;width:100%}
+.mp-lignes .mp-l-site{min-width:300px}
+.mp-lignes .mp-l-site .in{display:block}
+.mp-lignes .mp-l-site .in+.in{margin:6px 0 0}
+.mp-lignes select.in.xs{min-width:136px}
+.mp-lignes .in.mp-l-vol{width:116px}
+.mp-lignes td.r .in.xs{width:88px}
+.g.sp-t.mp-lignes tr>:first-child{padding-left:16px}
+/* Cotations : clients rangés par fréquence (js/cotations.js) */
+#v-cotations{display:flex;flex-direction:column;gap:24px}
+#cotCorps{display:flex;flex-direction:column;gap:32px}
+.cot-h{margin:0 4px 16px}
+.cot-h h2{font-size:22px}
+.cot-h p{margin-top:2px;font-size:14px;color:var(--muted)}
+.cot-org .mp-coches{margin:14px 0 18px}
+.cot-g .cl-carte-ini svg.i{width:20px;height:20px}

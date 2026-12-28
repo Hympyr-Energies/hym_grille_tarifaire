@@ -82,9 +82,33 @@ test('Tisséo : trois remises affichées séparément, remise en plus seulement 
   assert.doesNotMatch(h({}), /en plus HT/); assert.match(h({ a: 5 }), /en plus HT/); assert.ok(h({ a: 5 }).includes('1 630,00 €'));
   assert.equal(M.colonnesRemise(M.calculer(LOT2, b)).length, 1);
 });
+test('Tisséo : barème limité aux produits vendus, volume par commande ; un produit ajouté à un site suit partout', () => {
+  const t = { groupe: 'tisseo', slug: 'x', nom: 'Lot', reference: 'R', config: {}, lignes: [{ id: 'a', produit: 'gazole', site: 'Atlanta', volume: '36 m³', remise_fixe: 7 }] }, b = B(1, '2027-01-04');
+  assert.deepEqual(M.produitsMarche(t), ['gazole', 'sp95']);
+  assert.deepEqual(M.produitsRequis(['tisseo'], [t]), ['gazole', 'sp95']);
+  assert.deepEqual(Object.keys(M.baremePour(b, ['gazole', 'sp95']).prix), ['gazole', 'sp95']);
+  const h = MAIL.composer(M, { marche: t, bareme: b, lignes: M.calculer(t, b), cible: 'client' }).html;
+  assert.doesNotMatch(h.split('Le détail est joint')[0], /GNR|Fioul/); assert.match(h, /SP95/); assert.match(h, /Volume par<br>commande/); assert.ok(h.includes('36 m³'));
+  const g = { ...t, config: { produits: ['gazole'] }, lignes: [...t.lignes, { id: 'b', produit: 'gnr', site: 'B', remise_fixe: 1 }] };
+  assert.deepEqual(M.produitsMarche(g), ['gazole', 'gnr']);
+  assert.match(M.verifierBareme(B(1, '2027-01-06', ['tisseo'], { gazole: 1645, sp95: 1643 }), [g]).join(), /GNR/);
+});
+test('fréquence : à la demande jamais automatique, journalière seulement avec le barème du jour', () => {
+  const t = { jour: '2027-01-06', min: 540 }, m = f => ({ ...LOT2, config: { ...LOT2.config, frequence: f } }), l = [B(1, '2027-01-04')];
+  assert.equal(M.aEnvoyer(m('demande'), l, t).motif, 'a_la_demande');
+  assert.equal(M.aEnvoyer({ ...LOT2, groupe: 'tisseo', config: {} }, l, t).motif, 'a_la_demande');
+  assert.equal(M.aEnvoyer(m('journaliere'), l, t).motif, 'bareme_absent');
+  assert.equal(M.aEnvoyer(m('journaliere'), [B(2, '2027-01-06')], t).periode, 'jour-2027-01-06');
+});
+test('réglages des lignes contrôlés', () => {
+  const l = { id: 'a', produit: 'gazole', site: 'A', remise_fixe: 1 };
+  assert.deepEqual(M.verifierLignes([l]), []);
+  assert.match(M.verifierLignes([]).join(), /au moins une ligne/);
+  assert.match(M.verifierLignes([l, { ...l, id: 'b', site: '' }]).join(), /nom de site/);
+  assert.match(M.verifierLignes([{ ...l, remise_fixe: NaN }]).join(), /remise entre/);
+});
 test('dépôt public : ni adresse de client, ni remise des marchés', () => {
-  const d = new URL('../supabase/sql/62_marches_publics/', import.meta.url);
-  for (const f of fs.readdirSync(d)) assert.doesNotMatch(fs.readFileSync(new URL(f, d), 'utf8'), /@(?!hympyr\.fr)[\w-]+\.fr|"remise_fixe":\d/, f);
+  for (const x of ['62_marches_publics', '63_marches_reglages']) for (const d of [new URL(`../supabase/sql/${x}/`, import.meta.url)]) for (const f of fs.readdirSync(d)) assert.doesNotMatch(fs.readFileSync(new URL(f, d), 'utf8'), /@(?!hympyr\.fr)[\w-]+\.fr|"remise_fixe":\d/, f);
 });
 test('copies Edge à jour', () => {
   for (const f of ['mp-calcul.js', 'mp-mail.js', 'mp-pdf.js']) assert.equal(lire('supabase/functions/gt-mp-envoi/partage/' + f), lire('js/' + f), f);
